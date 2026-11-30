@@ -230,6 +230,7 @@ export function WorkRelatedTab({ work, siteUrl, onReload }: Props) {
             type: "work",
             id: detail.id,
             title: detail.title,
+            search_title_ko: detail.search_title_ko,
             slug: detail.slug,
             key_image: detail.key_image,
             category: detail.category_id,

@@ -47,6 +47,8 @@ export type WorkListItem = {
   id: string;
   slug: string;
   title: LocalizedText | null;
+  /** 국문 제목 칸. 화면 이름은 workDisplayTitle 로 고른다. 목록 API 가 아직 안 주면 undefined */
+  search_title_ko?: string | null;
   status: "draft" | "published";
   category_id: string;
   work_categories_map?: Array<{ category_id: string; sort: number }> | null;

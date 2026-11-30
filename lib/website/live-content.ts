@@ -36,6 +36,7 @@ export function workListItemToHit(item: WorkListItem): SearchHit {
     type: "work",
     id: item.id,
     title: titleOf(item.title),
+    search_title_ko: item.search_title_ko ?? null,
     slug: item.slug,
     key_image: item.key_image,
     category: item.category_id,

@@ -12,6 +12,7 @@ import { useKeyAltReview } from "@/lib/website/alt-review-store";
 import { applyTextDupChecks } from "@/lib/website/text-dup";
 import { fallbackChangeNote, firstPublishNote, skipPublishCheck } from "@/lib/website/publish";
 import type { WorkSiteVisibility } from "@/lib/website/types";
+import { workDisplayTitle } from "@/lib/website/work-title";
 import type { CheckWorks, WebsiteCategory } from "@/lib/website/types";
 import {
   draftFromWork,
@@ -604,7 +605,8 @@ function WorkEditorInner({ workId, siteUrl }: { workId: string; siteUrl: string 
     }
   }
 
-  const titleKo = draft.title.ko.trim() || work.slug;
+  // 머리 제목만 화면 규칙(국문 제목 칸 먼저)을 따른다. 기본 탭의 제목 입력 칸은 title.ko · title.en 그대로다
+  const titleKo = workDisplayTitle(draft.title, draft.search_title_ko).ko.trim() || work.slug;
 
   return (
     <div className="relative pb-28">

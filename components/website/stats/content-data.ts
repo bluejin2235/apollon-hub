@@ -40,6 +40,7 @@ import { channelLabel } from "@/components/website/stats/stats-labels";
 import type { SankeyModel } from "@/components/website/stats/stats-sankey";
 import type { StatsBundle, StatsPoint } from "@/lib/website/stats";
 import type { InsightListItem, WorkListItem } from "@/lib/website/types";
+import { workTitleText } from "@/lib/website/work-title";
 
 /** 콘텐츠 화면이 쓰는 kind. 한 번에 받아 온다 */
 export const CONTENT_KINDS = ["page", "landing", "scroll", "landing_channel"];
@@ -142,8 +143,13 @@ export type TitleMap = {
 
 export const EMPTY_TITLES: TitleMap = { works: new Map(), insights: new Map() };
 
-function titleOf(item: { slug: string; title: { ko?: string; en?: string } | null }): string {
-  return item.title?.ko?.trim() || item.title?.en?.trim() || item.slug;
+/** 워크는 국문 제목 칸(search_title_ko)을 먼저 본다. 인사이트에는 그 칸이 없어 title.ko 그대로다 */
+function titleOf(item: {
+  slug: string;
+  title: { ko?: string; en?: string } | null;
+  search_title_ko?: string | null;
+}): string {
+  return workTitleText(item.title, item.search_title_ko, item.slug);
 }
 
 export function buildTitles(works: WorkListItem[], insights: InsightListItem[]): TitleMap {
@@ -605,6 +611,7 @@ export const FILL_SERIES = [
 type Checkable = {
   slug: string;
   title: { ko?: string; en?: string } | null;
+  search_title_ko?: string | null;
   check: Partial<Record<(typeof FILL_FLAGS)[number], boolean>> | null;
 };
 

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { searchContent, type SearchHit } from "@/lib/website/api";
 import { mediaUrl } from "@/lib/website/work-detail";
+import { workTitleText } from "@/lib/website/work-title";
 import { TextInput } from "@/components/website/work-editor-ui";
 
 export type ContentType = SearchHit["type"];
@@ -17,10 +18,9 @@ const TYPE_LABEL: Record<ContentType, string> = {
 
 export function hitTitle(hit: SearchHit): string {
   if (typeof hit.title === "string" && hit.title.trim()) return hit.title;
-  if (hit.title && typeof hit.title === "object") {
-    return hit.title.ko?.trim() || hit.title.en?.trim() || hit.slug || hit.id;
-  }
-  return hit.slug || hit.id;
+  const title = hit.title && typeof hit.title === "object" ? hit.title : null;
+  // 워크는 국문 제목 칸(search_title_ko)이 먼저다. 인사이트·페이지에는 그 칸이 없다
+  return workTitleText(title, hit.type === "work" ? hit.search_title_ko : null, hit.slug || hit.id);
 }
 
 export function hitKey(hit: Pick<SearchHit, "type" | "id">): string {

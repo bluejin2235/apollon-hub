@@ -410,7 +410,7 @@ export function WebsiteWorksList({ siteUrl }: { siteUrl: string }) {
     }
     if (keyword) {
       rows = rows.filter((row) => {
-        const title = `${row.title?.ko ?? ""} ${row.title?.en ?? ""} ${row.slug}`.toLowerCase();
+        const title = `${row.search_title_ko ?? ""} ${row.title?.ko ?? ""} ${row.title?.en ?? ""} ${row.slug}`.toLowerCase();
         return title.includes(keyword);
       });
     }

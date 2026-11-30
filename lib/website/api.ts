@@ -825,6 +825,8 @@ export type SearchHit = {
   type: "work" | "insight" | "page";
   id: string;
   title: { ko?: string; en?: string } | string | null;
+  /** 워크 국문 제목 칸. 화면 이름은 hitTitle(workDisplayTitle 규칙)로 고른다 */
+  search_title_ko?: string | null;
   slug: string;
   key_image: string | null;
   category: string | null;
