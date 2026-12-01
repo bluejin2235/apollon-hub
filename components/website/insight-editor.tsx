@@ -20,7 +20,7 @@ import {
   INSIGHT_CHECK_LABEL,
   INSIGHT_PROBLEM_FLAGS
 } from "@/lib/website/checks";
-import { isPlaceholderAlt } from "@/lib/website/placeholder-alt";
+import { isMissingAlt } from "@/lib/website/placeholder-alt";
 import { altReviewState, NO_ALT_REVIEW, type AltReviewState } from "@/lib/website/alt-review";
 import { useKeyAltReview } from "@/lib/website/alt-review-store";
 import { fallbackChangeNote, firstPublishNote, skipPublishCheck } from "@/lib/website/publish";
@@ -102,7 +102,7 @@ function tabDot(tab: InsightEditorTab, check: CheckInsights | null, insight?: In
   if (tab === "basic") {
     if (
       !asLoc(insight?.summary).ko.trim() ||
-      isPlaceholderAlt(asLoc(insight?.key_image_alt).ko)
+      isMissingAlt(asLoc(insight?.key_image_alt).ko)
     ) {
       return "warn";
     }
@@ -133,7 +133,7 @@ function problemCount(
   const summaryKo = draft?.summary.ko ?? asLoc(insight?.summary).ko;
   const altKo = draft?.key_image_alt.ko ?? asLoc(insight?.key_image_alt).ko;
   if (!summaryKo.trim()) n += 1;
-  if (isPlaceholderAlt(altKo)) n += 1;
+  if (isMissingAlt(altKo)) n += 1;
   // 대표 이미지를 바꾼 뒤 국문 설명을 아직 확인하지 않음
   if (keyAltReview.ko) n += 1;
   if (

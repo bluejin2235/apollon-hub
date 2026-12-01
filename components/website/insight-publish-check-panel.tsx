@@ -8,9 +8,10 @@ import {
   INSIGHT_WARN_FLAGS
 } from "@/lib/website/checks";
 import {
+  isMissingAlt,
   isNumericOnlyAlt,
-  isPlaceholderAlt,
   isShortAlt,
+  isTemporaryAlt,
   isWeakEnglishAlt
 } from "@/lib/website/placeholder-alt";
 import {
@@ -39,6 +40,7 @@ export type InsightCheckItem = {
     | (typeof INSIGHT_WARN_FLAGS)[number]
     | "weak_english_alt"
     | "short_alt"
+    | "temp_alt"
     | "numeric_alt"
     | "key_alt_review"
     | "key_alt_review_en";
@@ -121,7 +123,7 @@ function orderedInsightBlocks(insight: InsightDetail) {
   });
 }
 
-/** 국문 대체 텍스트가 없거나 의미 없는 본문 이미지 위치 */
+/** 국문 대체 텍스트가 빈 본문 이미지 위치 (공개 막음) */
 export function findMissingInsightImageAlts(insight: InsightDetail): MissingImageAltSpot[] {
   const unique = orderedInsightBlocks(insight);
   const spots: MissingImageAltSpot[] = [];
@@ -129,7 +131,7 @@ export function findMissingInsightImageAlts(insight: InsightDetail): MissingImag
     const images = [...(block.insight_images ?? [])].sort((a, b) => a.sort - b.sort);
     images.forEach((image, imageIndex) => {
       const alt = asLoc(image.alt);
-      if (!isPlaceholderAlt(alt.ko)) return;
+      if (!isMissingAlt(alt.ko)) return;
       spots.push({
         blockId: block.id,
         blockIndex: blockIndex + 1,
@@ -177,6 +179,11 @@ export function countShortInsightAlts(insight: InsightDetail, keyAltKo?: string 
   return countInsightKoAlts(insight, keyAltKo, isShortAlt);
 }
 
+/** 국문 대체 텍스트가 「임시」 같은 임시값인 칸 수 (대표 + 본문). 공개는 막지 않는다 — 나중에 채울 목록 */
+export function countTemporaryInsightAlts(insight: InsightDetail, keyAltKo?: string | null): number {
+  return countInsightKoAlts(insight, keyAltKo, isTemporaryAlt);
+}
+
 /** 국문 대체 텍스트가 숫자만인 칸 수 (「1987」 등, 대표 + 본문). 공개는 막지 않는다 */
 export function countNumericInsightAlts(insight: InsightDetail, keyAltKo?: string | null): number {
   return countInsightKoAlts(insight, keyAltKo, isNumericOnlyAlt);
@@ -210,6 +217,7 @@ export function buildInsightCheckItems(
   const keyAltKo = opts?.keyAltKo ?? asLoc(insight.key_image_alt).ko;
   const weakEnCount = countWeakInsightEnglishAlts(insight, opts?.keyAltEn);
   const shortAltCount = countShortInsightAlts(insight, keyAltKo);
+  const tempAltCount = countTemporaryInsightAlts(insight, keyAltKo);
   const numericAltCount = countNumericInsightAlts(insight, keyAltKo);
   const all: InsightCheckItem[] = [
     ...INSIGHT_PROBLEM_FLAGS.map((flag) => {
@@ -293,6 +301,14 @@ export function buildInsightCheckItems(
       focusId: "insight-field-key-alt"
     },
     {
+      flag: "temp_alt" as const,
+      kind: "warn" as const,
+      tab: "basic" as const,
+      title: `대체 텍스트가 임시값입니다 ${tempAltCount}건`,
+      where: whereLine("basic", "「임시」처럼 나중에 채울 값입니다. 무엇이 어디에 있는지 한 문장으로 바꿔 주세요. 그대로 공개할 수 있습니다"),
+      focusId: "insight-field-key-alt"
+    },
+    {
       flag: "short_alt" as const,
       kind: "warn" as const,
       tab: "basic" as const,
@@ -333,7 +349,7 @@ export function buildInsightCheckItems(
       return !summaryKo.trim();
     }
     if (item.flag === "missing_key_alt") {
-      return isPlaceholderAlt(keyAltKo);
+      return isMissingAlt(keyAltKo);
     }
     if (item.flag === "missing_image_alt") {
       return missingAlts.length > 0 || flagOn(check, "missing_image_alt");
@@ -341,6 +357,7 @@ export function buildInsightCheckItems(
     if (item.flag === "weak_english_alt") {
       return weakEnCount > 0;
     }
+    if (item.flag === "temp_alt") return tempAltCount > 0;
     if (item.flag === "short_alt") {
       return shortAltCount > 0;
     }

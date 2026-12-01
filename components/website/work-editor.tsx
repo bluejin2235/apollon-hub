@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { getMeta, getWork, publishWork, publishWorkPreview, setWorkCategories, unhideWork, updateWork, generatePublishNote } from "@/lib/website/api";
 import { apiFailMessage } from "@/lib/website/api-fail-message";
 import { fillBasic, fillBody, fillFaq, fillRelated, PROBLEM_FLAGS } from "@/lib/website/checks";
-import { isPlaceholderAlt } from "@/lib/website/placeholder-alt";
+import { isMissingAlt } from "@/lib/website/placeholder-alt";
 import { altReviewState, NO_ALT_REVIEW, type AltReviewState } from "@/lib/website/alt-review";
 import { useKeyAltReview } from "@/lib/website/alt-review-store";
 import { applyTextDupChecks } from "@/lib/website/text-dup";
@@ -97,7 +97,7 @@ function tabDot(tab: EditorTab, check: CheckWorks | null, work: WorkDetail | nul
   if (tab === "basic") {
     if (
       !work?.summary?.ko?.trim() ||
-      isPlaceholderAlt(work?.key_image_alt?.ko)
+      isMissingAlt(work?.key_image_alt?.ko)
     ) {
       return "warn";
     }
@@ -144,7 +144,7 @@ function problemCount(
   const summaryKo = draft?.summary.ko ?? work?.summary?.ko ?? "";
   const altKo = draft?.key_image_alt.ko ?? work?.key_image_alt?.ko ?? "";
   if (!summaryKo.trim()) n += 1;
-  if (isPlaceholderAlt(altKo)) n += 1;
+  if (isMissingAlt(altKo)) n += 1;
   // 대표 이미지를 바꾼 뒤 국문 설명을 아직 확인하지 않음
   if (keyAltReview.ko) n += 1;
   if (work && (findMissingWorkImageAlts(work).count > 0 || check.missing_image_alt)) n += 1;
