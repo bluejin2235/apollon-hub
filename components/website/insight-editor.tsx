@@ -57,6 +57,7 @@ import {
   refreshPreview
 } from "@/lib/website/preview-window";
 import type { PartialSaveState } from "@/components/website/partial-save-btn";
+import { mergeReloadedDraft } from "@/lib/website/reload-draft";
 
 const TABS: { id: InsightEditorTab; label: string }[] = [
   { id: "basic", label: "기본정보" },
@@ -222,6 +223,10 @@ function InsightEditorInner({ insightId, siteUrl }: { insightId: string; siteUrl
 
   const [insight, setInsight] = useState<InsightDetail | null>(null);
   const [draft, setDraft] = useState<InsightBasicDraft | null>(null);
+  /** 마지막으로 서버에서 받은 값. 다시 불러올 때 아직 저장 안 된 칸을 가린다 */
+  const baseDraftRef = useRef<InsightBasicDraft | null>(null);
+  const editSeqRef = useRef(0);
+  const editedSinceRef = useRef(new Map<string, number>());
   const [keyAltReviewRecord] = useKeyAltReview("insight", insightId);
   const [categories, setCategories] = useState<WebsiteCategory[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -245,6 +250,8 @@ function InsightEditorInner({ insightId, siteUrl }: { insightId: string; siteUrl
   const publishNavTimer = useRef<number | null>(null);
 
   const load = useCallback(async (): Promise<InsightDetail | null> => {
+    // 이 번호 뒤에 고친 칸은 불러온 값으로 덮지 않는다
+    const startSeq = editSeqRef.current;
     try {
       const [insightRes, metaRes] = await Promise.all([getInsight(insightId), getMeta()]);
       if (!insightRes.ok) {
@@ -257,7 +264,10 @@ function InsightEditorInner({ insightId, siteUrl }: { insightId: string; siteUrl
         return null;
       }
       setInsight(parsed);
-      setDraft(draftFromInsight(parsed));
+      const fresh = draftFromInsight(parsed);
+      const base = baseDraftRef.current;
+      baseDraftRef.current = fresh;
+      setDraft((prev) => mergeReloadedDraft(prev, fresh, base, editedSinceRef.current, startSeq));
       setCheckOverride(null);
       if (metaRes.ok) setCategories(metaRes.data.insightCategories ?? []);
       setError(null);
@@ -450,6 +460,8 @@ function InsightEditorInner({ insightId, siteUrl }: { insightId: string; siteUrl
 
   const onChangeDraft = useCallback((patch: Partial<InsightBasicDraft>) => {
     setDraft((prev) => (prev ? { ...prev, ...patch } : prev));
+    editSeqRef.current += 1;
+    for (const key of Object.keys(patch)) editedSinceRef.current.set(key, editSeqRef.current);
     setFullSaveState((cur) => (cur === "saving" ? cur : "dirty"));
   }, []);
 

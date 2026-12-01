@@ -48,6 +48,7 @@ import { WorkInterviewTab } from "@/components/website/work-interview-tab";
 import { WorkRelatedTab } from "@/components/website/work-related-tab";
 import { FullSaveProvider, useFullSave } from "@/components/website/full-save-registry";
 import { showToast } from "@/components/website/toast";
+import { mergeReloadedDraft } from "@/lib/website/reload-draft";
 import { isPreviewOpen, openPreview, PREVIEW_POPUP_BLOCKED, refreshPreview } from "@/lib/website/preview-window";
 
 function barBtnClass(opts?: { accent?: boolean; off?: boolean; checkRed?: boolean }) {
@@ -222,6 +223,10 @@ function WorkEditorInner({ workId, siteUrl }: { workId: string; siteUrl: string 
 
   const [work, setWork] = useState<WorkDetail | null>(null);
   const [draft, setDraft] = useState<WorkBasicDraft | null>(null);
+  /** 마지막으로 서버에서 받은 값. 다시 불러올 때 아직 저장 안 된 칸을 가린다 */
+  const baseDraftRef = useRef<WorkBasicDraft | null>(null);
+  const editSeqRef = useRef(0);
+  const editedSinceRef = useRef(new Map<string, number>());
   const [keyAltReviewRecord] = useKeyAltReview("work", workId);
   const [categories, setCategories] = useState<WebsiteCategory[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -246,6 +251,8 @@ function WorkEditorInner({ workId, siteUrl }: { workId: string; siteUrl: string 
   const publishNavTimer = useRef<number | null>(null);
 
   const load = useCallback(async () => {
+    // 이 번호 뒤에 고친 칸은 불러온 값으로 덮지 않는다
+    const startSeq = editSeqRef.current;
     try {
       const [workRes, metaRes] = await Promise.all([getWork(workId), getMeta()]);
       if (!workRes.ok) {
@@ -258,7 +265,10 @@ function WorkEditorInner({ workId, siteUrl }: { workId: string; siteUrl: string 
         return;
       }
       setWork(parsed);
-      setDraft(draftFromWork(parsed));
+      const fresh = draftFromWork(parsed);
+      const base = baseDraftRef.current;
+      baseDraftRef.current = fresh;
+      setDraft((prev) => mergeReloadedDraft(prev, fresh, base, editedSinceRef.current, startSeq));
       setCheckOverride(null);
       if (metaRes.ok) setCategories(metaRes.data.workCategories ?? []);
       setError(null);
@@ -444,6 +454,8 @@ function WorkEditorInner({ workId, siteUrl }: { workId: string; siteUrl: string 
 
   const onChangeDraft = useCallback((patch: Partial<WorkBasicDraft>) => {
     setDraft((prev) => (prev ? { ...prev, ...patch } : prev));
+    editSeqRef.current += 1;
+    for (const key of Object.keys(patch)) editedSinceRef.current.set(key, editSeqRef.current);
     setFullSaveState((cur) => (cur === "saving" ? cur : "dirty"));
   }, []);
 

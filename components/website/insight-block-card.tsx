@@ -30,7 +30,7 @@ import {
   PartialSaveBtn,
   type PartialSaveState
 } from "@/components/website/partial-save-btn";
-import { AUTO_PARTIAL_SAVE_DEBOUNCE_MS } from "@/components/website/use-auto-partial-save";
+import { armAutoSaveTimer } from "@/components/website/use-auto-partial-save";
 import { Field } from "@/components/website/ui";
 import { locField, TextInput, ToggleRow } from "@/components/website/work-editor-ui";
 import { imageLimitForPreset } from "@/components/website/block-presets";
@@ -259,10 +259,7 @@ export function InsightBlockCard({
   }
 
   function armDebounce() {
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => {
-      void flushDirtyRef.current();
-    }, AUTO_PARTIAL_SAVE_DEBOUNCE_MS);
+    armAutoSaveTimer(timer, () => void flushDirtyRef.current());
   }
 
   function queueChange(patch: Record<string, unknown>) {

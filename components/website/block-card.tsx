@@ -31,7 +31,7 @@ import {
 } from "@/components/website/block-presets";
 import { ConfirmDialog } from "@/components/website/confirm-dialog";
 import { PartialSaveBtn, AutoSaveLabel, type PartialSaveState } from "@/components/website/partial-save-btn";
-import { AUTO_PARTIAL_SAVE_DEBOUNCE_MS } from "@/components/website/use-auto-partial-save";
+import { armAutoSaveTimer } from "@/components/website/use-auto-partial-save";
 import { ImageUploader, type UploadedMedia } from "@/components/website/image-uploader";
 import { AltSuggestStatusLine, confirmOverwriteAlt } from "@/components/website/alt-suggest-ui";
 import { PosterPicker } from "@/components/website/poster-picker";
@@ -313,10 +313,7 @@ export function BlockCard({
 
   function schedule(patch: Record<string, unknown>) {
     queueChange(patch);
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => {
-      void persistCurrent();
-    }, AUTO_PARTIAL_SAVE_DEBOUNCE_MS);
+    armAutoSaveTimer(timer, () => void persistCurrent());
   }
 
   async function persistCurrent(): Promise<boolean> {
@@ -1177,11 +1174,7 @@ function ImageRow({
 
   function schedule(patch: Record<string, unknown>) {
     queue(patch);
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => {
-      timer.current = null;
-      void flushPending();
-    }, AUTO_PARTIAL_SAVE_DEBOUNCE_MS);
+    armAutoSaveTimer(timer, () => void flushPending());
   }
 
   async function remove() {
