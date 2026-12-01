@@ -1,25 +1,46 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { isUserTyping } from "../../components/website/use-auto-partial-save";
+import { armAutoSaveTimer, setComposingForTest } from "../../components/website/use-auto-partial-save";
 import { mergeReloadedDraft } from "../../lib/website/reload-draft";
 
-const doc = (el: Record<string, unknown> | null) => ({ activeElement: el as unknown as Element | null });
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-describe("isUserTyping — 글 칸에 커서가 있으면 자동 저장을 미룬다", () => {
-  it("글 칸", () => {
-    assert.equal(isUserTyping(doc({ tagName: "INPUT", type: "text" })), true);
-    assert.equal(isUserTyping(doc({ tagName: "INPUT", type: "url" })), true);
-    assert.equal(isUserTyping(doc({ tagName: "TEXTAREA" })), true);
-    assert.equal(isUserTyping(doc({ tagName: "DIV", isContentEditable: true })), true);
+describe("armAutoSaveTimer — 입력 멈춤 뒤 저장, 한글 조합 중에는 미룸", () => {
+  it("멈춘 뒤 정한 시간에 저장", async () => {
+    setComposingForTest(false);
+    const ref: { current: ReturnType<typeof setTimeout> | null } = { current: null };
+    let runs = 0;
+    armAutoSaveTimer(ref, () => (runs += 1), 20);
+    await wait(5);
+    assert.equal(runs, 0);
+    await wait(40);
+    assert.equal(runs, 1);
   });
 
-  it("글 칸이 아님", () => {
-    assert.equal(isUserTyping(doc(null)), false);
-    assert.equal(isUserTyping(doc({ tagName: "BODY" })), false);
-    assert.equal(isUserTyping(doc({ tagName: "BUTTON" })), false);
-    assert.equal(isUserTyping(doc({ tagName: "INPUT", type: "checkbox" })), false);
-    assert.equal(isUserTyping(doc({ tagName: "INPUT", type: "file" })), false);
+  it("다시 입력하면 처음부터 다시 기다림", async () => {
+    setComposingForTest(false);
+    const ref: { current: ReturnType<typeof setTimeout> | null } = { current: null };
+    let runs = 0;
+    armAutoSaveTimer(ref, () => (runs += 1), 30);
+    await wait(20);
+    armAutoSaveTimer(ref, () => (runs += 1), 30);
+    await wait(20);
+    assert.equal(runs, 0);
+    await wait(30);
+    assert.equal(runs, 1);
+  });
+
+  it("조합 중이면 저장하지 않고, 조합이 끝나면 저장", async () => {
+    setComposingForTest(true);
+    const ref: { current: ReturnType<typeof setTimeout> | null } = { current: null };
+    let runs = 0;
+    armAutoSaveTimer(ref, () => (runs += 1), 10);
+    await wait(40);
+    assert.equal(runs, 0);
+    setComposingForTest(false);
+    await wait(700);
+    assert.equal(runs, 1);
   });
 });
 

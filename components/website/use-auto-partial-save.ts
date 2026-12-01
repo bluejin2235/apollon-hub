@@ -2,8 +2,8 @@
 
 /**
  * 홈페이지 어드민 자동 부분저장 공용 훅.
- * - 입력 멈춤 → 디바운스 후 원본 저장. 단 글 칸에 커서가 있으면(입력·한글 조합 중) 저장하지 않고 미룬다
- *   (12-01 블루진: 「자동 부분저장이 너무 빨라서 수정할수가 없잖아」) — 칸을 벗어날 때(blur) 저장된다
+ * - 입력 멈춤 5초 뒤 원본 저장 (12-01 블루진 확정 「자동저장을 5초로 변경」, 전에는 1.5초).
+ *   한글 조합 중에는 저장하지 않고 조합이 끝난 뒤로 미룬다
  * - blur / 「부분 저장」 / 공개 전 flush → 대기 중인 변경을 즉시 저장
  * - 저장 중에 또 바뀌면 끝난 뒤 한 번 더 저장
  * - 실패하면 error. 다시 flush 하면 재시도
@@ -22,29 +22,46 @@ import type { PartialSaveState } from "@/components/website/partial-save-btn";
 export const AUTO_PARTIAL_SAVE_DEBOUNCE_MS = 5000;
 export const AUTO_PARTIAL_SAVED_FLASH_MS = 1200;
 
-const NON_TEXT_INPUT = new Set(["checkbox", "radio", "button", "submit", "reset", "file", "range", "color", "image"]);
+/** 조합 중이면 이만큼 뒤에 다시 본다 */
+const COMPOSING_RETRY_MS = 500;
 
-/** 지금 글 칸(입력·글상자·편집 가능한 영역)에 커서가 있는지 */
-export function isUserTyping(doc: Pick<Document, "activeElement"> | null = typeof document === "undefined" ? null : document): boolean {
-  const el = doc?.activeElement as (Element & { isContentEditable?: boolean; type?: string; tagName?: string }) | null | undefined;
-  if (!el) return false;
-  const tag = (el.tagName ?? "").toUpperCase();
-  if (tag === "TEXTAREA") return true;
-  if (tag === "INPUT") return !NON_TEXT_INPUT.has(String(el.type ?? "text").toLowerCase());
-  return el.isContentEditable === true;
+/** 한글 등 입력기 조합 중인지. 문서 전체의 compositionstart / compositionend 로 센다 */
+let composing = false;
+let composeListening = false;
+
+function listenComposition() {
+  if (composeListening || typeof document === "undefined") return;
+  composeListening = true;
+  document.addEventListener("compositionstart", () => {
+    composing = true;
+  }, true);
+  document.addEventListener("compositionend", () => {
+    composing = false;
+  }, true);
+  // 조합 중에 칸을 벗어나면 compositionend 가 안 올 때가 있다
+  document.addEventListener("focusout", () => {
+    composing = false;
+  }, true);
+}
+
+export function isComposingNow(): boolean {
+  return composing;
+}
+
+/** 시험용 */
+export function setComposingForTest(value: boolean) {
+  composing = value;
 }
 
 type TimerRef = { current: ReturnType<typeof setTimeout> | null };
 
-/**
- * 자동 저장 타이머. 때가 되어도 글 칸에 커서가 있으면 저장하지 않고 다시 기다린다.
- * 칸을 벗어나면 각 화면의 blur 저장이 먼저 돌고, 그렇지 않아도 다음 차례에 저장된다.
- */
+/** 자동 저장 타이머. 때가 되어도 한글 조합 중이면 저장하지 않고 조합이 끝날 때까지 미룬다 */
 export function armAutoSaveTimer(ref: TimerRef, run: () => void, ms: number = AUTO_PARTIAL_SAVE_DEBOUNCE_MS) {
+  listenComposition();
   if (ref.current) clearTimeout(ref.current);
   const tick = () => {
-    if (isUserTyping()) {
-      ref.current = setTimeout(tick, ms);
+    if (composing) {
+      ref.current = setTimeout(tick, COMPOSING_RETRY_MS);
       return;
     }
     ref.current = null;
