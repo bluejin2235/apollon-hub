@@ -51,7 +51,8 @@ describe("화면별 워크 이름", () => {
       [{ slug: "note", title: { ko: "인사이트", en: "Insight" } } as InsightListItem]
     );
     assert.equal(pageTitleFromPath("/works/star", titles), "스타 애비뉴");
-    assert.equal(pageTitleFromPath("/en/works/star", titles), "스타 애비뉴");
+    // 12-02 블루진: 영문 경로는 영문 제목
+    assert.equal(pageTitleFromPath("/en/works/star", titles), "Star Avenue");
     assert.equal(pageTitleFromPath("/works/old", titles), "옛 제목");
     assert.equal(pageTitleFromPath("/insight/note", titles), "인사이트");
   });

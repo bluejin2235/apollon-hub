@@ -40,7 +40,7 @@ import { channelLabel } from "@/components/website/stats/stats-labels";
 import type { SankeyModel } from "@/components/website/stats/stats-sankey";
 import type { StatsBundle, StatsPoint } from "@/lib/website/stats";
 import type { InsightListItem, WorkListItem } from "@/lib/website/types";
-import { workTitleText } from "@/lib/website/work-title";
+import { workDisplayTitle } from "@/lib/website/work-title";
 
 /** 콘텐츠 화면이 쓰는 kind. 한 번에 받아 온다 */
 export const CONTENT_KINDS = ["page", "landing", "scroll", "landing_channel"];
@@ -96,6 +96,14 @@ const STATIC_NAME: Record<string, string> = {
   "/privacy": "개인정보 처리방침"
 };
 
+/** 영문 경로의 고정 화면 이름. 홈페이지 영문 메뉴 이름과 같게 */
+const STATIC_NAME_EN: Record<string, string> = {
+  "/": "Home",
+  "/works": "Works",
+  "/insight": "Insight",
+  "/privacy": "Privacy Policy"
+};
+
 /** 물음표·우물정과 끝 빗금을 떼어 같은 페이지가 갈라지지 않게 한다 */
 function normalizePath(raw: string | null): string | null {
   if (!raw) return null;
@@ -135,21 +143,47 @@ function readRoute(route: string): Route {
 
 /* ─────────────────────── 제목 붙이기 ─────────────────────── */
 
+/** 국문·영문 제목 한 쌍. 경로의 언어에 맞는 쪽을 보인다 (12-02 블루진) */
+export type LocalizedTitle = { ko: string; en: string };
+
 /** slug → 제목. GA4 가 못 하는 일이라 이 화면의 핵심이다 */
 export type TitleMap = {
-  works: Map<string, string>;
-  insights: Map<string, string>;
+  works: Map<string, LocalizedTitle>;
+  insights: Map<string, LocalizedTitle>;
 };
 
 export const EMPTY_TITLES: TitleMap = { works: new Map(), insights: new Map() };
 
-/** 워크는 국문 제목 칸(search_title_ko)을 먼저 본다. 인사이트에는 그 칸이 없어 title.ko 그대로다 */
+/**
+ * 국문 = 워크는 국문 제목 칸(search_title_ko) 먼저, 없으면 title.ko. 영문 = title.en.
+ * 인사이트에는 국문 제목 칸이 없어 title.ko 그대로다.
+ */
 function titleOf(item: {
   slug: string;
   title: { ko?: string; en?: string } | null;
   search_title_ko?: string | null;
-}): string {
-  return workTitleText(item.title, item.search_title_ko, item.slug);
+}): LocalizedTitle {
+  const shown = workDisplayTitle(item.title, item.search_title_ko);
+  return { ko: shown.ko.trim(), en: shown.en.trim() };
+}
+
+/** 영문 경로(/en/…)는 영문 제목, 국문 경로는 국문 제목. 그 언어 제목이 비었을 때만 다른 쪽 */
+function titleFor(titles: TitleMap, read: Route, locale: "ko" | "en"): string | null {
+  if (read.slug === null) return null;
+  const pair =
+    read.typeId === "work"
+      ? titles.works.get(read.slug)
+      : read.typeId === "insight"
+        ? titles.insights.get(read.slug)
+        : undefined;
+  if (!pair) return null;
+  const other = locale === "en" ? pair.ko : pair.en;
+  return pair[locale] || other || null;
+}
+
+/** 고정 화면 이름. 영문 경로는 영문 이름 */
+function staticName(read: Route, route: string, locale: "ko" | "en"): string {
+  return (locale === "en" ? STATIC_NAME_EN[route] : undefined) ?? read.name;
 }
 
 export function buildTitles(works: WorkListItem[], insights: InsightListItem[]): TitleMap {
@@ -166,12 +200,9 @@ export function buildTitles(works: WorkListItem[], insights: InsightListItem[]):
 export function pageTitleFromPath(raw: string, titles: TitleMap = EMPTY_TITLES): string {
   const path = normalizePath(raw);
   if (path === null) return raw;
-  const { route } = splitLocale(path);
+  const { locale, route } = splitLocale(path);
   const read = readRoute(route);
-  if (read.slug === null) return read.name;
-  if (read.typeId === "work") return titles.works.get(read.slug) ?? read.name;
-  if (read.typeId === "insight") return titles.insights.get(read.slug) ?? read.name;
-  return read.name;
+  return titleFor(titles, read, locale) ?? staticName(read, route, locale);
 }
 
 /* ─────────────────────── 페이지 한 줄 ─────────────────────── */
@@ -238,16 +269,9 @@ export function buildPages(
     const { locale, route } = splitLocale(path);
     const read = readRoute(route);
     const type = TYPE_BY_ID.get(read.typeId) ?? PAGE_TYPES[PAGE_TYPES.length - 1];
-    const known =
-      read.slug === null
-        ? null
-        : read.typeId === "work"
-          ? (titles.works.get(read.slug) ?? null)
-          : (titles.insights.get(read.slug) ?? null);
-
     pages.push({
       path,
-      title: known ?? read.name,
+      title: titleFor(titles, read, locale) ?? staticName(read, route, locale),
       typeId: type.id,
       typeLabel: type.label,
       typeColor: type.color,
@@ -411,15 +435,9 @@ export function buildPageBars(pages: ContentPage[]): {
 /* ────────────────── 3 어디로 들어와 어디로 가나 ────────────────── */
 
 function pageLabel(path: string, titles: TitleMap): string {
-  const { route } = splitLocale(path);
+  const { locale, route } = splitLocale(path);
   const read = readRoute(route);
-  const known =
-    read.slug === null
-      ? null
-      : read.typeId === "work"
-        ? (titles.works.get(read.slug) ?? null)
-        : (titles.insights.get(read.slug) ?? null);
-  return clip(known ?? read.name, 28);
+  return clip(titleFor(titles, read, locale) ?? staticName(read, route, locale), 28);
 }
 
 /**
@@ -624,7 +642,9 @@ export function buildFill(works: Checkable[], insights: Checkable[]): StatsRow[]
     let empty = 0;
     for (const flag of FILL_FLAGS) if (item.check[flag]) empty += 1;
     if (empty === 0) continue;
-    rows.push({ name: titleOf(item), empty });
+    // 언어가 없는 글 단위 목록이라 이전처럼 국문 → 영문 → slug
+    const shown = titleOf(item);
+    rows.push({ name: shown.ko || shown.en || item.slug, empty });
   }
 
   return rows
