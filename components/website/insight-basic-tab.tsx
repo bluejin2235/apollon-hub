@@ -284,6 +284,7 @@ export function InsightBasicTab({ draft, onChange, insight, categories, siteUrl,
       title: d.title,
       subtitle: d.subtitle,
       press_outlet: d.press_outlet.trim() || null,
+      press_outlet_en: d.press_outlet_en.trim() || null,
       press_href: d.press_href.trim() || null,
       press_date: d.press_date.trim() || null
     });
@@ -710,6 +711,18 @@ export function InsightBasicTab({ draft, onChange, insight, categories, siteUrl,
                   />
                   <p className="hint-line">보도일</p>
                 </div>
+              </div>
+              <div className="row-news-en">
+                <input
+                  className="i"
+                  lang="en"
+                  value={draft.press_outlet_en}
+                  onChange={(e) => patchScreen({ press_outlet_en: e.target.value })}
+                  onBlur={() => void screenAuto.flush()}
+                />
+                <p className="hint-line">
+                  출처 이름 (영문). 영문 페이지에 나옵니다. 비우면 영문 페이지에도 위 국문 출처가 나옵니다
+                </p>
               </div>
               <p className="hint-line">선택입니다. 비우면 상세 상단에 출처 줄이 나오지 않습니다</p>
               <button type="button" className="q" onClick={() => toggleHelp("news")}>

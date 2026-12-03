@@ -56,6 +56,8 @@ export type InsightDetail = {
   attribution: Loc | null;
   portrait: string | null;
   press_outlet: string | null;
+  /** 출처(영문). 비우면 영문 페이지도 국문 출처를 쓴다 (2026-12-03) */
+  press_outlet_en: string | null;
   press_person: string | null;
   press_role: string | null;
   press_href: string | null;
@@ -90,6 +92,7 @@ export type InsightBasicDraft = {
   key_image_alt: Loc;
   key_image_ratio: KeyImageRatio | "";
   press_outlet: string;
+  press_outlet_en: string;
   press_href: string;
   press_date: string;
   year: string;
@@ -210,6 +213,7 @@ export function parseInsightDetail(value: unknown): InsightDetail | null {
     attribution: row.attribution ? asLoc(row.attribution) : null,
     portrait: typeof row.portrait === "string" ? row.portrait : null,
     press_outlet: typeof row.press_outlet === "string" ? row.press_outlet : null,
+    press_outlet_en: typeof row.press_outlet_en === "string" ? row.press_outlet_en : null,
     press_person: typeof row.press_person === "string" ? row.press_person : null,
     press_role: typeof row.press_role === "string" ? row.press_role : null,
     press_href: typeof row.press_href === "string" ? row.press_href : null,
@@ -307,6 +311,7 @@ export function draftFromInsight(insight: InsightDetail): InsightBasicDraft {
     key_image_alt: asLoc(insight.key_image_alt),
     key_image_ratio: parseKeyImageRatio(insight.key_image_ratio),
     press_outlet: insight.press_outlet ?? "",
+    press_outlet_en: insight.press_outlet_en ?? "",
     press_href: insight.press_href ?? "",
     press_date: (insight.press_date ?? "").slice(0, 10),
     year: insight.year ?? "",
@@ -328,6 +333,7 @@ export function insightPatchFromDraft(draft: InsightBasicDraft): Record<string, 
     key_image_alt: draft.key_image_alt,
     key_image_ratio: draft.key_image ? draft.key_image_ratio || null : null,
     press_outlet: draft.press_outlet.trim() || null,
+    press_outlet_en: draft.press_outlet_en.trim() || null,
     press_href: draft.press_href.trim() || null,
     press_date: draft.press_date.trim() || null,
     year: draft.year || null

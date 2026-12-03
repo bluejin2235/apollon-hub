@@ -2145,6 +2145,10 @@
   gap: 10px;
   align-items: start;
 }
+/* 출처(영문). 영문은 국문보다 길어지므로 한 줄 전체 폭 (2026-12-03) */
+.wa .row-news-en {
+  margin-top: 10px;
+}
 .wa .keyrow {
   display: grid;
   grid-template-columns: 230px minmax(0, 1fr);
