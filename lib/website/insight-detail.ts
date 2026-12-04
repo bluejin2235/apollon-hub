@@ -58,6 +58,9 @@ export type InsightDetail = {
   press_outlet: string | null;
   /** 출처(영문). 비우면 영문 페이지도 국문 출처를 쓴다 (2026-12-03) */
   press_outlet_en: string | null;
+  /** 이 글의 요점 3줄 (2026-12-04). DB 칸이 아직 없으면 key_points_supported=false */
+  key_points: InsightKeyPoints | null;
+  key_points_supported: boolean;
   press_person: string | null;
   press_role: string | null;
   press_href: string | null;
@@ -93,11 +96,45 @@ export type InsightBasicDraft = {
   key_image_ratio: KeyImageRatio | "";
   press_outlet: string;
   press_outlet_en: string;
+  /** 이 글의 요점. 국·영 각각 한 줄에 한 요점(최대 3줄) */
+  key_points: Loc;
+  key_points_supported: boolean;
   press_href: string;
   press_date: string;
   year: string;
   published_at: string;
 };
+
+/** 인사이트 「이 글의 요점」 (5차 ②, 2026-12-04). 홈페이지 insights.key_points 와 같은 모양 */
+export type InsightKeyPoints = { ko: string[]; en: string[] };
+
+export const KEY_POINTS_MAX = 3;
+
+/** 한 줄에 한 요점. 빈 줄은 뺀다 */
+export function keyPointLines(text: string): string[] {
+  return text
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
+/** 저장용. 국·영 각 최대 3줄, 둘 다 비면 null (홈페이지에서 요점 상자 숨김) */
+export function keyPointsPatch(value: Loc): InsightKeyPoints | null {
+  const ko = keyPointLines(value.ko).slice(0, KEY_POINTS_MAX);
+  const en = keyPointLines(value.en).slice(0, KEY_POINTS_MAX);
+  return ko.length > 0 || en.length > 0 ? { ko, en } : null;
+}
+
+function parseInsightKeyPoints(value: unknown): InsightKeyPoints | null {
+  const row = asRecord(value);
+  if (!row) return null;
+  const lines = (v: unknown) =>
+    Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.trim() !== "") : [];
+  const ko = lines(row.ko);
+  const en = lines(row.en);
+  return ko.length > 0 || en.length > 0 ? { ko, en } : null;
+}
 
 export type KeyImageRatio = "1:1" | "3:4" | "16:9";
 
@@ -214,6 +251,8 @@ export function parseInsightDetail(value: unknown): InsightDetail | null {
     portrait: typeof row.portrait === "string" ? row.portrait : null,
     press_outlet: typeof row.press_outlet === "string" ? row.press_outlet : null,
     press_outlet_en: typeof row.press_outlet_en === "string" ? row.press_outlet_en : null,
+    key_points: parseInsightKeyPoints(row.key_points),
+    key_points_supported: "key_points" in row,
     press_person: typeof row.press_person === "string" ? row.press_person : null,
     press_role: typeof row.press_role === "string" ? row.press_role : null,
     press_href: typeof row.press_href === "string" ? row.press_href : null,
@@ -312,6 +351,11 @@ export function draftFromInsight(insight: InsightDetail): InsightBasicDraft {
     key_image_ratio: parseKeyImageRatio(insight.key_image_ratio),
     press_outlet: insight.press_outlet ?? "",
     press_outlet_en: insight.press_outlet_en ?? "",
+    key_points: {
+      ko: (insight.key_points?.ko ?? []).join("\n"),
+      en: (insight.key_points?.en ?? []).join("\n")
+    },
+    key_points_supported: insight.key_points_supported,
     press_href: insight.press_href ?? "",
     press_date: (insight.press_date ?? "").slice(0, 10),
     year: insight.year ?? "",
@@ -336,7 +380,9 @@ export function insightPatchFromDraft(draft: InsightBasicDraft): Record<string, 
     press_outlet_en: draft.press_outlet_en.trim() || null,
     press_href: draft.press_href.trim() || null,
     press_date: draft.press_date.trim() || null,
-    year: draft.year || null
+    year: draft.year || null,
+    // 칸이 DB 에 생기기 전에는 보내지 않는다 (모르는 칸 때문에 저장 전체가 실패하지 않게)
+    ...(draft.key_points_supported ? { key_points: keyPointsPatch(draft.key_points) } : {})
     // published_at 은 공개일 칸을 사람이 바꿨을 때만 별도로 보낸다
   };
 }

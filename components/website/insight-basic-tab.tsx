@@ -37,6 +37,9 @@ import { locField } from "@/components/website/work-editor-ui";
 import { setInsightTags, updateInsight, generateInsightSlug } from "@/lib/website/api";
 import { apiFailMessage } from "@/lib/website/api-fail-message";
 import {
+  KEY_POINTS_MAX,
+  keyPointLines,
+  keyPointsPatch,
   type InsightBasicDraft,
   type InsightDetail,
   type KeyImageRatio
@@ -286,7 +289,8 @@ export function InsightBasicTab({ draft, onChange, insight, categories, siteUrl,
       press_outlet: d.press_outlet.trim() || null,
       press_outlet_en: d.press_outlet_en.trim() || null,
       press_href: d.press_href.trim() || null,
-      press_date: d.press_date.trim() || null
+      press_date: d.press_date.trim() || null,
+      ...(d.key_points_supported ? { key_points: keyPointsPatch(d.key_points) } : {})
     });
     if (!res.ok) {
       showToast({ tone: "error", message: apiFailMessage(res) });
@@ -734,6 +738,52 @@ export function InsightBasicTab({ draft, onChange, insight, categories, siteUrl,
                 onClose={() => setOpenHelp(null)}
               />
             </div>
+
+          {draft.key_points_supported ? (
+            <div className="f" id="insight-field-key-points">
+              <div className="fl">
+                <span className="nm">이 글의 요점 (3줄)</span>
+                <span className="cc">
+                  국문 {keyPointLines(draft.key_points.ko).length} · 영문{" "}
+                  {keyPointLines(draft.key_points.en).length} / {KEY_POINTS_MAX}
+                </span>
+              </div>
+              <div className="seclang">
+                <span className="tag">국문</span>
+                <textarea
+                  className="i"
+                  rows={3}
+                  placeholder={"한 줄에 한 요점\n예) 미디어 아키텍처는 미디어를 중심에 두고 공간을 설계하는 일이다."}
+                  value={draft.key_points.ko}
+                  onChange={(e) =>
+                    patchScreen({ key_points: locField(draft.key_points, "ko", e.target.value) })
+                  }
+                  onBlur={() => void screenAuto.flush()}
+                />
+              </div>
+              <div className="seclang">
+                <span className="tag">영문</span>
+                <textarea
+                  className="i"
+                  rows={3}
+                  lang="en"
+                  placeholder="One key point per line"
+                  value={draft.key_points.en}
+                  onChange={(e) =>
+                    patchScreen({ key_points: locField(draft.key_points, "en", e.target.value) })
+                  }
+                  onBlur={() => void screenAuto.flush()}
+                />
+              </div>
+              {keyPointLines(draft.key_points.ko).length > KEY_POINTS_MAX ||
+              keyPointLines(draft.key_points.en).length > KEY_POINTS_MAX ? (
+                <p className="hint-line warn">3줄까지만 저장됩니다. 4번째 줄부터는 지워 주세요</p>
+              ) : null}
+              <p className="hint-line">
+                선택입니다. 상세 페이지 날짜 아래 「이 글의 요점」 상자에 번호를 붙여 나옵니다. 비우면 상자가 나오지 않습니다. 영문을 비우면 영문 페이지에만 나오지 않습니다
+              </p>
+            </div>
+          ) : null}
         </div>
       </section>
 
