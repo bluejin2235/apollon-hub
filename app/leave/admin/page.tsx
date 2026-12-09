@@ -1,0 +1,188 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+
+type Holiday = { holiday_on: string; label: string; days: number };
+type Sick = {
+  id: string; user_id: string; name: string; leave_type: string; start_on: string; end_on: string; days: number;
+  annual_days: number | null; sick_days: number | null; sick_pay_ratio: number | null; reason: string | null; yearSickDays: number;
+};
+type Staff = { id: string; name: string; dept: string | null; position: string | null };
+type Settle = {
+  name: string; hireDate: string; leaveDate: string | null; asOf: string; annualRemaining: number; carryoverRemaining: number;
+  refreshRemaining: number; totalRemaining: number; debt: number; result: string;
+};
+
+const input = "rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500";
+async function api<T>(url: string, init?: RequestInit): Promise<{ ok: boolean; status: number; data: T }> {
+  const res = await fetch(url, { credentials: "same-origin", ...init });
+  return { ok: res.ok, status: res.status, data: (await res.json().catch(() => ({}))) as T };
+}
+const send = (url: string, method: string, body: unknown) => api<{ error?: string } & Record<string, unknown>>(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+export default function LeaveAdminPage() {
+  const [msg, setMsg] = useState<string | null>(null);
+  const [denied, setDenied] = useState(false);
+  const [holidays, setHolidays] = useState<Holiday[]>([]);
+  const [hOn, setHOn] = useState("");
+  const [hLabel, setHLabel] = useState("");
+  const [hDays, setHDays] = useState("1");
+  const [sick, setSick] = useState<Sick[]>([]);
+  const [limit, setLimit] = useState(60);
+  const [split, setSplit] = useState<Record<string, { a: string; s: string; r: string }>>({});
+  const [staff, setStaff] = useState<Staff[]>([]);
+  const [who, setWho] = useState("");
+  const [asOf, setAsOf] = useState("");
+  const [settle, setSettle] = useState<Settle | null>(null);
+  const [year, setYear] = useState(String(new Date().getFullYear()));
+  const [preview, setPreview] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    const [h, s, st] = await Promise.all([
+      api<{ holidays: Holiday[] }>("/api/leave/admin/holidays"),
+      api<{ sick: Sick[]; limit: number }>("/api/leave/admin/sick"),
+      api<{ staff: Staff[] }>("/api/leave/staff")
+    ]);
+    if (s.status === 403 || s.status === 401) setDenied(true);
+    setHolidays(h.data.holidays ?? []);
+    setSick(s.data.sick ?? []);
+    setLimit(s.data.limit ?? 60);
+    setStaff(st.data.staff ?? []);
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+
+  if (denied) return <p className="text-sm text-slate-500">대표만 볼 수 있는 화면입니다.</p>;
+
+  async function addHoliday() {
+    const r = await send("/api/leave/admin/holidays", "POST", { holidayOn: hOn, label: hLabel, days: Number(hDays) });
+    setMsg(r.ok ? "전사연휴를 등록했습니다. 전원 연차에서 자동으로 빠집니다." : String(r.data.error ?? "실패"));
+    if (r.ok) { setHOn(""); setHLabel(""); void load(); }
+  }
+  async function saveSplit(x: Sick) {
+    const v = split[x.id] ?? { a: String(x.annual_days ?? ""), s: String(x.sick_days ?? ""), r: "" };
+    const r = await send("/api/leave/admin/sick", "PATCH", { id: x.id, annualDays: Number(v.a), sickDays: Number(v.s), ...(v.r ? { payRatio: Number(v.r) } : {}) });
+    setMsg(r.ok ? `나눴습니다: 연차 ${r.data.annualDays}일 + 병가 ${r.data.sickDays}일${r.data.warnLimit ? ` — 올해 비업무 병가 ${r.data.yearSickDays}일, 연 ${limit}일 한도를 넘었습니다` : ""}` : String(r.data.error ?? "실패"));
+    if (r.ok) void load();
+  }
+  async function runSettle() {
+    const q = new URLSearchParams({ userId: who, ...(asOf ? { asOf } : {}) });
+    const r = await api<Settle & { error?: string }>(`/api/leave/admin/settlement?${q}`);
+    if (r.ok) { setSettle(r.data); setMsg(null); } else { setSettle(null); setMsg(String(r.data.error ?? "실패")); }
+  }
+  async function grants(dryRun: boolean) {
+    const r = await send("/api/leave/admin/grants", "POST", { year: Number(year), dryRun });
+    if (!r.ok) return setMsg(String(r.data.error ?? "실패"));
+    const skipped = (r.data.skipped as string[] | undefined)?.length ?? 0;
+    if (dryRun) {
+      const plan = (r.data.plan as { userId: string; annual: number | null; carry: number; debt: number }[]) ?? [];
+      const nm = (id: string) => staff.find((s) => s.id === id)?.name ?? id.slice(0, 6);
+      setPreview(plan.map((p) => `${nm(p.userId)}: 올해 ${p.annual === null ? "입사 전" : `${p.annual}일`} · 이월 ${p.carry}일${p.debt > 0 ? ` · 지난해 마이너스 ${p.debt}일은 올해 할당에서 차감(모자라면 마이너스로 남음)` : ""}`).join("\n"));
+      setMsg(`미리보기입니다 (저장 안 함). 아직 입사 전인 ${skipped}명은 건너뜁니다.`);
+    } else {
+      setPreview(null);
+      setMsg(`${year}년 연차를 만들었습니다 (${r.data.created}건). 같은 직원·종류는 한 번만 만들어집니다.`);
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-baseline gap-3">
+        <h1 className="text-xl font-bold text-slate-900">대표 관리</h1>
+        <Link href="/leave" className="text-xs text-blue-600 underline">← 연차대장</Link>
+      </div>
+      {msg ? <p className="whitespace-pre-line rounded-lg bg-slate-100 px-3 py-2 text-sm text-slate-700">{msg}</p> : null}
+
+      <section className="rounded-xl border border-slate-200 bg-white p-4">
+        <h2 className="text-sm font-bold">병가 나눔 (사유·과정은 본인과 대표만 봅니다 · 연차 + 병가 = 신청 일수)</h2>
+        {sick.length === 0 ? <p className="mt-2 text-xs text-slate-400">등록된 병가가 없습니다.</p> : null}
+        <ul className="mt-2 divide-y divide-slate-100 text-sm">
+          {sick.map((x) => {
+            const v = split[x.id] ?? { a: String(x.annual_days ?? ""), s: String(x.sick_days ?? ""), r: "" };
+            return (
+              <li key={x.id} className="flex flex-wrap items-center gap-2 py-2">
+                <b className="w-16">{x.name}</b>
+                <span className="text-xs">{x.leave_type === "sick_work" ? "업무 관련" : "그 외"}</span>
+                <span className="text-xs text-slate-600">{x.start_on}{x.end_on !== x.start_on ? ` ~ ${x.end_on}` : ""} ({x.days}일)</span>
+                <span className="text-xs text-slate-500">사유: {x.reason}</span>
+                <span className="ml-auto flex items-center gap-1">
+                  연차<input className={`${input} w-16`} value={v.a} onChange={(e) => setSplit({ ...split, [x.id]: { ...v, a: e.target.value } })} />
+                  병가<input className={`${input} w-16`} value={v.s} onChange={(e) => setSplit({ ...split, [x.id]: { ...v, s: e.target.value } })} />
+                  급여<input className={`${input} w-16`} placeholder={x.leave_type === "sick_work" ? "0.7" : "0.5"} value={v.r} onChange={(e) => setSplit({ ...split, [x.id]: { ...v, r: e.target.value } })} />
+                  <button onClick={() => void saveSplit(x)} className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white">저장</button>
+                </span>
+                <span className="w-full text-xs text-slate-400">
+                  {x.annual_days === null ? "아직 안 나눔 — 그 외 병가는 임시로 전부 연차로 계산, 업무 관련은 연차 0일" : `현재: 연차 ${x.annual_days} + 병가 ${x.sick_days} (급여 ${Math.round(Number(x.sick_pay_ratio ?? 0) * 100)}%)`}
+                  {x.leave_type === "sick_other" ? ` · 올해 비업무 병가 합 ${x.yearSickDays}일 / 한도 ${limit}일` : ""}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+        <p className="mt-2 text-xs text-slate-400">급여는 허브가 계산만 보여 주고, 반영은 대표가 사람에게 지시합니다. 노션 통합 캘린더에는 나눈 대로 「연차 n일 + 병가 m일」로 표시됩니다.</p>
+      </section>
+
+      <section className="rounded-xl border border-slate-200 bg-white p-4">
+        <h2 className="text-sm font-bold">전사연휴 (시무식에서 정해 등록 → 전원 연차에서 자동 차감)</h2>
+        <div className="mt-3 flex flex-wrap items-end gap-2">
+          <input type="date" className={input} value={hOn} onChange={(e) => setHOn(e.target.value)} />
+          <input className={`${input} w-48`} placeholder="이름 (예: 설 연휴)" value={hLabel} onChange={(e) => setHLabel(e.target.value)} />
+          <select className={input} value={hDays} onChange={(e) => setHDays(e.target.value)}>
+            <option value="1">1일</option>
+            <option value="0.5">0.5일</option>
+          </select>
+          <button onClick={() => void addHoliday()} disabled={!hOn || !hLabel} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:bg-slate-300">등록</button>
+        </div>
+        <ul className="mt-3 divide-y divide-slate-100 text-sm">
+          {holidays.map((h) => (
+            <li key={h.holiday_on} className="flex items-center gap-3 py-2">
+              <span className="text-xs text-slate-600">{h.holiday_on}</span>
+              <b>{h.label}</b>
+              <span className="text-xs text-slate-500">{h.days}일</span>
+              <button className="ml-auto text-xs text-rose-600 underline" onClick={() => void send(`/api/leave/admin/holidays?on=${h.holiday_on}`, "DELETE", {}).then(load)}>삭제</button>
+            </li>
+          ))}
+        </ul>
+        <p className="mt-2 text-xs text-slate-400">주말과 겹친 날은 평일 차감이 없으므로 평일에 해당하는 날만 등록하세요.</p>
+      </section>
+
+      <section className="rounded-xl border border-slate-200 bg-white p-4">
+        <h2 className="text-sm font-bold">퇴사 정산 계산</h2>
+        <div className="mt-3 flex flex-wrap items-end gap-2">
+          <select className={input} value={who} onChange={(e) => setWho(e.target.value)}>
+            <option value="">직원 선택</option>
+            {staff.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.position ?? ""})</option>)}
+          </select>
+          <label className="text-xs text-slate-500">기준일(비우면 퇴사일, 없으면 오늘)<input type="date" className={`${input} ml-1`} value={asOf} onChange={(e) => setAsOf(e.target.value)} /></label>
+          <button onClick={() => void runSettle()} disabled={!who} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:bg-slate-300">계산</button>
+        </div>
+        {settle ? (
+          <table className="mt-3 w-full text-sm">
+            <tbody className="divide-y divide-slate-100">
+              <tr><td className="py-1 text-slate-500">직원 · 입사일</td><td>{settle.name} · {settle.hireDate}</td></tr>
+              <tr><td className="py-1 text-slate-500">기준일</td><td>{settle.asOf}{settle.leaveDate ? " (퇴사일)" : ""}</td></tr>
+              <tr><td className="py-1 text-slate-500">올해분 남음</td><td>{settle.annualRemaining}일</td></tr>
+              <tr><td className="py-1 text-slate-500">이월분 남음</td><td>{settle.carryoverRemaining}일</td></tr>
+              <tr><td className="py-1 text-slate-500">리프레시 남음</td><td>{settle.refreshRemaining}일</td></tr>
+              <tr><td className="py-1 font-semibold">사용 가능 합계</td><td className="font-semibold">{settle.totalRemaining}일</td></tr>
+              <tr><td className="py-1 font-semibold text-rose-600">마이너스</td><td className="font-semibold text-rose-600">{settle.debt}일</td></tr>
+              <tr><td className="py-1 text-slate-500">정산 방향</td><td>{settle.result}</td></tr>
+            </tbody>
+          </table>
+        ) : null}
+        <p className="mt-2 text-xs text-slate-400">일수만 계산합니다. 금액(통상임금 기준 미사용 수당·공제)은 대표가 정합니다.</p>
+      </section>
+
+      <section className="rounded-xl border border-slate-200 bg-white p-4">
+        <h2 className="text-sm font-bold">해 시작 연차 만들기 (올해 할당 + 지난해 남은 연차 이월)</h2>
+        <div className="mt-3 flex flex-wrap items-end gap-2">
+          <input className={`${input} w-24`} value={year} onChange={(e) => setYear(e.target.value)} />
+          <button onClick={() => void grants(true)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold">미리보기</button>
+          <button onClick={() => void grants(false)} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white">만들기</button>
+        </div>
+        {preview ? <pre className="mt-3 whitespace-pre-wrap rounded-lg bg-slate-50 p-3 text-xs text-slate-700">{preview}</pre> : null}
+        <p className="mt-2 text-xs text-slate-400">이월분은 다음 해 6/30에 소멸합니다 (법무 확인 대기 · 가정). 1년 미만 직원은 입사월별 산정표가 오기 전까지 법정 기준(입사한 해: 채운 개월 수, 최대 11일)을 임시로 씁니다.</p>
+      </section>
+    </div>
+  );
+}

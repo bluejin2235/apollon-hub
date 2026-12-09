@@ -1,0 +1,18 @@
+import { NextRequest, NextResponse } from "next/server";
+import { requireLeaveUser } from "@/lib/leave/access";
+import { nameMap } from "@/lib/leave/names";
+
+export const runtime = "nodejs";
+
+/** 직원 목록 (이름·소속·직급) — 대신 신청 때 고르는 용도. 연차 숫자·사유는 주지 않는다. */
+export async function GET(request: NextRequest) {
+  const gate = await requireLeaveUser(request);
+  if ("error" in gate) return gate.error;
+  const { data } = await gate.admin.from("leave_staff").select("user_id, dept, position, leave_date");
+  const names = await nameMap(gate.admin, (data ?? []).map((s) => String(s.user_id)));
+  const staff = (data ?? [])
+    .filter((s) => !s.leave_date)
+    .map((s) => ({ id: String(s.user_id), name: names.get(String(s.user_id)) ?? "", dept: s.dept ?? null, position: s.position ?? null }))
+    .sort((a, b) => a.name.localeCompare(b.name, "ko"));
+  return NextResponse.json({ staff });
+}

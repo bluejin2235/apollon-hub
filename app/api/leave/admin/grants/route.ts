@@ -1,0 +1,57 @@
+import { NextRequest, NextResponse } from "next/server";
+import { requireLeaveCeo } from "@/lib/leave/access";
+import { annualAllocation, carryoverExpiresOn } from "@/lib/leave/calc";
+import { loadLedger } from "@/lib/leave/ledger-db";
+
+export const runtime = "nodejs";
+
+/**
+ * 해 시작 연차 만들기 (대표). 직원마다 올해 할당(입사일 기준)과 이월분(지난해 남은 올해분 → 올해 6/30 소멸)을 만든다.
+ * 여러 번 눌러도 안전하다(같은 직원·종류·해는 한 번만). 1년 미만 직원은 산정표가 정해질 때까지 건너뛴다 (건너뛴 사람 목록을 돌려줌).
+ * dryRun=true 면 저장하지 않고 계산만 보여 준다.
+ */
+export async function POST(request: NextRequest) {
+  const gate = await requireLeaveCeo(request);
+  if ("error" in gate) return gate.error;
+  let body: Record<string, unknown>;
+  try {
+    body = (await request.json()) as Record<string, unknown>;
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+  }
+  const year = Number(body.year);
+  if (!Number.isInteger(year) || year < 2020 || year > 2100) return NextResponse.json({ error: "연도" }, { status: 400 });
+  const dryRun = body.dryRun === true;
+
+  const { data: staff } = await gate.admin.from("leave_staff").select("user_id, hire_date, leave_date");
+  const plan: { userId: string; annual: number | null; carry: number; debt: number }[] = [];
+  const skipped: string[] = [];
+  for (const s of staff ?? []) {
+    const id = String(s.user_id);
+    if (s.leave_date && String(s.leave_date) < `${year}-01-01`) continue; // 이미 퇴사
+    const annual = annualAllocation(String(s.hire_date), year);
+    if (annual === null) skipped.push(id);
+    // 지난해 말 기준 남은 「올해분(annual)」이 이월. 이월분 자체는 다시 이월하지 않는다 (법무 확인 대기 — 가정)
+    const prev = await loadLedger(gate.admin, id, `${year - 1}-12-31`, { cutoff: true }).catch(() => null);
+    const carry = prev ? prev.lots.filter((l) => l.kind === "annual").reduce((a, l) => a + l.remaining, 0) : 0;
+    const debt = prev ? prev.debt : 0; // 마이너스 연차도 이월: 올해 할당에서 뺀다
+    plan.push({ userId: id, annual, carry, debt });
+  }
+  if (dryRun) return NextResponse.json({ ok: true, dryRun: true, plan, skipped });
+
+  const rows = plan.flatMap((p) => [
+    ...(p.annual !== null ? [{ user_id: p.userId, kind: "annual", year, days: p.annual, granted_on: `${year}-01-01`, expires_on: null, note: "입사일 기준 자동 계산" }] : []),
+    ...(p.debt > 0 ? [{ user_id: p.userId, kind: "carried_debt", year, days: p.debt, granted_on: `${year}-01-01`, expires_on: null, note: `${year - 1} 마이너스 연차 이월 (올해 할당에서 차감, 모자라면 마이너스로 남음)` }] : []),
+    ...(p.carry > 0 ? [{ user_id: p.userId, kind: "carryover", year, days: p.carry, granted_on: `${year}-01-01`, expires_on: carryoverExpiresOn(year), note: `${year - 1} 남은 연차 이월` }] : [])
+  ]);
+  if (rows.length > 0) {
+    const { error } = await gate.admin.from("leave_grants").upsert(rows, { onConflict: "user_id,kind,year", ignoreDuplicates: true });
+    if (error) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
+  }
+  // 이월한 사람은 지난해 올해분의 남은 일수가 이월분과 겹쳐 두 번 쓰이지 않도록 지난해 말에 소멸 처리
+  const carriers = plan.filter((p) => p.carry > 0).map((p) => p.userId);
+  if (carriers.length > 0) {
+    await gate.admin.from("leave_grants").update({ expires_on: `${year - 1}-12-31` }).eq("kind", "annual").eq("year", year - 1).in("user_id", carriers).is("expires_on", null);
+  }
+  return NextResponse.json({ ok: true, created: rows.length, skipped });
+}

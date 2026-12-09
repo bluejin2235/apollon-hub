@@ -1,0 +1,122 @@
+// 연차대장 계산 (기준: D:\Dev\hub-leave\연차대장_기획.md 3절). 순수 함수 — DB·시간 의존 없음. 날짜는 모두 한국 날짜 "YYYY-MM-DD".
+// 단위는 0.5일. 부동소수 오차를 피하려고 안쪽 계산은 「0.25일 = 1칸」 정수(q)로 한다.
+
+export type LotKind = "refresh" | "carryover" | "annual";
+
+const Q = 4; // 1일 = 4칸 (0.25일)
+export const toQ = (days: number): number => Math.round(days * Q);
+export const fromQ = (q: number): number => q / Q;
+
+/* ---------- 날짜 ---------- */
+const MS = 86400000;
+const parse = (d: string): number => Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10));
+export function addDays(d: string, n: number): string {
+  return new Date(parse(d) + n * MS).toISOString().slice(0, 10);
+}
+export const diffDays = (a: string, b: string): number => Math.round((parse(b) - parse(a)) / MS);
+
+/* ---------- 올해 할당 ---------- */
+/**
+ * 근속 1년 이상 15일, 3년 이상부터 2년마다 +1일, 최대 25일. 근속은 「해당 연도 1월 1일」 기준 만 년수(가정 — 법무·인사 확인 대기).
+ * 1년 미만은 입사월별 산정표(블루진이 줄 예정) → null (표 도착 전까지 값 없음).
+ */
+export function annualAllocation(hireDate: string, year: number): number | null {
+  const jan1 = `${year}-01-01`;
+  const hy = +hireDate.slice(0, 4);
+  const hmd = hireDate.slice(5);
+  let years = year - hy - (jan1.slice(5) < hmd ? 1 : 0);
+  if (years < 1) return firstYearAllocation(hireDate, year);
+  if (years < 3) return 15;
+  years = Math.min(years, 25);
+  return Math.min(25, 15 + Math.floor((years - 1) / 2));
+}
+
+/**
+ * 1월 1일 기준 근속 1년 미만인 해의 할당. 입사월별 산정표는 블루진이 줄 예정이라, 도착 전까지 법정 기준을 임시값(가정)으로 쓴다.
+ * - 입사한 해: 12월 31일까지 채운 개월 수 × 1일 (최대 11일). 입사월별 산정표가 오면 FIRST_YEAR_TABLE 에 월(1~12) → 일수로 넣으면 그것이 우선한다.
+ * - 입사 다음 해인데 1월 1일 기준 1년이 안 된 경우: 15일 (1년 근속 시 15일 기준).
+ * - 입사 전 해 → null (아직 입사 안 함).
+ */
+export const FIRST_YEAR_TABLE: Record<number, number> | null = null;
+export function firstYearAllocation(hireDate: string, year: number): number | null {
+  const hy = +hireDate.slice(0, 4);
+  if (year < hy) return null;
+  if (year > hy) return 15;
+  const hm = +hireDate.slice(5, 7);
+  if (FIRST_YEAR_TABLE && FIRST_YEAR_TABLE[hm] !== undefined) return FIRST_YEAR_TABLE[hm];
+  const months = 12 - hm + (hireDate.slice(8, 10) === "01" ? 1 : 0);
+  return Math.min(11, months);
+}
+
+/* ---------- 리프레시 지급 ---------- */
+/** 휴식 제외 근무시간 → 지급일수. 4시간 미만 0, 4시간 이상 0.75일, 8시간 이상 1.5일 */
+export function refreshDaysForHours(hours: number): number {
+  if (hours >= 8) return 1.5;
+  if (hours >= 4) return 0.75;
+  return 0;
+}
+/** 근무 다음 날부터 90일 → 근무일 + 90일까지 쓸 수 있다 */
+export const refreshExpiresOn = (workDate: string): string => addDays(workDate, 90);
+/** 이월분은 다음 해 6월 30일까지 */
+export const carryoverExpiresOn = (carryYear: number): string => `${carryYear}-06-30`;
+
+/* ---------- 건별 장부 (항공사 마일리지식) ---------- */
+export type LotInput = { id: string; kind: LotKind; label: string; grantedOn: string; days: number; expiresOn: string | null };
+export type UseInput = { id: string; date: string; days: number; label?: string };
+
+export type LotView = LotInput & {
+  used: number;
+  remaining: number; // 소멸되었으면 소멸 직전 남은 일수는 expired 로
+  expired: number; // 기한이 지나 소멸된 일수
+  status: "사용가능" | "소진" | "소멸";
+};
+
+export type LedgerResult = {
+  lots: LotView[];
+  /** 마이너스 연차 (할당을 넘어 쓴 일수, 양수로 표시) */
+  debt: number;
+  totalRemaining: number; // 오늘 기준 사용 가능한 합 (마이너스는 뺌)
+  uses: { id: string; date: string; days: number; from: { lotId: string; days: number }[]; debt: number }[];
+};
+
+const KIND_ORDER: Record<LotKind, number> = { refresh: 0, carryover: 1, annual: 2 };
+
+/**
+ * 사용 순서: 리프레시(기한 빠른 것부터) → 이월 → 올해 연차. 기한이 지난 건은 쓸 수 없다.
+ * 사용일 기준으로 아직 안 지난 건만 차감하고, 오늘(asOf) 기준으로 지난 건의 남은 일수는 「소멸」로 남긴다.
+ * 쓸 수 있는 게 모자라면 마이너스(debt).
+ */
+export function buildLedger(lotsIn: LotInput[], usesIn: UseInput[], asOf: string): LedgerResult {
+  const lots = lotsIn.map((l) => ({ ...l, remQ: toQ(l.days), usedQ: 0 }));
+  const uses = [...usesIn].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id < b.id ? -1 : 1));
+  const outUses: LedgerResult["uses"] = [];
+  let debtQ = 0;
+
+  for (const u of uses) {
+    let needQ = toQ(u.days);
+    const from: { lotId: string; days: number }[] = [];
+    const usable = lots
+      .filter((l) => l.remQ > 0 && l.grantedOn <= u.date && (l.expiresOn === null || u.date <= l.expiresOn))
+      .sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || (a.expiresOn ?? "9999-12-31").localeCompare(b.expiresOn ?? "9999-12-31") || a.grantedOn.localeCompare(b.grantedOn));
+    for (const l of usable) {
+      if (needQ <= 0) break;
+      const take = Math.min(l.remQ, needQ);
+      l.remQ -= take;
+      l.usedQ += take;
+      needQ -= take;
+      from.push({ lotId: l.id, days: fromQ(take) });
+    }
+    if (needQ > 0) debtQ += needQ;
+    outUses.push({ id: u.id, date: u.date, days: u.days, from, debt: fromQ(needQ) });
+  }
+
+  const views: LotView[] = lots.map((l) => {
+    const isExpired = l.expiresOn !== null && asOf > l.expiresOn;
+    const expiredQ = isExpired ? l.remQ : 0;
+    const remainingQ = isExpired ? 0 : l.remQ;
+    const status: LotView["status"] = isExpired && expiredQ > 0 ? "소멸" : remainingQ === 0 ? "소진" : "사용가능";
+    return { id: l.id, kind: l.kind, label: l.label, grantedOn: l.grantedOn, days: l.days, expiresOn: l.expiresOn, used: fromQ(l.usedQ), remaining: fromQ(remainingQ), expired: fromQ(expiredQ), status };
+  });
+  const totalRemainingQ = views.reduce((a, v) => a + toQ(v.remaining), 0);
+  return { lots: views, debt: fromQ(debtQ), totalRemaining: fromQ(totalRemainingQ) - fromQ(debtQ), uses: outUses };
+}

@@ -1,0 +1,178 @@
+import { NextRequest, NextResponse } from "next/server";
+import { requireLeaveUser } from "@/lib/leave/access";
+import { getCalendarSink } from "@/lib/leave/notion-sink";
+import { kstToday, loadLedger } from "@/lib/leave/ledger-db";
+import { congratsPlan } from "@/lib/leave/congrats";
+import { LEAVE_TYPES, LEAVE_TYPE_LABEL, requestDays, type LeaveType } from "@/lib/leave/rules";
+
+export const runtime = "nodejs";
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** 내 신청 목록 (병가 사유·나눔은 본인 것만 나간다) */
+export async function GET(request: NextRequest) {
+  const gate = await requireLeaveUser(request);
+  if ("error" in gate) return gate.error;
+  const { data, error } = await gate.admin
+    .from("leave_requests")
+    .select("id, leave_type, start_on, end_on, days, status, congrats_kind, event_on, annual_days, sick_days, sick_pay_ratio, reason, registered_by, created_at")
+    .eq("user_id", gate.user.id)
+    .order("start_on", { ascending: false })
+    .limit(100);
+  if (error) return NextResponse.json({ requests: [] });
+  return NextResponse.json({ requests: data ?? [] });
+}
+
+/**
+ * 연차·반차·경조·병가 신청 (승인 없음 → 바로 확정 → 노션 통합 캘린더에 일정).
+ * - 경조휴가: congratsKind + eventOn (+ 배우자 출산은 startOn·wantDays) 으로 일수·기간을 서버가 정한다.
+ * - 병가: 사유(reason)를 받아 등록만 한다. 연차/병가 나눔은 대표가 따로 한다.
+ * - 대신 신청: forUserId (본인 또는 동료가 등록 — 위키 규정). 대신 신청한 사람은 registered_by 에 남는다.
+ */
+export async function POST(request: NextRequest) {
+  const gate = await requireLeaveUser(request);
+  if ("error" in gate) return gate.error;
+  let body: Record<string, unknown>;
+  try {
+    body = (await request.json()) as Record<string, unknown>;
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+  }
+  const type = String(body.leaveType ?? "") as LeaveType;
+  if (!LEAVE_TYPES.includes(type)) return NextResponse.json({ error: "신청 종류가 올바르지 않습니다." }, { status: 400 });
+
+  // 누구의 휴가인가 (대신 신청)
+  let targetId = gate.user.id;
+  const forUserId = String(body.forUserId ?? "");
+  if (forUserId && forUserId !== gate.user.id) {
+    const { data: t } = await gate.admin.from("leave_staff").select("user_id").eq("user_id", forUserId).maybeSingle();
+    if (!t) return NextResponse.json({ error: "대신 신청할 직원을 찾지 못했습니다." }, { status: 400 });
+    targetId = forUserId;
+  }
+
+  const { data: hol, error: hErr } = await gate.admin.from("leave_holidays").select("holiday_on");
+  if (hErr) return NextResponse.json({ error: "전사연휴를 읽지 못했습니다" }, { status: 500 });
+  const holidays = new Set((hol ?? []).map((h) => String(h.holiday_on)));
+
+  let startOn = String(body.startOn ?? "");
+  let endOn = String(body.endOn ?? startOn);
+  let days: number | null;
+  let congratsKind: string | null = null;
+  let eventOn: string | null = null;
+  let reason: string | null = null;
+
+  if (type === "congrats") {
+    congratsKind = String(body.congratsKind ?? "");
+    eventOn = String(body.eventOn ?? "");
+    if (!DATE_RE.test(eventOn)) return NextResponse.json({ error: "경조사일을 입력해 주세요." }, { status: 400 });
+    let birth: { count: number; days: number } | undefined;
+    if (congratsKind === "birth_spouse") {
+      const { data: used } = await gate.admin
+        .from("leave_requests").select("days").eq("user_id", targetId).eq("status", "confirmed").eq("congrats_kind", "birth_spouse").eq("event_on", eventOn);
+      birth = { count: (used ?? []).length, days: (used ?? []).reduce((a, x) => a + Number(x.days ?? 0), 0) };
+    } else {
+      const { data: same } = await gate.admin
+        .from("leave_requests").select("id").eq("user_id", targetId).eq("status", "confirmed").eq("congrats_kind", congratsKind).eq("event_on", eventOn).limit(1);
+      if (same && same.length > 0) return NextResponse.json({ error: "같은 경조사로 이미 신청했습니다." }, { status: 409 });
+    }
+    const plan = congratsPlan({
+      kind: congratsKind,
+      eventOn,
+      startOn: DATE_RE.test(startOn) ? startOn : undefined,
+      wantDays: body.wantDays === undefined ? undefined : Number(body.wantDays),
+      holidays,
+      birth
+    });
+    if (!plan.ok) return NextResponse.json({ error: plan.error }, { status: 400 });
+    startOn = plan.startOn;
+    endOn = plan.endOn;
+    days = plan.days;
+  } else {
+    if (!DATE_RE.test(startOn) || !DATE_RE.test(endOn)) return NextResponse.json({ error: "날짜 형식" }, { status: 400 });
+    if (type.startsWith("sick")) {
+      reason = String(body.reason ?? "").trim().slice(0, 500);
+      if (!reason) return NextResponse.json({ error: "병가 사유를 적어 주세요 (본인과 대표만 봅니다)." }, { status: 400 });
+      days = requestDays("annual", startOn, endOn, holidays);
+    } else {
+      days = requestDays(type, startOn, endOn, holidays);
+    }
+  }
+  if (days === null) return NextResponse.json({ error: "쉴 수 있는 평일이 없거나 날짜가 맞지 않습니다 (반차는 하루만)." }, { status: 400 });
+
+  // 겹치는 신청 막기
+  const { data: dup } = await gate.admin
+    .from("leave_requests")
+    .select("id")
+    .eq("user_id", targetId)
+    .eq("status", "confirmed")
+    .lte("start_on", endOn)
+    .gte("end_on", startOn)
+    .limit(1);
+  if (dup && dup.length > 0) return NextResponse.json({ error: "같은 날짜에 이미 신청한 휴가가 있습니다." }, { status: 409 });
+
+  // 마이너스 경고: 막지 않고 알려 준다 (대표 알림은 이어서 연결)
+  let warnNegative = false;
+  if (type === "annual" || type.startsWith("half") || type === "birthday_half") {
+    const ledger = await loadLedger(gate.admin, targetId, kstToday()).catch(() => null);
+    warnNegative = !!ledger && ledger.totalRemaining - days < 0;
+  }
+
+  const { data: row, error } = await gate.admin
+    .from("leave_requests")
+    .insert({
+      user_id: targetId,
+      leave_type: type,
+      start_on: startOn,
+      end_on: endOn,
+      days,
+      reason,
+      congrats_kind: congratsKind,
+      event_on: eventOn,
+      registered_by: targetId === gate.user.id ? null : gate.user.id
+    })
+    .select("id")
+    .single();
+  if (error?.code === "23505") return NextResponse.json({ error: "같은 날짜에 이미 신청한 휴가가 있습니다." }, { status: 409 });
+  if (error || !row) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
+
+  // 노션 일정 (실패해도 신청은 확정. 나중에 다시 보낼 수 있게 notion_page_id 가 비어 있음으로 남는다)
+  let notion: "created" | "failed" = "created";
+  try {
+    const { data: staff } = await gate.admin.from("leave_staff").select("notion_user_id").eq("user_id", targetId).maybeSingle();
+    const { data: prof } = await gate.admin.from("profiles").select("name").eq("id", targetId).maybeSingle();
+    const name = String(prof?.name ?? gate.user.email?.split("@")[0] ?? "");
+    const r = await getCalendarSink().create({
+      title: `${name} ${LEAVE_TYPE_LABEL[type]}`,
+      start: startOn,
+      end: endOn,
+      leaveType: type,
+      attendeeNotionUserId: (staff?.notion_user_id as string | null) ?? null
+    });
+    await gate.admin.from("leave_requests").update({ notion_page_id: r.pageId }).eq("id", row.id);
+    // 일정을 만드는 사이에 취소됐으면 방금 만든 일정을 바로 거둔다
+    const { data: now } = await gate.admin.from("leave_requests").select("status").eq("id", row.id).maybeSingle();
+    if (now?.status === "cancelled") await getCalendarSink().cancel(r.pageId).catch(() => undefined);
+  } catch {
+    notion = "failed";
+  }
+  return NextResponse.json({ ok: true, id: row.id, days, startOn, endOn, warnNegative, notion });
+}
+
+/** 취소: 확정 취소 + 노션 일정 삭제(보관). 본인 것 또는 내가 대신 신청한 것만. */
+export async function DELETE(request: NextRequest) {
+  const gate = await requireLeaveUser(request);
+  if ("error" in gate) return gate.error;
+  const id = request.nextUrl.searchParams.get("id") ?? "";
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: "id 형식" }, { status: 400 });
+  const { data, error } = await gate.admin
+    .from("leave_requests")
+    .update({ status: "cancelled" })
+    .eq("id", id)
+    .or(`user_id.eq.${gate.user.id},registered_by.eq.${gate.user.id}`)
+    .eq("status", "confirmed")
+    .select("notion_page_id");
+  if (error) return NextResponse.json({ error: "취소하지 못했습니다" }, { status: 500 });
+  if (!data || data.length === 0) return NextResponse.json({ error: "없거나 이미 취소됨" }, { status: 404 });
+  const pageId = data[0].notion_page_id as string | null;
+  if (pageId) await getCalendarSink().cancel(pageId).catch(() => undefined);
+  return NextResponse.json({ ok: true });
+}

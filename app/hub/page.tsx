@@ -8,6 +8,7 @@ import { PortalHeader } from "@/components/portal/portal-header";
 import { HubBoardDetailModal } from "@/components/hub/hub-board-detail-modal";
 import { HubPostWriteModal } from "@/components/hub/hub-post-write-modal";
 import { signOutAndRedirectToLogin } from "@/lib/auth/logout";
+import { LEAVE_DEFAULT_PREVIEW_EMAILS } from "@/lib/leave/preview";
 import { useRequirePortalSession } from "@/lib/auth/use-require-portal-session";
 import { useHasLunaAccess } from "@/lib/luna/use-has-luna-access";
 import { formatPortalHeaderUserInfo } from "@/lib/portal/profile";
@@ -193,14 +194,15 @@ function todayLabel() {
   return `${n.getFullYear()}년 ${n.getMonth() + 1}월 ${n.getDate()}일 ${days[n.getDay()]}요일`;
 }
 
-const SERVICES = [
+const SERVICES: { label: string; sub: string; icon: string; color: string; href: string; previewOnly?: boolean }[] = [
   { label: "라이선스", sub: "Manager", icon: "ti-key", color: "#EF9F27", href: "/licenses" },
   { label: "홈페이지", sub: "Website", icon: "ti-world", color: "#2D6BE4", href: "/website" },
   { label: "트렌드 레이더", sub: "Radar", icon: "ti-radar", color: "#EF9F27", href: "/research" },
   { label: "AI비용관리", sub: "Arte", icon: "ti-chart-bar", color: "#EF9F27", href: "/agents" },
   { label: "물품창고", sub: "Supplies", icon: "ti-package", color: "#1D9E75", href: "/supplies" },
   { label: "아슐랭", sub: "Restaurant", icon: "ti-tools-kitchen-2", color: "#D85A30", href: "/restaurants" },
-  { label: "문의 게시판", sub: "Issues", icon: "ti-message-report", color: "#4f46e5", href: "/issues" }
+  { label: "문의 게시판", sub: "Issues", icon: "ti-message-report", color: "#4f46e5", href: "/issues" },
+  { label: "연차대장", sub: "Leave", icon: "ti-calendar-event", color: "#1D9E75", href: "/leave", previewOnly: true }
 ];
 
 function weatherIcon(condition: string) {
@@ -567,7 +569,7 @@ export default function ServiceHubPage() {
                 </div>
               </Link>
 
-              {SERVICES.map((s) => (
+              {SERVICES.filter((s) => !s.previewOnly || LEAVE_DEFAULT_PREVIEW_EMAILS.includes((profile?.email ?? "").toLowerCase())).map((s) => (
                 <Link
                   key={s.href}
                   href={s.href}

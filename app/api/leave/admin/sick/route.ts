@@ -1,0 +1,80 @@
+import { NextRequest, NextResponse } from "next/server";
+import { requireLeaveCeo } from "@/lib/leave/access";
+import { getCalendarSink } from "@/lib/leave/notion-sink";
+import { nameMap } from "@/lib/leave/names";
+
+export const runtime = "nodejs";
+const SICK_YEAR_LIMIT = 60; // 비업무 병가 연 통합 60일 (31 인사팀 가정: 넘으면 경고만)
+const COLS = "id, user_id, leave_type, start_on, end_on, days, annual_days, sick_days, sick_pay_ratio, reason, status, notion_page_id, registered_by";
+
+/** 병가 목록 — 사유·나눔 과정은 대표만 본다 (본인은 자기 신청 목록에서 본다). */
+export async function GET(request: NextRequest) {
+  const gate = await requireLeaveCeo(request);
+  if ("error" in gate) return gate.error;
+  const { data } = await gate.admin.from("leave_requests").select(COLS).in("leave_type", ["sick_work", "sick_other"]).eq("status", "confirmed").order("start_on", { ascending: false }).limit(200);
+  const rows = data ?? [];
+  const names = await nameMap(gate.admin, rows.map((r) => String(r.user_id)));
+  // 사람별 올해 비업무 병가 합
+  const year = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 4);
+  const sum = new Map<string, number>();
+  for (const r of rows) {
+    if (r.leave_type === "sick_other" && String(r.start_on).startsWith(year)) sum.set(String(r.user_id), (sum.get(String(r.user_id)) ?? 0) + Number(r.sick_days ?? 0));
+  }
+  return NextResponse.json({
+    limit: SICK_YEAR_LIMIT,
+    sick: rows.map((r) => ({ ...r, name: names.get(String(r.user_id)) ?? "", yearSickDays: sum.get(String(r.user_id)) ?? 0 }))
+  });
+}
+
+/** 병가 나눔 (대표): 연차 n일 + 병가 m일 = 신청 일수. 급여 비율은 업무 관련 0.7 · 그 외 0.5 가 기본. */
+export async function PATCH(request: NextRequest) {
+  const gate = await requireLeaveCeo(request);
+  if ("error" in gate) return gate.error;
+  let body: Record<string, unknown>;
+  try {
+    body = (await request.json()) as Record<string, unknown>;
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+  }
+  const id = String(body.id ?? "");
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: "id 형식" }, { status: 400 });
+  const { data: r } = await gate.admin.from("leave_requests").select(COLS).eq("id", id).eq("status", "confirmed").in("leave_type", ["sick_work", "sick_other"]).maybeSingle();
+  if (!r) return NextResponse.json({ error: "병가 신청을 찾지 못했습니다." }, { status: 404 });
+
+  const total = Number(r.days);
+  const annual = Number(body.annualDays);
+  const sick = Number(body.sickDays);
+  const q = (v: number) => Math.round(v * 4);
+  if (![annual, sick].every((v) => Number.isFinite(v) && v >= 0 && Number.isInteger(v * 2))) return NextResponse.json({ error: "일수는 0.5일 단위로 적어 주세요." }, { status: 400 });
+  if (q(annual) + q(sick) !== q(total)) return NextResponse.json({ error: `연차 + 병가 = ${total}일 이어야 합니다.` }, { status: 400 });
+  const defaultRatio = r.leave_type === "sick_work" ? 0.7 : 0.5;
+  const ratio = body.payRatio === undefined ? defaultRatio : Number(body.payRatio);
+  if (!Number.isFinite(ratio) || ratio < 0 || ratio > 1) return NextResponse.json({ error: "급여 비율은 0~1" }, { status: 400 });
+
+  const { error } = await gate.admin.from("leave_requests").update({ annual_days: annual, sick_days: sick, sick_pay_ratio: ratio }).eq("id", id);
+  if (error) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
+
+  // 연 60일 한도 경고 (비업무 병가)
+  let warnLimit = false;
+  let yearSick = 0;
+  if (r.leave_type === "sick_other") {
+    const y = String(r.start_on).slice(0, 4);
+    const { data: all } = await gate.admin.from("leave_requests").select("sick_days").eq("user_id", r.user_id).eq("leave_type", "sick_other").eq("status", "confirmed").gte("start_on", `${y}-01-01`).lte("start_on", `${y}-12-31`);
+    yearSick = (all ?? []).reduce((a, x) => a + Number(x.sick_days ?? 0), 0);
+    warnLimit = yearSick > SICK_YEAR_LIMIT;
+  }
+
+  // 전사 일정에는 나눈 대로 표시 (실패해도 나눔은 저장됨)
+  let notion: "updated" | "skipped" | "failed" = "skipped";
+  if (r.notion_page_id) {
+    try {
+      const names = await nameMap(gate.admin, [String(r.user_id)]);
+      const parts = [annual > 0 ? `연차 ${annual}일` : "", sick > 0 ? `병가 ${sick}일` : ""].filter(Boolean).join(" + ");
+      await getCalendarSink().update(String(r.notion_page_id), { title: `${names.get(String(r.user_id)) ?? ""} ${parts}`, start: String(r.start_on), end: String(r.end_on), leaveType: "annual" });
+      notion = "updated";
+    } catch {
+      notion = "failed";
+    }
+  }
+  return NextResponse.json({ ok: true, annualDays: annual, sickDays: sick, payRatio: ratio, yearSickDays: yearSick, warnLimit, notion });
+}
