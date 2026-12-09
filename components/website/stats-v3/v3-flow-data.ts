@@ -12,7 +12,7 @@
 
 import { channelLabel } from "@/components/website/stats/stats-labels";
 import { pageTitleFromPath, type TitleMap } from "@/components/website/stats/content-data";
-import { ga4, normalizePath } from "@/components/website/stats-v3/v3-data";
+import { ga4, normalizePath, pathLang } from "@/components/website/stats-v3/v3-data";
 import type { StatsBundle } from "@/lib/website/stats";
 
 export type FlowNodeKind = "root" | "channel" | "page" | "other" | "exit";
@@ -68,7 +68,30 @@ function clip(text: string, max = 16): string {
 const OTHER = "\0other";
 const EXIT = "\0exit";
 
-export function buildPathFlow(bundle: StatsBundle | null, titles: TitleMap): FlowModel | null {
+/** 흐름 구분 (12-09 블루진): 통합 = 국문 + 영문 합침, 국문 = /en 아닌 페이지 방문만, 영문 = /en 페이지 방문만 */
+export type FlowScope = "all" | "ko" | "en";
+
+export const FLOW_SCOPES: { id: FlowScope; label: string }[] = [
+  { id: "all", label: "통합" },
+  { id: "ko", label: "국문" },
+  { id: "en", label: "영문" }
+];
+
+export function buildPathFlow(
+  bundle: StatsBundle | null,
+  titles: TitleMap,
+  scope: FlowScope = "all"
+): FlowModel | null {
+  /** 이 구분에 드는 경로인가. 통합은 모두 */
+  const inScope = (raw: string | null | undefined) => {
+    if (scope === "all") return true;
+    const path = normalizePath(raw ?? null);
+    return path !== null && pathLang(path) === scope;
+  };
+  /** 영문 구분은 영문 제목으로 (국문 구분과 통합은 국문 제목) */
+  const titleOf = (route: string) =>
+    scope === "en" ? pageTitleFromPath(route === "/" ? "/en" : `/en${route}`, titles) : pageTitleFromPath(route, titles);
+
   /* 1~3칸: 방문 */
   const channelTotals = new Map<string, number>();
   const pageTotals = new Map<string, number>();
@@ -76,6 +99,7 @@ export function buildPathFlow(bundle: StatsBundle | null, titles: TitleMap): Flo
   let total = 0;
   for (const row of ga4(bundle, "landing_channel", "current")) {
     if (typeof row.sessions !== "number" || row.sessions <= 0) continue;
+    if (!inScope(row.key)) continue;
     const route = flowRoute(row.key);
     const channel = row.key2?.trim() || "(other)";
     if (!route) continue;
@@ -96,6 +120,8 @@ export function buildPathFlow(bundle: StatsBundle | null, titles: TitleMap): Flo
   let moveCount = 0;
   for (const row of ga4(bundle, "page_flow", "current")) {
     if (typeof row.events !== "number" || row.events <= 0) continue;
+    // 국문·영문 구분에서는 앞뒤 페이지가 모두 그 언어일 때만 (언어를 바꿔 간 이동은 통합에서만 보인다)
+    if (!inScope(row.key) || !inScope(row.key2)) continue;
     const from = row.key?.startsWith("/") ? flowRoute(row.key) : null;
     const to = flowRoute(row.key2);
     if (!from || !to || from === to) continue;
@@ -107,6 +133,7 @@ export function buildPathFlow(bundle: StatsBundle | null, titles: TitleMap): Flo
   const exits = new Map<string, number>();
   for (const row of ga4(bundle, "page_exit", "current")) {
     if (typeof row.events !== "number" || row.events <= 0) continue;
+    if (!inScope(row.key)) continue;
     const route = flowRoute(row.key);
     if (route) add(exits, route, row.events);
   }
@@ -129,7 +156,7 @@ export function buildPathFlow(bundle: StatsBundle | null, titles: TitleMap): Flo
       ? node(column, OTHER, () => ({ name: "그 밖의 페이지", kind: "other", color: FLOW_OTHER_COLOR }))
       : route === EXIT
         ? node(column, EXIT, () => ({ name: "여기서 나감", kind: "exit", color: FLOW_EXIT_COLOR }))
-        : node(column, route, () => ({ name: clip(pageTitleFromPath(route, titles)), kind: "page", color: FLOW_PAGE_COLOR }));
+        : node(column, route, () => ({ name: clip(titleOf(route)), kind: "page", color: FLOW_PAGE_COLOR }));
   const link = (source: number, target: number, value: number, unit: FlowLink["unit"]) => {
     if (value <= 0) return;
     const hit = links.find((item) => item.source === source && item.target === target);

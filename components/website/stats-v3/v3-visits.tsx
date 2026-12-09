@@ -5,7 +5,7 @@
  * 요일과 시간대는 hourly(자료가 오기 전 응답이면 「준비 중」), 나간 페이지는 BigQuery 전이라 「준비 중」, 처음/다시 · 문의하기 누름은 실제 값.
  */
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 
 import { titlesOf } from "@/components/website/stats-v3/v3-content-data";
 import { axisLabel, LineChart } from "@/components/website/stats-v3/v3-chart";
@@ -44,7 +44,7 @@ import {
 } from "@/components/website/stats-v3/v3-visits-data";
 import { makeCountDelta, previousIsOldSite, readActualRange } from "@/components/website/stats/stats-data";
 import { hourGrid, peakCell } from "@/components/website/stats-v3/v3-fill-data";
-import { buildPathFlow, PAGE_FLOW_SINCE } from "@/components/website/stats-v3/v3-flow-data";
+import { buildPathFlow, FLOW_SCOPES, PAGE_FLOW_SINCE, type FlowScope } from "@/components/website/stats-v3/v3-flow-data";
 import { PathFlow } from "@/components/website/stats-v3/v3-path-flow";
 
 const HEAT_DAYS = ["월", "화", "수", "목", "금", "토", "일"];
@@ -357,7 +357,8 @@ export function V3Visits({ bundle, status, fresh, today, catalog }: V3ScreenProp
 /** 맨 위 흐름 그래프 — 들어온 방문 → 어디서 왔나 → 처음 본 페이지 → 다음 페이지 → 그다음 페이지 (나감 포함) */
 function PathFlowCard({ bundle, status, catalog, today }: Pick<V3ScreenProps, "bundle" | "status" | "catalog" | "today">) {
   const year = Number(today.slice(0, 4));
-  const model = useMemo(() => buildPathFlow(bundle, titlesOf(catalog)), [bundle, catalog]);
+  const [scope, setScope] = useState<FlowScope>("all");
+  const model = useMemo(() => buildPathFlow(bundle, titlesOf(catalog), scope), [bundle, catalog, scope]);
   const range = readActualRange(bundle);
   const movesStartLate = range ? range.actualFrom < PAGE_FLOW_SINCE : true;
   return (
@@ -366,11 +367,29 @@ function PathFlowCard({ bundle, status, catalog, today }: Pick<V3ScreenProps, "b
         <div>
           <h2>들어와서 · 거쳐서 · 나가는 흐름</h2>
           <p className="v3-card-sub">
-            앞 세 칸은 방문 횟수(GA 첫 페이지와 채널), 뒤 두 칸은 그 페이지에서 옮겨 간 횟수와 사이트를 떠난 횟수예요. 국문·영문 같은
-            페이지는 합쳤어요. 띠에 마우스를 올리면 정확한 수가 나와요.
+            앞 세 칸은 방문 횟수(GA 첫 페이지와 채널), 뒤 두 칸은 그 페이지에서 옮겨 간 횟수와 사이트를 떠난 횟수예요.{" "}
+            {scope === "all"
+              ? "국문·영문 같은 페이지는 합쳤어요."
+              : scope === "ko"
+                ? "국문 페이지(/en 이 아닌 곳)만 셌고 페이지 이름은 국문 제목이에요."
+                : "영문 페이지(/en)만 셌고 페이지 이름은 영문 제목이에요."}{" "}
+            띠에 마우스를 올리면 정확한 수가 나와요.
           </p>
         </div>
         {range ? <span className="v3-tiny">{rangeText(range.actualFrom, range.actualTo, year)}</span> : null}
+      </div>
+      <div className="v3-chips" role="group" aria-label="흐름 구분">
+        {FLOW_SCOPES.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            className={`v3-chip${scope === item.id ? " active" : ""}`}
+            aria-pressed={scope === item.id}
+            onClick={() => setScope(item.id)}
+          >
+            {item.label}
+          </button>
+        ))}
       </div>
       {status !== "ready" ? (
         <StatusLine status={status} />
