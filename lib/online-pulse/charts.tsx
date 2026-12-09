@@ -71,14 +71,23 @@ export function LineChart({
           points={[...s.points].sort((a, b) => a.x - b.x).map((p) => `${sx(p.x)},${sy(p.y)}`).join(" ")}
         />
       ))}
-      {clipped.map((c, i) => (
-        <g key={`clip-${i}`}>
-          <polygon points={`${sx(c.x) - 4},${sy(yCap ?? 0) - 1} ${sx(c.x) + 4},${sy(yCap ?? 0) - 1} ${sx(c.x)},${sy(yCap ?? 0) - 8}`} fill={c.color} />
-          <text x={sx(c.x)} y={sy(yCap ?? 0) - 11} textAnchor="middle" fontSize="10" fontWeight="bold" fill={c.color}>
-            {fmt(c.y)} ↑
-          </text>
-        </g>
-      ))}
+      {clipped.map((c, i) => {
+        // 숫자는 선(색)마다 가장 큰 값 하나만 적고, 나머지는 삼각형에 마우스를 올리면 실제 값이 보인다
+        const top = clipped.filter((o) => o.color === c.color).reduce((m, o) => (o.y > m.y ? o : m));
+        const cy = sy(yCap ?? 0);
+        return (
+          <g key={`clip-${i}`}>
+            <polygon points={`${sx(c.x) - 4},${cy - 1} ${sx(c.x) + 4},${cy - 1} ${sx(c.x)},${cy - 8}`} fill={c.color}>
+              <title>{`${xLabel(c.x)}: ${fmt(c.y)}`}</title>
+            </polygon>
+            {top === c ? (
+              <text x={sx(c.x)} y={cy - 11} textAnchor="middle" fontSize="10" fontWeight="bold" fill={c.color}>
+                {fmt(c.y)} ↑
+              </text>
+            ) : null}
+          </g>
+        );
+      })}
     </svg>
   );
 }

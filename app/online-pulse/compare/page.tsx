@@ -93,7 +93,7 @@ export default function ComparePage() {
           />
         )}
         {yCap !== undefined ? (
-          <p className="mt-1 text-xs text-slate-500">▲ 표시는 세로축 위 끝({Math.round(yCap)}%)을 넘는 주입니다. 실제 값은 삼각형 옆 숫자입니다.</p>
+          <p className="mt-1 text-xs text-slate-500">▲ 표시는 세로축 위 끝({Math.round(yCap)}%)을 넘는 주입니다. 선마다 가장 큰 값만 숫자로 적었고, 삼각형에 마우스를 올리면 그 주의 실제 값이 보입니다.</p>
         ) : null}
         <Legend items={drawn.map((r) => ({ name: r.s?.name ?? r.id, color: r.color }))} />
         {missing.length > 0 ? (
