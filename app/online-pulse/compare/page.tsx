@@ -48,6 +48,11 @@ export default function ComparePage() {
     setPicked((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : cur.length >= MAX ? cur : [...cur, id]));
 
   const drawn = rows.filter((r) => r.d?.loveCurve && r.d.loveCurve.length > 0);
+  const pending = rows.some((r) => r.d === undefined);
+  // 한 주만 크게 튀어도 나머지 선이 바닥에 붙지 않게: 위쪽은 잘라 위 끝에 표시하고 숫자로 적는다
+  const allY = drawn.flatMap((r) => (r.d?.loveCurve ?? []).map((q) => q.percent)).sort((a, b) => a - b);
+  const p90 = allY.length > 0 ? allY[Math.floor(allY.length * 0.9)] : 0;
+  const yCap = allY.length > 0 && allY[allY.length - 1] > Math.max(p90 * 2, 300) ? Math.max(p90 * 1.5, 200) : undefined;
   const missing = rows.filter((r) => r.d !== undefined && !(r.d?.loveCurve && r.d.loveCurve.length > 0));
 
   return (
@@ -71,17 +76,25 @@ export default function ComparePage() {
       <section className="rounded-xl border border-slate-200 bg-white p-4">
         <h2 className="text-sm font-bold text-slate-800">사랑 곡선 — 오픈 주를 0으로 맞춘 비교</h2>
         <p className="text-xs text-slate-500">오픈 뒤 3~5주 평균을 100%로 맞춘 모양입니다. 세로선은 오픈.</p>
-        <LineChart
-          series={drawn.map((r) => ({
-            name: r.s?.name ?? r.id,
-            color: r.color,
-            points: (r.d?.loveCurve ?? []).map((q) => ({ x: q.weekFromOpen, y: q.percent }))
-          }))}
-          height={300}
-          xLabel={(x) => `${Math.round(x)}주`}
-          yFmt={(y) => `${Math.round(y)}%`}
-          vline={{ x: 0, label: "오픈" }}
-        />
+        {pending && drawn.length === 0 ? (
+          <p className="py-8 text-center text-sm text-slate-400">불러오는 중…</p>
+        ) : (
+          <LineChart
+            series={drawn.map((r) => ({
+              name: r.s?.name ?? r.id,
+              color: r.color,
+              points: (r.d?.loveCurve ?? []).map((q) => ({ x: q.weekFromOpen, y: q.percent }))
+            }))}
+            height={300}
+            xLabel={(x) => `${Math.round(x)}주`}
+            yFmt={(y) => `${Math.round(y)}%`}
+            vline={{ x: 0, label: "오픈" }}
+            yCap={yCap}
+          />
+        )}
+        {yCap !== undefined ? (
+          <p className="mt-1 text-xs text-slate-500">▲ 표시는 세로축 위 끝({Math.round(yCap)}%)을 넘는 주입니다. 실제 값은 삼각형 옆 숫자입니다.</p>
+        ) : null}
         <Legend items={drawn.map((r) => ({ name: r.s?.name ?? r.id, color: r.color }))} />
         {missing.length > 0 ? (
           <ul className="mt-3 space-y-1 text-xs text-slate-500">
