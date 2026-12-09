@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Legend, LineChart, PALETTE } from "@/lib/online-pulse/charts";
 import { SampleBanner, STATUS_STYLE, pulseJson, ratioText, usePulse } from "@/lib/online-pulse/client";
 import type { PulseProjectDetail } from "@/lib/online-pulse/types";
@@ -20,18 +20,17 @@ export default function ComparePage() {
     setPicked([...refs.slice(0, 3), ...live.slice(0, 1)].slice(0, MAX));
   }, [file, picked.length]);
 
+  // 이미 요청한 프로젝트는 다시 요청하지 않고, 도착한 결과는 화면이 바뀌어도 버리지 않는다.
+  const requested = useRef<Set<string>>(new Set());
   useEffect(() => {
-    let alive = true;
     for (const id of picked) {
-      if (id in details) continue;
+      if (requested.current.has(id)) continue;
+      requested.current.add(id);
       void pulseJson<{ project?: PulseProjectDetail }>(`/api/online-pulse/projects/${encodeURIComponent(id)}`).then((r) => {
-        if (alive) setDetails((d) => ({ ...d, [id]: r.data.project ?? null }));
+        setDetails((d) => ({ ...d, [id]: r.data.project ?? null }));
       });
     }
-    return () => {
-      alive = false;
-    };
-  }, [picked, details]);
+  }, [picked]);
 
   const rows = useMemo(
     () =>
