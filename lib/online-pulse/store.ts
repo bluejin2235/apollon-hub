@@ -1,0 +1,232 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { SAMPLE_OUTBOX, SAMPLE_PROJECTS_FILE, sampleDetail } from "./sample";
+import type {
+  PulseDataSource,
+  PulseOutboxItem,
+  PulseProjectDetail,
+  PulseProjectSummary,
+  PulseProjectsFile
+} from "./types";
+
+function tableMissing(err: { code?: string; message?: string } | null): boolean {
+  if (!err) return false;
+  const m = `${err.code ?? ""} ${err.message ?? ""}`;
+  return /42P01|PGRST205|schema cache|does not exist/i.test(m);
+}
+
+/** 운영에서는 올라온 데이터가 없을 때 가짜 데이터를 보이지 않는다 (로컬·ONLINE_PULSE_DEMO=1 에서만 예시) */
+const demoAllowed = () => process.env.NODE_ENV !== "production" || process.env.ONLINE_PULSE_DEMO === "1";
+const EMPTY_FILE: PulseProjectsFile = {
+  generatedAt: "",
+  today: "",
+  card: { runningProjects: 0, endingSoon: 0, topRatio: null },
+  projects: []
+};
+
+const asArr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+const str = (v: unknown, n = 200): string | null => (typeof v === "string" ? v.slice(0, n) : null);
+const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object" ? (v as Record<string, unknown>) : {});
+
+export function maskEmail(email: string): string {
+  const [local, domain] = email.split("@");
+  if (!domain) return "***";
+  return `${local.slice(0, 1)}***@${domain}`;
+}
+
+const STATUSES = ["준비", "수집 중", "곧 종료", "종료", "참고", "설정 오류"];
+
+/** 열람자에게 보여 줄 필드만 골라 만든다 (모르는 필드·실제 메일 주소는 버림) */
+export function cleanSummary(raw: unknown): PulseProjectSummary | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const id = str(r.id, 40);
+  if (!id) return null;
+  const rb = obj(r.ratioToBaseline);
+  return {
+    id,
+    name: str(r.name, 80) ?? id,
+    status: (STATUSES.includes(String(r.status)) ? r.status : "설정 오류") as PulseProjectSummary["status"],
+    readOnly: r.readOnly === true,
+    openDate: str(r.openDate, 10),
+    collectStart: str(r.collectStart, 10),
+    collectEnd: str(r.collectEnd, 10),
+    daysLeft: num(r.daysLeft),
+    channels: asArr(r.channels).filter(
+      (c): c is "instagram" | "naver" | "youtube" => c === "instagram" || c === "naver" || c === "youtube"
+    ),
+    admins: asArr(r.admins)
+      .map((a) => (typeof a === "string" ? (a.includes("***") ? a.slice(0, 60) : maskEmail(a)) : ""))
+      .filter(Boolean)
+      .slice(0, 10),
+    tagCount: num(r.tagCount) ?? 0,
+    ratioToBaseline: {
+      value: num(rb.value),
+      reason: str(rb.reason, 120) ?? undefined,
+      postWeeksUsed: num(rb.postWeeksUsed) ?? undefined
+    },
+    lastCollectedAt: str(r.lastCollectedAt, 40),
+    lastFailedAt: str(r.lastFailedAt, 40),
+    errors: asArr(r.errors).map((e) => String(e).slice(0, 120)).slice(0, 5)
+  };
+}
+
+export function cleanProjectsFile(raw: unknown): PulseProjectsFile {
+  const r = obj(raw);
+  const card = obj(r.card);
+  return {
+    generatedAt: str(r.generatedAt, 40) ?? "",
+    today: str(r.today, 10) ?? "",
+    card: {
+      runningProjects: num(card.runningProjects) ?? 0,
+      endingSoon: num(card.endingSoon) ?? 0,
+      topRatio: num(card.topRatio)
+    },
+    projects: asArr(r.projects)
+      .map(cleanSummary)
+      .filter((p): p is PulseProjectSummary => p !== null)
+  };
+}
+
+export function cleanDetail(raw: unknown): PulseProjectDetail | null {
+  const base = cleanSummary(raw);
+  if (!base) return null;
+  const r = obj(raw);
+  const tags = (v: unknown) =>
+    asArr(v)
+      .filter((t): t is string => typeof t === "string")
+      .map((t) => t.slice(0, 40))
+      .slice(0, 60);
+  const slots = r.instagramSlots ? obj(r.instagramSlots) : null;
+  const yt = r.youtubeSearchToday ? obj(r.youtubeSearchToday) : null;
+  const sm = obj(r.summary);
+  const mr = r.monthlyReport ? obj(r.monthlyReport) : null;
+  return {
+    ...base,
+    generatedAt: str(r.generatedAt, 40) ?? undefined,
+    baselineTags: tags(r.baselineTags),
+    workTags: tags(r.workTags),
+    keywords: tags(r.keywords),
+    instagramSlots: slots ? { used: num(slots.used) ?? 0, limit: num(slots.limit) ?? 30, left: num(slots.left) ?? 0 } : null,
+    youtubeSearchToday: yt ? { used: num(yt.used) ?? 0, limit: num(yt.limit) ?? 100 } : null,
+    summary: {
+      instagramSampledPosts: num(sm.instagramSampledPosts) ?? undefined,
+      instagramLikesInSample: num(sm.instagramLikesInSample) ?? undefined
+    },
+    series: asArr(r.series)
+      .slice(0, 12)
+      .flatMap((x) => {
+        const o = obj(x);
+        const ch = str(o.channel, 20);
+        const me = str(o.metric, 40);
+        if (!ch || !me) return [];
+        const points = asArr(o.points)
+          .slice(0, 800)
+          .flatMap((q) => {
+            const pq = obj(q);
+            const d = str(pq.date, 10);
+            const v = num(pq.value);
+            return d && v !== null ? [{ date: d, value: v }] : [];
+          });
+        return [{ channel: ch, metric: me, points }];
+      }),
+    hotPosts: asArr(r.hotPosts)
+      .slice(0, 20)
+      .flatMap((x) => {
+        const o = obj(x);
+        const vid = str(o.videoId, 40);
+        if (!vid) return [];
+        const url = str(o.url, 300);
+        return [
+          {
+            channel: str(o.channel, 20) ?? "youtube",
+            videoId: vid,
+            publishedAt: str(o.publishedAt, 10) ?? undefined,
+            views: num(o.views) ?? undefined,
+            url: url && /^https:\/\//.test(url) ? url : undefined
+          }
+        ];
+      }),
+    language: { value: null, note: str(obj(r.language).note, 200) ?? undefined },
+    recentFailures: asArr(r.recentFailures)
+      .slice(0, 10)
+      .map((x) => ({ channel: str(obj(x).channel, 20) ?? "", status: str(obj(x).status, 60) ?? "" })),
+    notes: asArr(r.notes)
+      .filter((n): n is string => typeof n === "string")
+      .map((n) => n.slice(0, 200))
+      .slice(0, 10),
+    referenceNote: str(r.referenceNote, 200) ?? undefined,
+    monthlyReport: mr
+      ? { version: str(mr.version, 10) ?? undefined, baselineWord: str(mr.baselineWord, 40), baselineRelative: num(mr.baselineRelative) }
+      : undefined,
+    loveCurve: Array.isArray(r.loveCurve)
+      ? r.loveCurve.slice(0, 80).flatMap((x) => {
+          const o = obj(x);
+          const w = num(o.weekFromOpen);
+          const pc = num(o.percent);
+          return w !== null && pc !== null ? [{ weekFromOpen: w, percent: pc }] : [];
+        })
+      : null
+  };
+}
+
+export async function loadProjectsFile(
+  admin: SupabaseClient
+): Promise<{ data: PulseProjectsFile; source: PulseDataSource; uploadedAt: string | null }> {
+  const { data, error } = await admin
+    .from("online_pulse_snapshots")
+    .select("payload, uploaded_at")
+    .eq("id", "projects")
+    .maybeSingle();
+  if (error && !(tableMissing(error) && demoAllowed())) throw new Error(error.message);
+  if (!data) {
+    return demoAllowed()
+      ? { data: SAMPLE_PROJECTS_FILE, source: "sample", uploadedAt: null }
+      : { data: EMPTY_FILE, source: "live", uploadedAt: null };
+  }
+  return { data: cleanProjectsFile(data.payload), source: "live", uploadedAt: data.uploaded_at as string };
+}
+
+export async function loadProjectDetail(
+  admin: SupabaseClient,
+  id: string,
+  sourceHint: PulseDataSource
+): Promise<{ data: PulseProjectDetail | null; source: PulseDataSource; uploadedAt: string | null }> {
+  if (sourceHint === "sample") return { data: sampleDetail(id), source: "sample", uploadedAt: null };
+  const { data, error } = await admin
+    .from("online_pulse_snapshots")
+    .select("payload, uploaded_at")
+    .eq("id", `project:${id}`)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  return {
+    data: data?.payload ? cleanDetail(data.payload) : null,
+    source: "live",
+    uploadedAt: (data?.uploaded_at as string) ?? null
+  };
+}
+
+export async function loadOutbox(
+  admin: SupabaseClient,
+  source: PulseDataSource
+): Promise<{ items: (PulseOutboxItem & { logStatus?: string })[] }> {
+  if (source === "sample") return { items: SAMPLE_OUTBOX };
+  const { data, error } = await admin
+    .from("online_pulse_outbox_log")
+    .select("key, project_id, kind, to_masked, subject, status, error, created_at, sent_at")
+    .order("created_at", { ascending: false })
+    .limit(50);
+  if (error && !tableMissing(error)) throw new Error(error.message);
+  const items = (data ?? []).map((r) => ({
+    key: r.key as string,
+    projectId: (r.project_id as string) ?? "",
+    kind: (r.kind as string) ?? "",
+    createdAt: String(r.created_at ?? "").slice(0, 10),
+    to: [(r.to_masked as string) ?? ""],
+    subject: (r.subject as string) ?? "",
+    body: "",
+    sent: r.status === "sent",
+    logStatus: r.status as string
+  }));
+  return { items };
+}

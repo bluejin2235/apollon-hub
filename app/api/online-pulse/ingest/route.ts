@@ -1,0 +1,145 @@
+import { NextRequest, NextResponse } from "next/server";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { Resend } from "resend";
+import { requireIngestToken } from "@/lib/online-pulse/auth";
+import { cleanDetail, cleanProjectsFile, maskEmail } from "@/lib/online-pulse/store";
+import { escapeHtml } from "@/lib/mail/hub-email";
+
+export const runtime = "nodejs";
+
+const MAX_BYTES = 6 * 1024 * 1024;
+const MAX_ITEMS = 100;
+const MAIL_DOMAIN = "@apollonworks.com";
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const KEY_RE = /^[\w가-힣:.\-]{1,160}$/;
+const ID_RE = /^[A-Za-z0-9가-힣_-]{1,40}$/;
+const KINDS = ["end-warn", "closed", "surge"];
+
+type Item = { kind?: string; id?: string; name?: string; payload?: unknown };
+type Res = { ok: boolean; error?: string; stale?: boolean; mail?: string };
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
+/** 메일 제목·본문은 서버 양식으로만 만든다 (PC 가 보낸 글은 쓰지 않음) */
+function template(kind: string, name: string, collectEnd: string | null) {
+  const end = collectEnd ?? "";
+  if (kind === "end-warn") return { subject: `[${name}] 온라인 반응 수집이 14일 뒤 종료됩니다`, body: `${name} 프로젝트의 수집이 ${end} 에 끝납니다. 연장이 필요하면 허브 > 온라인 반응 > 프로젝트 > 설정에서 끝 날짜를 바꾸세요.` };
+  if (kind === "closed") return { subject: `[${name}] 온라인 반응 수집이 종료되었습니다`, body: `${name} 프로젝트의 수집이 종료되었습니다. 결과는 허브 > 온라인 반응에서 볼 수 있습니다.` };
+  return { subject: `[${name}] 온라인 반응이 급상승했습니다`, body: `${name} 프로젝트의 온라인 반응이 전날보다 크게 올랐습니다. 허브 > 온라인 반응에서 확인하세요.` };
+}
+
+async function lookupProject(admin: SupabaseClient, projectId: string): Promise<{ name: string; collectEnd: string | null } | null> {
+  const { data } = await admin.from("online_pulse_snapshots").select("payload").eq("id", "projects").maybeSingle();
+  if (!data) return null;
+  const p = cleanProjectsFile(data.payload).projects.find((x) => x.id === projectId);
+  return p ? { name: p.name, collectEnd: p.collectEnd } : null;
+}
+
+async function sendOutbox(admin: SupabaseClient, raw: Record<string, unknown>): Promise<Res> {
+  const key = String(raw.key ?? "");
+  const projectId = String(raw.projectId ?? "");
+  const kind = String(raw.kind ?? "");
+  if (!KEY_RE.test(key) || !ID_RE.test(projectId) || !KINDS.includes(kind)) return { ok: false, error: "outbox 형식" };
+  const to = (Array.isArray(raw.to) ? raw.to : [])
+    .map((e) => String(e).trim().toLowerCase())
+    .filter((e) => EMAIL_RE.test(e) && e.endsWith(MAIL_DOMAIN))
+    .slice(0, 10);
+  if (to.length === 0) return { ok: false, error: "받는 사람 없음(회사 메일만 가능)" };
+  const proj = await lookupProject(admin, projectId);
+  if (!proj) return { ok: false, error: "허브에 없는 프로젝트" };
+  const { subject, body } = template(kind, proj.name, proj.collectEnd);
+
+  // 먼저 자리를 잡는다(원자적). 이미 보냈거나 보내는 중이면 다시 보내지 않는다.
+  const nowIso = new Date().toISOString();
+  const ins = await admin.from("online_pulse_outbox_log").insert({ key, project_id: projectId, kind, to_masked: to.map(maskEmail).join(", "), subject, status: "pending", created_at: nowIso });
+  if (ins.error) {
+    if (ins.error.code !== "23505") return { ok: false, error: "기록 저장 실패" };
+    const stale = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+    const a = await admin.from("online_pulse_outbox_log").update({ status: "pending", created_at: nowIso, error: null }).eq("key", key).eq("status", "failed").select("key");
+    const b = a.data?.length ? a : await admin.from("online_pulse_outbox_log").update({ created_at: nowIso }).eq("key", key).eq("status", "pending").lt("created_at", stale).select("key");
+    if (!b.data?.length) {
+      const cur = await admin.from("online_pulse_outbox_log").select("status").eq("key", key).maybeSingle();
+      return cur.data?.status === "sent" ? { ok: true, mail: "already-sent" } : { ok: false, error: "보내는 중" };
+    }
+  }
+
+  const resendApiKey = process.env.RESEND_API_KEY;
+  const fromEmail = process.env.RESEND_FROM_EMAIL;
+  const fail = async (code: string): Promise<Res> => {
+    await admin.from("online_pulse_outbox_log").update({ status: "failed", error: code }).eq("key", key);
+    return { ok: false, error: code };
+  };
+  if (!resendApiKey || !fromEmail) return fail("mail_not_configured");
+  const html = `<div style="font-family:sans-serif;font-size:14px;color:#333"><p style="font-size:12px;color:#889">온라인 반응(측2)</p><h2 style="margin:4px 0 12px">${escapeHtml(subject)}</h2><p>${escapeHtml(body)}</p></div>`;
+  const resend = new Resend(resendApiKey);
+  const { error } = await resend.emails.send({ from: fromEmail, to, subject, html }, { idempotencyKey: `op-${key}`.slice(0, 250) });
+  if (error) return fail("send_failed");
+  const up = await admin.from("online_pulse_outbox_log").update({ status: "sent", error: null, sent_at: new Date().toISOString() }).eq("key", key);
+  if (up.error) return { ok: false, error: "보냄 기록 실패" };
+  return { ok: true, mail: "sent" };
+}
+
+async function saveSnapshot(admin: SupabaseClient, id: string, kind: "projects" | "project", payload: unknown, generatedAt: string): Promise<Res> {
+  const { data: cur } = await admin.from("online_pulse_snapshots").select("generated_at").eq("id", id).maybeSingle();
+  if (cur?.generated_at && generatedAt && new Date(cur.generated_at as string).getTime() > new Date(generatedAt).getTime()) {
+    return { ok: true, stale: true }; // 더 새 데이터가 이미 있음
+  }
+  const { error } = await admin.from("online_pulse_snapshots").upsert({
+    id,
+    kind,
+    payload,
+    generated_at: generatedAt && !Number.isNaN(new Date(generatedAt).getTime()) ? generatedAt : null,
+    uploaded_at: new Date().toISOString()
+  });
+  return error ? { ok: false, error: "저장 실패" } : { ok: true };
+}
+
+async function handleItem(admin: SupabaseClient, item: Item): Promise<Res> {
+  const payload = item.payload;
+  if (!isObj(payload)) return { ok: false, error: "payload 없음" };
+
+  if (item.kind === "projects") {
+    const raw = payload.projects;
+    if (!Array.isArray(raw) || raw.some((p) => !isObj(p) || !ID_RE.test(String(p.id ?? "")))) return { ok: false, error: "projects 형식" };
+    const clean = cleanProjectsFile(payload);
+    const ids = new Set(clean.projects.map((p) => p.id.toLowerCase()));
+    if (ids.size !== clean.projects.length) return { ok: false, error: "프로젝트 id 중복" };
+    return saveSnapshot(admin, "projects", "projects", clean, clean.generatedAt);
+  }
+  if (item.kind === "project") {
+    const pid = String(payload.id ?? "");
+    if (!ID_RE.test(pid) || (item.id && item.id !== pid)) return { ok: false, error: "project id 형식·불일치" };
+    const clean = cleanDetail(payload);
+    if (!clean) return { ok: false, error: "project 형식" };
+    return saveSnapshot(admin, `project:${pid}`, "project", clean, clean.generatedAt ?? "");
+  }
+  if (item.kind === "outbox") return sendOutbox(admin, payload);
+  return { ok: false, error: "kind 는 projects | project | outbox" };
+}
+
+/**
+ * 회사 PC 수집기가 올린다. Authorization: Bearer ONLINE_PULSE_INGEST_TOKEN
+ * 본문: { kind, name, payload } 또는 { items: [...] } (최대 100). 하나라도 실패하면 422 (PC 가 성공으로 오해하지 않게).
+ */
+export async function POST(request: NextRequest) {
+  const gate = requireIngestToken(request);
+  if ("error" in gate) return gate.error;
+
+  const text = await request.text();
+  if (Buffer.byteLength(text) > MAX_BYTES) return NextResponse.json({ error: "too large" }, { status: 413 });
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+  }
+  if (!isObj(body)) return NextResponse.json({ error: "본문은 객체여야 합니다" }, { status: 400 });
+  const items: unknown[] = Array.isArray(body.items) ? body.items : [body];
+  if (items.length === 0 || items.length > MAX_ITEMS || items.some((i) => !isObj(i))) {
+    return NextResponse.json({ error: "items 형식 (1~100개, 객체)" }, { status: 400 });
+  }
+  const results: Res[] = [];
+  for (const it of items as Item[]) results.push(await handleItem(gate.admin, it));
+  const failed = results.filter((r) => !r.ok).length;
+  return NextResponse.json({ ok: failed === 0, count: results.length, failed, results }, { status: failed ? 422 : 200 });
+}
