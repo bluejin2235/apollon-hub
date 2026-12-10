@@ -24,7 +24,9 @@ const P = {
       <path d="M8 10V7a4 4 0 0 1 8 0v3" />
     </>
   ),
-  more: <path d="M4 12h16M4 6h16M4 18h16" />
+  more: <path d="M4 12h16M4 6h16M4 18h16" />,
+  inbox: <path d="M4 13 6 5h12l2 8M4 13v6h16v-6M4 13h4l1 2h6l1-2h4" />,
+  file: <path d="M7 3h7l4 4v14H7zM14 3v5h4M10 13h5M10 17h5" />
 };
 export type IconName = keyof typeof P;
 export function Icon({ name }: { name: IconName }) {
@@ -77,9 +79,20 @@ export function AnnualProvider({ children, preset }: { children: (ctx: Ctx) => R
 }
 
 /* ---------- 껍데기: 왼쪽 메뉴 + 위 줄 + 본문 ---------- */
-export type NavKey = "overview" | "new" | "history";
+export type NavKey = "overview" | "new" | "history" | "inbox";
 export function Shell({ active, data, crumb, children }: { active: NavKey | null; data: AnnualOverview; crumb: string; children: ReactNode }) {
   const me = data.me;
+  const isCeo = me.position === "대표";
+  const [inboxCount, setInboxCount] = useState(0);
+  useEffect(() => {
+    if (!isCeo || typeof window === "undefined" || window.location.pathname.startsWith("/leave-preview")) return;
+    void (async () => {
+      const res = await fetch("/api/leave/admin/inbox", { credentials: "same-origin" });
+      if (!res.ok) return;
+      const d = (await res.json().catch(() => ({}))) as Record<string, unknown[]>;
+      setInboxCount(["birthday", "sick", "weekendRequest", "weekendReport", "changes"].reduce((a, k) => a + (d[k]?.length ?? 0), 0));
+    })();
+  }, [isCeo, active]);
   return (
     <div className="shell">
       <aside className="side">
@@ -102,10 +115,13 @@ export function Shell({ active, data, crumb, children }: { active: NavKey | null
           <Link href="/leave/annual/history" className={active === "history" ? "active" : ""}>
             <Icon name="list" />내 내역
           </Link>
-          <Link href="/leave/apply">
-            <Icon name="more" />
-            경조 · 병가 · 휴일 근무
-          </Link>
+          {me.position === "대표" ? (
+            <Link href="/leave/annual/inbox" className={active === "inbox" ? "active" : ""}>
+              <Icon name="inbox" />
+              승인함
+              {inboxCount > 0 ? <span className="badge tint">{inboxCount} 건</span> : null}
+            </Link>
+          ) : null}
         </nav>
         <div className="profile">
           <span className="avatar">{me.name.slice(0, 1)}</span>

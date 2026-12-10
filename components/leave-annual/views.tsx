@@ -19,6 +19,7 @@ import {
   type MyLeave,
   type TeamEvent
 } from "@/lib/leave/annual";
+import { addDays } from "@/lib/leave/calc";
 
 const WEEK = ["일", "월", "화", "수", "목", "금", "토"];
 const holidayMap = (d: AnnualOverview): Map<string, string | null> => new Map(d.holidays.map((h) => [h.date, h.label]));
@@ -74,6 +75,10 @@ export function OverviewView({ data, ym, onMonth }: { data: AnnualOverview; ym: 
   const upcoming = data.mine.find((m) => m.startOn >= data.asOf) ?? null;
   const byDate = new Map<string, TeamEvent[]>();
   for (const e of data.team) byDate.set(e.date, [...(byDate.get(e.date) ?? []), e]);
+  const hire = data.me.hireDate;
+  const acc = hire ? accrualDates(hire, data.asOf) : null;
+  const first = !!hire && !!acc && addDays(hire, 365) > data.asOf;
+  const accAll = hire ? accrualDates(hire, "9999-12-31").done : [];
   const maxMonth = Math.max(1, ...data.usage.map((u) => u.used + u.planned));
   const plannedMonth = data.usage.find((u) => u.planned > 0);
   const cell = (c: { date: string }): CellView => {
@@ -111,6 +116,17 @@ export function OverviewView({ data, ym, onMonth }: { data: AnnualOverview; ym: 
         }
       />
       {b.sample ? <p className="notice warn" style={{ marginBottom: 16 }}>예시(가짜) 데이터입니다. 숫자는 실제가 아닙니다.</p> : null}
+      {first ? (
+        <div className="notice">
+          <Icon name="info" />
+          <div>
+            <h2>입사 1년 미만 연차 안내</h2>
+            <p>
+              입사일은 {dateFull(hire!).replace(/ .요일$/, "")}입니다. 입사 한 달 뒤부터 매달 {+hire!.slice(8, 10)}일에 1.00일씩, 최대 11.00일까지 생겨요. 아직 생기지 않은 연차는 미리 쓸 수 없어요.
+            </p>
+          </div>
+        </div>
+      ) : null}
       {upcoming ? (
         <section className="upcoming row">
           <Icon name="calendar" />
@@ -191,6 +207,26 @@ export function OverviewView({ data, ym, onMonth }: { data: AnnualOverview; ym: 
               ) : null}
             </p>
           </section>
+          {first && acc ? (
+            <section className="card stack">
+              <div className="between">
+                <h2>월별 연차 발생</h2>
+                <span className="small muted">{+data.asOf.slice(0, 4)}년</span>
+              </div>
+              <div className="details stack">
+                <strong>다음 발생일</strong>
+                <span>{acc.next ? `${dateFull(acc.next).replace(/ .요일$/, "")} · ${fmt(1)}` : "더 생길 연차가 없습니다"}</span>
+              </div>
+              <ul className="history-list">
+                {[hire!, ...accAll].map((d, i) => (
+                  <li key={d} className="between" style={{ padding: "6px 0", color: d <= data.asOf ? undefined : "var(--muted)" }}>
+                    <span>{dateShort(d)}</span>
+                    <span>{i === 0 ? "입사일" : d <= data.asOf ? `+${fmt(1)}` : "발생 예정"}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
           <section className="card stack">
             <div className="between">
               <h3>리프레시</h3>
@@ -406,7 +442,7 @@ export function DateView(p: {
             <Facts rows={[["현재 남은 연차", fmt(p.before)], ["이번 신청", fmt(cost)], ["신청 뒤 남는 일수", fmt(p.before - cost)]]} />
             {p.over ? (
               <p id="pick-warning" className="warning small">
-                쓸 수 있는 연차를 넘는 기간입니다.
+                쓸 수 있는 연차를 넘는 기간입니다. 다음을 누르면 가능한 범위를 안내해 드려요.
               </p>
             ) : p.minus ? (
               <p id="pick-warning" className="warning small">
@@ -414,7 +450,7 @@ export function DateView(p: {
               </p>
             ) : null}
           </div>
-          <button className="btn full" type="button" disabled={!start || !calc || calc.days === null || p.over} onClick={p.onNext}>
+          <button className="btn full" type="button" disabled={!start || !calc || calc.days === null} onClick={p.onNext}>
             다음
           </button>
           <button className="btn alt" type="button" onClick={p.onBack}>
@@ -1006,5 +1042,57 @@ export function CancelDialog({ target, busy, onKeep, onConfirm }: { target: MyLe
         </div>
       ) : null}
     </dialog>
+  );
+}
+
+/* ===== 09 입사 1년 미만 · 당겨쓰기 막힘 ===== */
+export function ShortView({ kind, startOn, endOn, cost, left, onRedo }: { kind: AnnualKind; startOn: string; endOn: string; cost: number; left: number; onRedo: () => void }) {
+  const avail = Math.max(0, Math.round(left * 100) / 100);
+  const lack = Math.max(0, Math.round((cost - avail) * 100) / 100);
+  return (
+    <>
+      <Steps at={1} />
+      <Title h="남은 연차가 부족해요" p="남은 연차 안에서 신청 날짜를 다시 골라 주세요." />
+      <div className="grid split">
+        <section className="card stack">
+          <div className="between">
+            <h2>신청 일수 계산</h2>
+            <span className="badge warn">잔여 부족</span>
+          </div>
+          <div className="details between">
+            <strong>{rangeFull(startOn, endOn)}</strong>
+            <span className="badge tint">{KIND_TEXT[kind === "annual" ? "annual" : kind === "half_am" ? "half_am" : "half_pm"]}</span>
+          </div>
+          <div className="grid columns">
+            <div className="details stack">
+              <span className="muted">남은 연차</span>
+              <div className="big num">{avail.toFixed(2)}<small>일</small></div>
+            </div>
+            <div className="details stack">
+              <span className="muted">신청 일수</span>
+              <div className="big num">{cost.toFixed(2)}<small>일</small></div>
+            </div>
+            <div className="details stack warn">
+              <span className="muted">부족 일수</span>
+              <div className="big num">{lack.toFixed(2)}<small>일</small></div>
+            </div>
+          </div>
+        </section>
+        <aside className="card stack">
+          <h2>신청 가능 범위</h2>
+          <div className="notice warn">
+            <Icon name="warn" />
+            <strong>입사 1년 미만은 마이너스 연차를 신청할 수 없어요</strong>
+          </div>
+          <div className="between details">
+            <strong>신청 가능한 최대 일수</strong>
+            <span className="accent">{fmt(avail)}</span>
+          </div>
+          <button className="btn full" type="button" onClick={onRedo}>
+            날짜 다시 고르기
+          </button>
+        </aside>
+      </div>
+    </>
   );
 }

@@ -4,7 +4,7 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useAnnual, useCrumb } from "@/components/leave-annual/base";
-import { BlockedView, ConfirmView, ConflictView, DateView, DoneView, KindView, MinusView } from "@/components/leave-annual/views";
+import { BlockedView, ConfirmView, ConflictView, DateView, DoneView, KindView, MinusView, ShortView } from "@/components/leave-annual/views";
 import { BirthdayDoneView, BirthdayExceptionView, BirthdayRuleView } from "@/components/leave-annual/birthday-views";
 import { birthdayRuleDate } from "@/lib/leave/birthday";
 import { BirthSpouseView, CongratsDateView, CongratsDoneView, CongratsPickView } from "@/components/leave-annual/congrats-views";
@@ -15,8 +15,8 @@ import { BIRTH_DEADLINE_DAYS, congratsPlan, type CongratsRow } from "@/lib/leave
 import { addDays, accruedMonthly } from "@/lib/leave/calc";
 import { calcRequest, findOverlap, isOffDay, type AnnualKind, type MyLeave } from "@/lib/leave/annual";
 
-type Step = "kind" | "date" | "blocked" | "conflict" | "minus" | "confirm" | "done" | "bday" | "bexc" | "bdone" | "cpick" | "cdate" | "cbirth" | "cdone" | "sform" | "sdone" | "wform" | "wdone";
-const CRUMB: Record<Step, string> = { kind: "종류 고르기", date: "연차·반차 입력", blocked: "아직 안 생긴 연차", conflict: "겹치는 휴가", minus: "마이너스 연차", confirm: "확인", done: "완료", bday: "생일 반차", bexc: "생일 반차 예외 신청", bdone: "생일 반차 신청 결과", cpick: "경조 휴가 신청", cdate: "경조사일 확인", cbirth: "배우자 출산 휴가", cdone: "경조 휴가 신청 결과", sform: "병가 신청", sdone: "병가 신청 완료", wform: "휴일 근무 사전 신청", wdone: "휴일 근무 신청 결과" };
+type Step = "kind" | "date" | "blocked" | "conflict" | "minus" | "confirm" | "done" | "bday" | "bexc" | "bdone" | "cpick" | "cdate" | "cbirth" | "cdone" | "sform" | "sdone" | "wform" | "wdone" | "short";
+const CRUMB: Record<Step, string> = { kind: "종류 고르기", date: "연차·반차 입력", blocked: "아직 안 생긴 연차", conflict: "겹치는 휴가", minus: "마이너스 연차", confirm: "확인", done: "완료", bday: "생일 반차", bexc: "생일 반차 예외 신청", bdone: "생일 반차 신청 결과", cpick: "경조 휴가 신청", cdate: "경조사일 확인", cbirth: "배우자 출산 휴가", cdone: "경조 휴가 신청 결과", sform: "병가 신청", sdone: "병가 신청 완료", wform: "휴일 근무 사전 신청", wdone: "휴일 근무 신청 결과", short: "신청 일수 확인" };
 
 function Wizard() {
   const { data, reload } = useAnnual();
@@ -319,6 +319,7 @@ function Wizard() {
     return <WeekendFormView data={data} ym={cur} onMonth={(y, m) => setYm([y, m])} date={wDate} onPick={(d) => { setWDate(d); setError(null); }} canWork={(d) => d >= asOf && (isWeekend(d) || holidays.has(d))} projects={wProjects} projectId={wProjectId} onProject={setWProjectId} hours={wHours} onHours={setWHours} reason={wReason} onReason={setWReason} saving={saving} error={error} onSend={() => void sendWeekend()} />;
   }
   if (step === "wdone" && wResult) return <WeekendDoneView mode="request" date={wResult.date} project={wResult.project} svcd={wResult.svcd} reason={wResult.reason} hours={wResult.hours} refresh={null} mail={wResult.mail} />;
+  if (step === "short" && start && endEff) return <ShortView kind={kind} startOn={start} endOn={endEff} cost={cost} left={Math.min(before, accLeft ?? before)} onRedo={() => (setStart(null), setEnd(null), setAnchor(null), setStep("date"))} />;
   if (step === "kind") return <KindView onWeekend={() => void enterWeekend()} onSick={() => { setError(null); setSStart(null); setSEnd(null); setSReason(""); setSPhase("start"); setYm(null); setStep("sform"); }} onPick={pickKind} onBirthday={() => { setError(null); setStep("bday"); }} onCongrats={() => { setError(null); setCRow(null); setStep("cpick"); }} editing={!!editId} />;
   if (step === "blocked" && hire) {
     const acc = accruedAt(asOf) ?? 0;
@@ -350,7 +351,7 @@ function Wizard() {
       before={before}
       over={over}
       minus={minusDays > 0}
-      onNext={next}
+      onNext={over ? () => setStep("short") : next}
       onBack={() => setStep("kind")}
       editing={!!editId}
     />

@@ -118,6 +118,18 @@ async function notifyCeoMinus(admin: SupabaseClient, ownerName: string, period: 
   );
 }
 
+/** 지난 휴가 수정 요청을 대표가 처리하면 본인에게 결과를 알린다 (시안 08_지난날짜 05). */
+export async function sendChangeResultMail(admin: SupabaseClient, userId: string, startOn: string, result: "changed" | "cancelled" | "rejected", newStartOn: string | null, note: string | null): Promise<void> {
+  if (!leaveMailLive()) return;
+  const { data: prof } = await admin.from("profiles").select("name, email").eq("id", userId).maybeSingle();
+  const to = String(prof?.email ?? "");
+  const day = startOn ? fmtMailDate(startOn) : "";
+  const text = result === "changed" ? `${day} 휴가의 날짜가 ${newStartOn ? fmtMailDate(newStartOn) : "새 날짜"}로 바뀌었습니다.` : result === "cancelled" ? `${day} 휴가가 취소되었고 차감된 연차 일수가 돌아왔습니다.` : `${day} 휴가 수정 요청이 거절되었습니다.`;
+  const body = `<p style="font-size:14px;line-height:1.7;margin:0 0 12px;">${escapeHtml(String(prof?.name ?? ""))}님, 안녕하세요.<br>${escapeHtml(text)}</p>` + (note ? `<p style="font-size:14px;line-height:1.7;margin:0;">사유: ${escapeHtml(note)}</p>` : "");
+  const title = result === "changed" ? "휴가 날짜 변경 완료" : result === "cancelled" ? "휴가 취소 완료" : "수정 요청 거절";
+  await sendLeaveMail(to, `[연차대장] ${title}`, title, day, body, "/leave/annual/history", "내 휴가 내역 보기");
+}
+
 /** 지난 휴가를 고쳐 달라는 요청이 오면 대표에게 알린다 (시안 12). */
 export async function notifyCeoChangeRequest(admin: SupabaseClient, ownerName: string, type: string, startOn: string, endOn: string): Promise<void> {
   if (!leaveMailLive()) return;

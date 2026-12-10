@@ -105,7 +105,7 @@ export function PromotionView({ data, mode, onMode }: { data: AnnualOverview; mo
         </section>
       ) : null}
       <div className="actions" style={{ marginTop: 16 }}>
-        <Link className="btn alt" href={`/leave/annual/promotion?view=mail&mode=${mode}`}>
+        <Link className="btn alt" href={`/leave/annual/promotion/mail?mode=${mode}`}>
           촉진 메일 보기
         </Link>
       </div>
