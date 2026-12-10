@@ -53,6 +53,8 @@ export default function ApplyPage() {
   const [sStart, setSStart] = useState("");
   const [sEnd, setSEnd] = useState("");
   const [sReason, setSReason] = useState("");
+  const [sCert, setSCert] = useState(""); // 올린 증명서 경로
+  const [sCertName, setSCertName] = useState("");
 
   const load = useCallback(async () => {
     const [a, b, c] = await Promise.all([api<{ requests: Req[] }>("/api/leave/requests"), api<{ mine: Weekend[]; forApproval: Weekend[]; svCandidates: { id: string; name: string; position: string }[] }>("/api/leave/weekend"), api<{ staff: typeof staff }>("/api/leave/staff")]);
@@ -79,7 +81,16 @@ export default function ApplyPage() {
     done(await post("/api/leave/requests", { leaveType: "congrats", congratsKind: cKind, eventOn: cEvent, startOn: cStart, wantDays: cDays ? Number(cDays) : undefined, forUserId: forUser || undefined }), "경조휴가 신청");
   }
   async function submitSick() {
-    done(await post("/api/leave/requests", { leaveType: sType, startOn: sStart, endOn: sEnd || sStart, reason: sReason, forUserId: forUser || undefined }), "병가 등록");
+    done(await post("/api/leave/requests", { leaveType: sType, startOn: sStart, endOn: sEnd || sStart, reason: sReason, certPath: sCert, forUserId: forUser || undefined }), "병가 등록");
+    setSCert(""); setSCertName("");
+  }
+  async function uploadCert(f: File | undefined) {
+    if (!f) return;
+    const fd = new FormData();
+    fd.append("file", f);
+    const res = await fetch("/api/leave/sick-cert", { method: "POST", credentials: "same-origin", body: fd });
+    const d = (await res.json().catch(() => ({}))) as { ok?: boolean; path?: string; error?: string };
+    if (res.ok && d.path) { setSCert(d.path); setSCertName(f.name); setMsg("증명서를 올렸습니다 (본인과 대표만 열람)."); } else setMsg(d.error ?? "올리지 못했습니다");
   }
   async function act(id: string, action: string, extra: Record<string, unknown> = {}) {
     const r = await post(`/api/leave/weekend/${id}`, { action, ...extra });
@@ -165,7 +176,12 @@ export default function ApplyPage() {
           <span className="text-xs text-slate-400">~</span>
           <input type="date" className={input} value={sEnd} onChange={(e) => setSEnd(e.target.value)} />
           <input className={`${input} min-w-[12rem] flex-1`} placeholder="사유 (예: 수술, 입원)" value={sReason} onChange={(e) => setSReason(e.target.value)} />
-          <button onClick={() => void submitSick()} disabled={!sStart || !sReason} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:bg-slate-300">등록</button>
+          <button onClick={() => void submitSick()} disabled={!sStart || !sReason || !sCert} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:bg-slate-300">등록</button>
+          <label className="flex items-center gap-2 text-xs text-slate-600">
+            증명서(필수, PDF·JPG·PNG 10MB 이하 · 본인과 대표만 열람)
+            <input type="file" accept="application/pdf,image/jpeg,image/png" onChange={(e) => void uploadCert(e.target.files?.[0])} />
+            {sCertName ? <span className="text-emerald-700">{sCertName} 올림</span> : null}
+          </label>
         </div>
       </section>
 

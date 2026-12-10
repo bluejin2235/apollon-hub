@@ -60,6 +60,7 @@ export async function POST(request: NextRequest) {
   let congratsKind: string | null = null;
   let eventOn: string | null = null;
   let reason: string | null = null;
+  let certPath: string | null = null;
 
   if (type === "congrats") {
     congratsKind = String(body.congratsKind ?? "");
@@ -92,6 +93,11 @@ export async function POST(request: NextRequest) {
     if (type.startsWith("sick")) {
       reason = String(body.reason ?? "").trim().slice(0, 500);
       if (!reason) return NextResponse.json({ error: "병가 사유를 적어 주세요 (본인과 대표만 봅니다)." }, { status: 400 });
+      certPath = String(body.certPath ?? "");
+      // 증명서를 올려야 병가를 신청할 수 있다. 올린 사람(본인 또는 대신 신청한 사람)의 폴더 파일만 받는다.
+      if (!/^[0-9a-f-]{36}\/[0-9a-f-]{36}\.(pdf|jpg|png)$/i.test(certPath) || !(certPath.startsWith(`${gate.user.id}/`) || certPath.startsWith(`${targetId}/`))) {
+        return NextResponse.json({ error: "병가 증명서를 올려 주세요 (본인과 대표만 열람합니다).", code: "cert_required" }, { status: 400 });
+      }
       days = requestDays("annual", startOn, endOn, holidays);
     } else {
       days = requestDays(type, startOn, endOn, holidays);
@@ -145,6 +151,7 @@ export async function POST(request: NextRequest) {
       end_on: endOn,
       days,
       reason,
+      cert_path: certPath,
       congrats_kind: congratsKind,
       event_on: eventOn,
       registered_by: targetId === gate.user.id ? null : gate.user.id,
