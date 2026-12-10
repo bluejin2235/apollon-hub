@@ -210,8 +210,8 @@
 .lv .range-math>div{display:flex;justify-content:space-between;gap:12px;padding:12px 14px;border-radius:8px;background:var(--bg)}
 .lv .range-math>div:last-child{background:var(--tint);color:var(--accent)}
 /* 허브 머리글(고정 56px) 아래에 놓이므로 높이를 맞춘다 */
-.lv{min-height:calc(100vh - 56px);width:100vw;margin-left:calc(50% - 50vw)}
-.lv .shell{min-height:calc(100vh - 56px)}
+.lv{min-height:calc(100vh - 56px);min-height:calc(100dvh - 56px);width:100vw;margin-left:calc(50% - 50vw);background:var(--bg,#f7f7fa);display:flex;flex-direction:column}
+.lv .shell{min-height:calc(100vh - 56px);min-height:calc(100dvh - 56px);flex:1}
 .lv .icon{display:inline-block}
 .lv .blocked-calendar .calhead{margin:0 0 16px}
 .lv h2,.lv h3{font-weight:700}.lv dl,.lv dd,.lv ol,.lv ul{margin:0}.lv ol,.lv ul{padding:0}.lv ol.flow,.lv ol.history-list{padding:0}.lv img,.lv svg{max-width:none}
