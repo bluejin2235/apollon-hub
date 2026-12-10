@@ -5,6 +5,10 @@
   "devCommand": "npm run dev",
   "crons": [
     {
+      "path": "/api/cron/leave-promotion",
+      "schedule": "0 0 1 1,7 *"
+    },
+    {
       "path": "/api/cron/daily-digest",
       "schedule": "0 0 * * *"
     },
