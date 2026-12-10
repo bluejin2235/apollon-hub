@@ -28,6 +28,7 @@ export type PulseProjectsFile = {
   today: string;
   card: { runningProjects: number; endingSoon: number; topRatio: number | null };
   projects: PulseProjectSummary[];
+  baselineWords?: string[];
 };
 
 export type SeriesPoint = { date: string; value: number };

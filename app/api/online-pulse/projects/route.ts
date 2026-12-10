@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requirePulseUser } from "@/lib/online-pulse/auth";
-import { loadProjectsFile } from "@/lib/online-pulse/store";
+import { loadBaselineWords, loadProjectsFile } from "@/lib/online-pulse/store";
 
 export const runtime = "nodejs";
 
@@ -10,7 +10,13 @@ export async function GET(request: NextRequest) {
   if ("error" in gate) return gate.error;
   try {
     const { data, source, uploadedAt } = await loadProjectsFile(gate.admin);
-    return NextResponse.json({ ...data, role: gate.role, source, uploadedAt });
+    const baselineWords = request.nextUrl.searchParams.has("baselineWords")
+      ? await loadBaselineWords(gate.admin, data.projects, source).catch((error: unknown) => {
+          console.error("[online-pulse/baseline-words]", error);
+          return undefined;
+        })
+      : undefined;
+    return NextResponse.json({ ...data, baselineWords, role: gate.role, source, uploadedAt });
   } catch (err) {
     console.error("[online-pulse/projects]", err);
     return NextResponse.json({ error: "load failed" }, { status: 500 });

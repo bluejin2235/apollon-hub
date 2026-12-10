@@ -50,7 +50,7 @@ export function PulseProvider({ children }: { children: ReactNode }) {
     let alive = true;
     void (async () => {
       try {
-        const r = await pulseJson<PulseProjectsFile & { role: PulseRole; source: PulseDataSource; uploadedAt: string | null; error?: string }>("/api/online-pulse/projects");
+        const r = await pulseJson<PulseProjectsFile & { role: PulseRole; source: PulseDataSource; uploadedAt: string | null; error?: string }>("/api/online-pulse/projects?baselineWords");
         if (!alive) return;
         if (r.status === 403 || r.status === 401) {
           setState((s) => ({ ...s, loading: false, forbidden: true }));

@@ -128,18 +128,18 @@ export function cleanDetail(raw: unknown): PulseProjectDetail | null {
             const v = num(pq.value);
             return d && v !== null ? [{ date: d, value: v }] : [];
           });
-        return [{ channel: ch, metric: me, points }];
+        return [{ channel: ch, metric: me, term: str(o.term, 40) ?? undefined, points }];
       }),
     hotPosts: asArr(r.hotPosts)
       .slice(0, 20)
       .flatMap((x) => {
         const o = obj(x);
         const vid = str(o.videoId, 40);
-        if (!vid) return [];
+        if (!vid || (o.channel != null && o.channel !== "youtube")) return [];
         const url = str(o.url, 300);
         return [
           {
-            channel: str(o.channel, 20) ?? "youtube",
+            channel: "youtube",
             videoId: vid,
             publishedAt: str(o.publishedAt, 10) ?? undefined,
             views: num(o.views) ?? undefined,
@@ -185,6 +185,32 @@ export async function loadProjectsFile(
       : { data: EMPTY_FILE, source: "live", uploadedAt: null };
   }
   return { data: cleanProjectsFile(data.payload), source: "live", uploadedAt: data.uploaded_at as string };
+}
+
+/** 프로젝트 상세 스냅샷에서 공개 가능한 비교 기준어 이름만 읽는다. */
+export async function loadBaselineWords(admin: SupabaseClient, projects: PulseProjectSummary[], source: PulseDataSource): Promise<string[]> {
+  if (!projects.length) return [];
+  const words = new Set<string>();
+  if (source === "sample") {
+    for (const project of projects) {
+      const word = sampleDetail(project.id)?.monthlyReport?.baselineWord?.trim();
+      if (word) words.add(word);
+    }
+    return [...words];
+  }
+
+  const ids = projects.map((project) => `project:${project.id}`);
+  for (let offset = 0; offset < ids.length; offset += 50) {
+    const { data, error } = await admin.from("online_pulse_snapshots")
+      .select("word:payload->monthlyReport->>baselineWord")
+      .in("id", ids.slice(offset, offset + 50));
+    if (error) throw new Error(error.message);
+    for (const row of data ?? []) {
+      const word = str(row.word, 40)?.trim();
+      if (word) words.add(word);
+    }
+  }
+  return [...words];
 }
 
 export async function loadProjectDetail(
