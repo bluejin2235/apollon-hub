@@ -23,6 +23,7 @@ export async function GET(request: NextRequest) {
       generatedAt: list.data.generatedAt,
       projects: list.data.projects,
       outbox: outbox.items,
+      requestsUnavailable: Boolean(error),
       requests
     });
   } catch (err) {

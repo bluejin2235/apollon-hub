@@ -83,6 +83,10 @@ export function cleanProjectsFile(raw: unknown): PulseProjectsFile {
       endingSoon: num(card.endingSoon) ?? 0,
       topRatio: num(card.topRatio)
     },
+    baselineWords: asArr(r.baselineWords).flatMap((word) => {
+      const cleaned = str(word, 40)?.trim();
+      return cleaned ? [cleaned] : [];
+    }).slice(0, 60),
     projects: asArr(r.projects)
       .map(cleanSummary)
       .filter((p): p is PulseProjectSummary => p !== null)
@@ -248,7 +252,7 @@ export async function loadOutbox(
     key: r.key as string,
     projectId: (r.project_id as string) ?? "",
     kind: (r.kind as string) ?? "",
-    createdAt: String(r.created_at ?? "").slice(0, 10),
+    createdAt: String(r.created_at ?? ""),
     to: [(r.to_masked as string) ?? ""],
     subject: (r.subject as string) ?? "",
     body: "",

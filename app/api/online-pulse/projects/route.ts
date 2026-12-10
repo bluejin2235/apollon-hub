@@ -16,7 +16,10 @@ export async function GET(request: NextRequest) {
           return undefined;
         })
       : undefined;
-    return NextResponse.json({ ...data, baselineWords, role: gate.role, source, uploadedAt });
+    const words = request.nextUrl.searchParams.has("baselineWords")
+      ? [...new Set([...(data.baselineWords ?? []), ...(baselineWords ?? [])])]
+      : undefined;
+    return NextResponse.json({ ...data, baselineWords: words, role: gate.role, source, uploadedAt });
   } catch (err) {
     console.error("[online-pulse/projects]", err);
     return NextResponse.json({ error: "load failed" }, { status: 500 });

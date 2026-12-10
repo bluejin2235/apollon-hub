@@ -9,7 +9,7 @@ import type { TagRequest } from "@/lib/online-pulse/tags";
 
 export type Detail = { project: PulseProjectDetail; source: PulseDataSource; uploadedAt: string | null };
 
-export function ProjectData({ id, children }: { id: string; children: (detail: Detail) => ReactNode }) {
+export function ProjectData({ id, children, showLegend = true, loadingControls }: { id: string; showLegend?: boolean; loadingControls?: ReactNode; children: (detail: Detail) => ReactNode }) {
   const [data, setData] = useState<Detail>();
   const [error, setError] = useState("");
   useEffect(() => {
@@ -23,7 +23,7 @@ export function ProjectData({ id, children }: { id: string; children: (detail: D
       .catch(() => { if (!controller.signal.aborted) setError("프로젝트를 불러오지 못했습니다."); });
     return () => controller.abort();
   }, [id]);
-  return <><ValueLegend />{error ? <p role="status">{error} <Link className="text-link" href="/online-pulse/projects">목록으로</Link></p> : data ? children(data) : <p role="status">불러오는 중</p>}</>;
+  return <>{showLegend && <ValueLegend />}{!data && loadingControls}{error ? <p role="status">{error} <Link className="text-link" href="/online-pulse/projects">목록으로</Link></p> : data ? children(data) : <p role="status">불러오는 중</p>}</>;
 }
 
 export const tagsApi = (id: string) => "/api/online-pulse/projects/" + encodeURIComponent(id) + "/tags";

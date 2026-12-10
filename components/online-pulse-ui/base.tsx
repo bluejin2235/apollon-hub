@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Fragment } from "react";
 import type { ReactNode } from "react";
 import type { PulseDataSource, PulseRole } from "@/lib/online-pulse/types";
 
@@ -10,6 +11,7 @@ const paths = {
   admin: "M4 6h16M4 12h16M4 18h16M8 4v4m8 2v4m-6 2v4",
   calendar: "M4 6h16v14H4zM8 3v6m8-6v6M4 11h16",
   warning: "M12 4 3 20h18L12 4Zm0 6v4m0 3h.01",
+  clock: "M12 7v5l3 2m5-2a8 8 0 1 1-16 0 8 8 0 1 1 16 0",
   check: "m5 12 4 4L19 6"
 };
 
@@ -72,7 +74,7 @@ export function formatDate(value: string | null | undefined, style: "day" | "tim
   if (!value) return "";
   const date = new Date(value);
   if (!Number.isFinite(date.getTime())) return "";
-  return (style === "calendar" ? calendarDate : style === "time" ? time : day).format(date);
+  return (style === "calendar" ? calendarDate : style === "time" && !/^\d{4}-\d{2}-\d{2}$/.test(value) ? time : day).format(date);
 }
 
 export function Title({ title, description, action }: { title: string; description?: ReactNode; action?: ReactNode }) {
@@ -88,6 +90,7 @@ const ROOT = "/online-pulse";
 const PROJECT_TITLES: Record<string, string> = {
   new: "태그 추가",
   pending: "태그 수집 대기",
+  clock: "M12 7v5l3 2m5-2a8 8 0 1 1-16 0 8 8 0 1 1 16 0",
   check: "태그 수집 확인",
   enable: "태그 켜기 확인",
   delete: "태그 삭제 확인",
@@ -105,11 +108,16 @@ const NAV = [
   { href: `${ROOT}/admin`, label: "관리", icon: "admin" }
 ] as const;
 
+const ADMIN_NAV = [
+  ["status", "수집 상태"], ["channels", "채널 연결"], ["project", "프로젝트 설정"],
+  ["report", "리포트"], ["alerts", "알림"], ["people", "사람"], ["permissions", "권한"]
+] as const;
+
 export function Shell({ pathname, role, today, children }: { pathname: string; role: PulseRole; today?: string; children: ReactNode }) {
   const active = NAV.find((item) => pathname === item.href || (item.href !== ROOT && pathname.startsWith(item.href + "/")));
   const segments = pathname.split("/");
   const projectTitle = active?.icon === "projects" && segments.length > 4 ? PROJECT_TITLES[segments.at(-1) ?? ""] : undefined;
-  const title = pathname === `${ROOT}/projects` ? "프로젝트 목록" : projectTitle ?? active?.label;
+  const title = pathname === `${ROOT}/projects` ? "프로젝트 목록" : projectTitle ?? (active?.icon === "admin" ? ADMIN_NAV.find(([id]) => id === segments[3])?.[1] : undefined) ?? active?.label;
   return (
     <div className="shell">
       <aside className="side">
@@ -117,9 +125,17 @@ export function Shell({ pathname, role, today, children }: { pathname: string; r
         <p className="navlabel small muted">측2</p>
         <nav className="nav" aria-label="측2 메뉴">
           {NAV.filter((item) => item.icon !== "admin" || role === "admin").map((item) => (
-            <Link key={item.href} href={item.href} className={item === active ? "active" : undefined} aria-current={item === active ? "page" : undefined}>
-              <Icon name={item.icon} />{item.label}
-            </Link>
+            <Fragment key={item.href}>
+              <Link href={item.icon === "admin" ? item.href + "/status" : item.href} className={item === active ? "active" : undefined}
+                aria-current={item === active && item.icon !== "admin" ? "page" : undefined}>
+                <Icon name={item.icon} />{item.label}
+              </Link>
+              {item === active && item.icon === "admin" && <div className="pulse-sub">{ADMIN_NAV.map(([id, label]) => {
+                const href = item.href + "/" + id;
+                return <Link key={id} href={href} className={pathname === href ? "active" : undefined}
+                  aria-current={pathname === href ? "page" : undefined}>{label}</Link>;
+              })}</div>}
+            </Fragment>
           ))}
         </nav>
         <div className="profile"><strong>{role === "admin" ? "운영 담당" : "열람자"}</strong></div>
