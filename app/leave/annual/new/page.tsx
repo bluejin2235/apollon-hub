@@ -4,12 +4,12 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useAnnual, useCrumb } from "@/components/leave-annual/base";
-import { BlockedView, ConfirmView, ConflictView, DateView, DoneView, KindView } from "@/components/leave-annual/views";
+import { BlockedView, ConfirmView, ConflictView, DateView, DoneView, KindView, MinusView } from "@/components/leave-annual/views";
 import { addDays, accruedMonthly } from "@/lib/leave/calc";
 import { calcRequest, findOverlap, isOffDay, type AnnualKind, type MyLeave } from "@/lib/leave/annual";
 
-type Step = "kind" | "date" | "blocked" | "conflict" | "confirm" | "done";
-const CRUMB: Record<Step, string> = { kind: "종류 고르기", date: "연차·반차 입력", blocked: "아직 안 생긴 연차", conflict: "겹치는 휴가", confirm: "확인", done: "완료" };
+type Step = "kind" | "date" | "blocked" | "conflict" | "minus" | "confirm" | "done";
+const CRUMB: Record<Step, string> = { kind: "종류 고르기", date: "연차·반차 입력", blocked: "아직 안 생긴 연차", conflict: "겹치는 휴가", minus: "마이너스 연차", confirm: "확인", done: "완료" };
 
 function Wizard() {
   const { data, reload } = useAnnual();
@@ -24,6 +24,7 @@ function Wizard() {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<{ id: string; cost: number; before: number; notion: "created" | "failed"; mail: "sent" | "off" } | null>(null);
   const [loadedEdit, setLoadedEdit] = useState(false);
+  const [agreed, setAgreed] = useState(false);
   useCrumb(CRUMB[step]);
 
   const holidays = useMemo(() => new Set((data?.holidays ?? []).map((h) => h.date)), [data]);
@@ -67,7 +68,9 @@ function Wizard() {
   };
   const before = data.balance.remaining + (editLeave ? editLeave.days : 0);
   const accLeft = start ? leftAt(start) : null;
-  const over = !!calc && calc.days !== null && (cost > before || (accLeft !== null && cost > accLeft));
+  // 1년 미만은 마이너스 불가(막음). 그 밖에는 잔여를 넘어도 급여 공제 동의 뒤 신청 가능.
+  const over = !!calc && calc.days !== null && accLeft !== null && cost > Math.min(before, accLeft);
+  const minusDays = !!calc && calc.days !== null && accLeft === null && cost > before ? Math.round((cost - before) * 100) / 100 : 0;
 
   function pickKind(k: AnnualKind) {
     setKind(k);
@@ -81,6 +84,7 @@ function Wizard() {
     setStep(left !== null && left < 0.5 ? "blocked" : "date");
   }
   function pickDate(d: string) {
+    setAgreed(false);
     if (kind !== "annual" || anchor === null) {
       setStart(d);
       setEnd(d);
@@ -94,7 +98,7 @@ function Wizard() {
   const overlap = start && endEff ? findOverlap(data.mine, start, endEff, editId ?? undefined) : null;
   function next() {
     setError(null);
-    setStep(overlap ? "conflict" : "confirm");
+    setStep(overlap ? "conflict" : minusDays > 0 && !agreed ? "minus" : "confirm");
   }
   // 제외된 날 설명: 「성탄절과 주말」
   function excludedText(): string {
@@ -116,7 +120,8 @@ function Wizard() {
     if (!start || !endEff) return;
     setSaving(true);
     setError(null);
-    const body = editId ? { id: editId, leaveType: kind, startOn: start, endOn: endEff } : { leaveType: kind, startOn: start, endOn: endEff };
+    const base = editId ? { id: editId, leaveType: kind, startOn: start, endOn: endEff } : { leaveType: kind, startOn: start, endOn: endEff };
+    const body = minusDays > 0 && agreed ? { ...base, negativeConsent: true } : base;
     const res = await fetch("/api/leave/requests", { method: editId ? "PATCH" : "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const d = (await res.json().catch(() => ({}))) as { error?: string; id?: string; days?: number; notion?: "created" | "failed"; mail?: "sent" | "off" };
     setSaving(false);
@@ -140,11 +145,14 @@ function Wizard() {
   if (step === "conflict" && overlap && start && endEff) {
     return <ConflictView existing={overlap} kind={kind} startOn={start} endOn={endEff} cost={cost} before={before} onRedo={() => setStep("date")} onKind={() => setStep("kind")} />;
   }
+  if (step === "minus" && start && endEff && minusDays > 0) {
+    return <MinusView kind={kind} startOn={start} endOn={endEff} cost={cost} before={before} minusDays={minusDays} agreed={agreed} onAgree={setAgreed} onBack={() => setStep("date")} onNext={() => setStep("confirm")} />;
+  }
   if (step === "confirm" && start && endEff && calc && calc.days !== null) {
-    return <ConfirmView data={data} kind={kind} startOn={start} endOn={endEff} cost={cost} span={calc.span} before={before} excluded={excludedText()} saving={saving} error={error} editing={!!editId} onBack={() => setStep("date")} onConfirm={() => void confirm()} />;
+    return <ConfirmView data={data} kind={kind} startOn={start} endOn={endEff} cost={cost} span={calc.span} before={before} excluded={excludedText()} saving={saving} error={error} editing={!!editId} minusDays={agreed ? minusDays : 0} onBack={() => setStep(minusDays > 0 ? "minus" : "date")} onConfirm={() => void confirm()} />;
   }
   if (step === "done" && result && start && endEff) {
-    return <DoneView kind={kind} startOn={start} endOn={endEff} cost={result.cost} before={result.before} notion={result.notion} mail={result.mail} editing={!!editId} id={result.id} />;
+    return <DoneView kind={kind} startOn={start} endOn={endEff} cost={result.cost} before={result.before} notion={result.notion} mail={result.mail} editing={!!editId} id={result.id} minusDays={result.cost > result.before ? Math.round((result.cost - result.before) * 100) / 100 : 0} />;
   }
   return (
     <DateView
@@ -159,6 +167,7 @@ function Wizard() {
       calc={calc}
       before={before}
       over={over}
+      minus={minusDays > 0}
       onNext={next}
       onBack={() => setStep("kind")}
       editing={!!editId}

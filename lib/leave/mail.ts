@@ -45,7 +45,7 @@ const mailRow = (k: string, v: string): string => `<tr><td style="padding:6px 0;
 export async function sendLeaveConfirmedMail(
   admin: SupabaseClient,
   userId: string,
-  p: { type: string; startOn: string; endOn: string; days: number; remainingAfter: number; edited?: boolean }
+  p: { type: string; startOn: string; endOn: string; days: number; remainingAfter: number; edited?: boolean; minusDays?: number }
 ): Promise<void> {
   if (!leaveMailLive()) return;
   const { data: prof } = await admin.from("profiles").select("name, email").eq("id", userId).maybeSingle();
@@ -55,9 +55,30 @@ export async function sendLeaveConfirmedMail(
   const period = p.startOn === p.endOn ? fmtMailDate(p.startOn) : `${fmtMailDate(p.startOn)} ~ ${fmtMailDate(p.endOn)}`;
   const body =
     `<p style="font-size:14px;line-height:1.7;margin:0 0 12px;">${escapeHtml(name)}님, 안녕하세요.<br>${p.edited ? "수정하신" : "신청하신"} 휴가가 확정되어 안내드립니다.</p>` +
-    `<table style="width:100%;border-collapse:collapse;">${mailRow("사용 날짜", period)}${mailRow("휴가 종류", KIND_MAIL[p.type] ?? p.type)}${mailRow("사용 일수", `${p.days.toFixed(2)}일`)}${mailRow("현재 남은 연차", `${(p.remainingAfter + p.days).toFixed(2)}일`)}${mailRow("신청 뒤 남는 일수", `${p.remainingAfter.toFixed(2)}일`)}</table>` +
+    `<table style="width:100%;border-collapse:collapse;">${mailRow("사용 날짜", period)}${mailRow("휴가 종류", KIND_MAIL[p.type] ?? p.type)}${mailRow("사용 일수", `${p.days.toFixed(2)}일`)}${mailRow("현재 남은 연차", `${(p.remainingAfter + p.days).toFixed(2)}일`)}${mailRow("신청 뒤 남는 일수", `${p.remainingAfter.toFixed(2)}일`)}${p.minusDays && p.minusDays > 0 ? mailRow("마이너스 일수", `${p.minusDays.toFixed(2)}일`) : ""}</table>` +
+    (p.minusDays && p.minusDays > 0 ? `<p style="font-size:14px;line-height:1.7;margin:12px 0 0;color:#9A421F;">마이너스 ${p.minusDays.toFixed(2)}일은 급여에서 공제될 수 있습니다.</p>` : "") +
     `<p style="font-size:14px;line-height:1.7;margin:12px 0 0;">휴가 일정은 노션 통합 캘린더에 등록되었습니다.</p>`;
   await sendLeaveMail(to, `[연차대장] 연차 ${word}이 확정되었습니다`, `연차 ${word}이 확정되었습니다`, period, body, "/leave/annual/history", "내 휴가 내역 보기");
+  if (p.minusDays && p.minusDays > 0) await notifyCeoMinus(admin, name, period, p.minusDays);
+}
+
+/** 마이너스 연차 신청이 확정되면 대표에게 알린다 (순서도 2). */
+async function notifyCeoMinus(admin: SupabaseClient, ownerName: string, period: string, minusDays: number): Promise<void> {
+  const { data: ceo } = await admin.from("leave_staff").select("user_id").eq("position", "대표").limit(1).maybeSingle();
+  let to = LEAVE_DEFAULT_PREVIEW_EMAILS[0] ?? "";
+  if (ceo?.user_id) {
+    const { data: p } = await admin.from("profiles").select("email").eq("id", ceo.user_id as string).maybeSingle();
+    if (p?.email) to = String(p.email);
+  }
+  await sendLeaveMail(
+    to,
+    "[연차대장] 마이너스 연차 신청이 있습니다",
+    "마이너스 연차 신청",
+    `${escapeHtml(ownerName)}님이 마이너스 ${minusDays.toFixed(2)}일로 신청했습니다`,
+    `<p style="font-size:14px;line-height:1.7;color:#5A5353;margin:0;">${escapeHtml(period)} · 급여 공제에 동의했습니다.</p>`,
+    "/leave/admin",
+    "대표 관리 열기"
+  );
 }
 
 /** 지난 휴가를 고쳐 달라는 요청이 오면 대표에게 알린다 (시안 12). */

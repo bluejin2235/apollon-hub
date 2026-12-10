@@ -31,8 +31,8 @@ const Title = ({ h, p, right }: { h: string; p?: string; right?: ReactNode }) =>
     {right}
   </div>
 );
-export function Steps({ at }: { at: 0 | 1 | 2 }) {
-  const names = ["종류", "날짜", "확인"];
+export function Steps({ at, minus }: { at: 0 | 1 | 2 | 3; minus?: boolean }) {
+  const names = minus ? ["종류", "날짜", "공제 동의", "확인"] : ["종류", "날짜", "확인"];
   return (
     <div className="steps" aria-label="신청 진행">
       {names.map((n, i) => (
@@ -290,6 +290,7 @@ export function DateView(p: {
   calc: { span: number; days: number | null } | null;
   before: number;
   over: boolean;
+  minus?: boolean;
   onNext: () => void;
   onBack: () => void;
   editing: boolean;
@@ -334,6 +335,10 @@ export function DateView(p: {
             {p.over ? (
               <p id="pick-warning" className="warning small">
                 쓸 수 있는 연차를 넘는 기간입니다.
+              </p>
+            ) : p.minus ? (
+              <p id="pick-warning" className="warning small">
+                남은 연차보다 많아 마이너스가 됩니다. 다음 단계에서 급여 공제 동의를 확인합니다.
               </p>
             ) : null}
           </div>
@@ -455,10 +460,75 @@ export function ConflictView({ existing, kind, startOn, endOn, cost, before, onR
 }
 
 /* ===== 06 확인 ===== */
-export function ConfirmView({ data, kind, startOn, endOn, cost, span, before, excluded, saving, error, editing, onBack, onConfirm }: { data: AnnualOverview; kind: AnnualKind; startOn: string; endOn: string; cost: number; span: number; before: number; excluded: string; saving: boolean; error: string | null; editing: boolean; onBack: () => void; onConfirm: () => void }) {
+/* ===== 마이너스 연차: 급여 공제 동의 ===== */
+export function MinusView({ kind, startOn, endOn, cost, before, minusDays, agreed, onAgree, onBack, onNext }: { kind: AnnualKind; startOn: string; endOn: string; cost: number; before: number; minusDays: number; agreed: boolean; onAgree: (v: boolean) => void; onBack: () => void; onNext: () => void }) {
   return (
     <>
-      <Steps at={2} />
+      <Steps at={2} minus />
+      <Title h="남은 연차가 부족해요" p="급여 공제에 동의하면 마이너스 연차로 신청할 수 있습니다." />
+      <div className="grid split">
+        <section className="card stack">
+          <div className="between">
+            <h2>신청 일수 계산</h2>
+            <span className="badge warn">잔여 부족</span>
+          </div>
+          <div className="details stack">
+            <div className="between">
+              <strong>{rangeFull(startOn, kind === "annual" ? endOn : startOn)}</strong>
+              <span className="badge tint">{KIND_TEXT[kind]}</span>
+            </div>
+          </div>
+          <div className="grid comparison balance-calculation" aria-label={`남은 연차 ${fmt(before)} 빼기 신청 ${fmt(cost)}`}>
+            <div className="details">
+              <p className="muted">현재 남은 연차</p>
+              <strong className="big num">{fmt(before)}</strong>
+            </div>
+            <span className="big muted" aria-hidden="true">−</span>
+            <div className="details">
+              <p className="muted">이번 신청</p>
+              <strong className="big num">{fmt(cost)}</strong>
+            </div>
+            <span className="big muted" aria-hidden="true">=</span>
+            <div className="details conflict-request">
+              <p className="warning">신청 뒤 남는 연차</p>
+              <strong className="big num warning">−{fmt(minusDays)}</strong>
+            </div>
+          </div>
+          <p className="small muted">입사한 지 1년 미만인 직원은 마이너스 연차를 신청할 수 없습니다.</p>
+        </section>
+        <div className="card stack">
+          <h2>급여 공제 동의</h2>
+          <div className="notice warn">
+            <Icon name="warn" />
+            <div>
+              <strong>마이너스 일수는 급여에서 공제합니다</strong>
+              <p>공제 대상은 부족한 {fmt(minusDays)}입니다.</p>
+            </div>
+          </div>
+          <label className="details row">
+            <input type="checkbox" className="consent-box" checked={agreed} onChange={(e) => onAgree(e.target.checked)} /> 마이너스 일수의 급여 공제에 동의합니다.
+          </label>
+          <div className="stack">
+            <p className="small muted" aria-live="polite">
+              {agreed ? "동의한 시각이 기록됩니다." : "동의란에 체크해 주세요."}
+            </p>
+            <button className="btn full" type="button" disabled={!agreed} onClick={onNext}>
+              신청하기
+            </button>
+            <button className="btn alt" type="button" onClick={onBack}>
+              날짜 다시 고르기
+            </button>
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
+
+export function ConfirmView({ data, kind, startOn, endOn, cost, span, before, excluded, saving, error, editing, minusDays = 0, onBack, onConfirm }: { data: AnnualOverview; kind: AnnualKind; startOn: string; endOn: string; cost: number; span: number; before: number; excluded: string; saving: boolean; error: string | null; editing: boolean; minusDays?: number; onBack: () => void; onConfirm: () => void }) {
+  return (
+    <>
+      <Steps at={minusDays > 0 ? 3 : 2} minus={minusDays > 0} />
       <Title h={editing ? "수정 내용을 확인해 주세요" : "신청 내용을 확인해 주세요"} p="휴가 날짜와 차감 일수를 확인하세요." />
       <div className="grid confirm-layout">
         <section className="card stack receipt">
@@ -472,10 +542,11 @@ export function ConfirmView({ data, kind, startOn, endOn, cost, span, before, ex
               </p>
             </div>
           </div>
-          <Facts rows={[["사용 날짜", rangeFull(startOn, kind === "annual" ? endOn : startOn)], ["휴가 종류", KIND_TEXT[kind]], ["사용 일수", fmt(cost)]]} />
+          <Facts rows={[["사용 날짜", rangeFull(startOn, kind === "annual" ? endOn : startOn)], ["휴가 종류", KIND_TEXT[kind]], ["사용 일수", fmt(cost)], ...(minusDays > 0 ? ([["마이너스 일수", <span key="m" className="warning">{fmt(minusDays)}</span>]] as [string, ReactNode][]) : [])]} />
           <div className="rule">
             <Facts rows={[["현재 남은 연차", fmt(before)], ["신청 뒤 남는 일수", fmt(before - cost)]]} />
           </div>
+          {minusDays > 0 ? <p className="small muted">급여 공제에 동의한 시각이 기록됩니다. 마이너스 일수는 급여에서 공제됩니다.</p> : null}
           {error ? <p className="warning">{error}</p> : null}
           <div className="actions">
             <button className="btn alt" type="button" onClick={onBack} disabled={saving}>
@@ -542,7 +613,7 @@ export function ConfirmView({ data, kind, startOn, endOn, cost, span, before, ex
 }
 
 /* ===== 07 완료 ===== */
-export function DoneView({ kind, startOn, endOn, cost, before, notion, mail, editing, id }: { kind: AnnualKind; startOn: string; endOn: string; cost: number; before: number; notion: "created" | "failed"; mail: "sent" | "off"; editing: boolean; id: string }) {
+export function DoneView({ kind, startOn, endOn, cost, before, notion, mail, editing, id, minusDays = 0 }: { kind: AnnualKind; startOn: string; endOn: string; cost: number; before: number; notion: "created" | "failed"; mail: "sent" | "off"; editing: boolean; id: string; minusDays?: number }) {
   return (
     <>
       <section className="done-hero">
@@ -574,7 +645,7 @@ export function DoneView({ kind, startOn, endOn, cost, before, notion, mail, edi
           <li>
             <Mark name="mail" tone={mail === "sent" ? "good" : "warn"} />
             <div>
-              <h3>본인 확인 메일</h3>
+              <h3>{minusDays > 0 ? "본인·대표 메일" : "본인 확인 메일"}</h3>
               <span className={`${mail === "sent" ? "success" : "warning"} small`}>
                 <Link className="text-link" href={`/leave/annual/mail?id=${id}`}>
                   {mail === "sent" ? "발송됨 · 메일 보기" : "연차대장 오픈 뒤 발송 · 메일 미리보기"}
@@ -587,7 +658,7 @@ export function DoneView({ kind, startOn, endOn, cost, before, notion, mail, edi
       <section className="completion-summary">
         <div className="stack">
           <h2>확정된 휴가</h2>
-          <Facts rows={[["사용 날짜", rangeFull(startOn, kind === "annual" ? endOn : startOn)], ["휴가 종류", KIND_TEXT[kind]], ["사용 일수", fmt(cost)]]} />
+          <Facts rows={[["사용 날짜", rangeFull(startOn, kind === "annual" ? endOn : startOn)], ["휴가 종류", KIND_TEXT[kind]], ["사용 일수", fmt(cost)], ...(minusDays > 0 ? ([["마이너스 일수", <span key="m" className="warning">{fmt(minusDays)}</span>]] as [string, ReactNode][]) : [])]} />
         </div>
         <div className="stack">
           <h2>연차 잔여</h2>

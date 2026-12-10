@@ -160,7 +160,7 @@ export async function POST(request: NextRequest) {
 
   // 노션 일정 (실패해도 신청은 확정. 나중에 다시 보낼 수 있게 notion_page_id 가 비어 있음으로 남는다)
   const notion = await createNotionEvent(gate.admin, targetId, gate.user.email, type, startOn, endOn, String(row.id));
-  await mailConfirmed(gate.admin, targetId, type, startOn, endOn, days, false);
+  await mailConfirmed(gate.admin, targetId, type, startOn, endOn, days, false, warnNegative);
   return NextResponse.json({ ok: true, id: row.id, days, startOn, endOn, warnNegative, notion, mail: leaveMailLive() ? "sent" : "off" });
 }
 
@@ -187,11 +187,12 @@ async function createNotionEvent(admin: SupabaseClient, targetId: string, email:
 }
 
 /** 본인 확인 메일 (연차·반차·생일 반차만). 실패해도 신청은 그대로. */
-async function mailConfirmed(admin: SupabaseClient, targetId: string, type: LeaveType, startOn: string, endOn: string, days: number, edited: boolean): Promise<void> {
+async function mailConfirmed(admin: SupabaseClient, targetId: string, type: LeaveType, startOn: string, endOn: string, days: number, edited: boolean, minus = false): Promise<void> {
   if (!(type === "annual" || type === "half_am" || type === "half_pm" || type === "birthday_half")) return;
   try {
     const ledger = await loadLedger(admin, targetId, kstToday()).catch(() => null);
-    await sendLeaveConfirmedMail(admin, targetId, { type, startOn, endOn, days, remainingAfter: ledger?.totalRemaining ?? 0, edited });
+    const remainingAfter = ledger?.totalRemaining ?? 0;
+    await sendLeaveConfirmedMail(admin, targetId, { type, startOn, endOn, days, remainingAfter, edited, minusDays: minus && remainingAfter < 0 ? Math.round(-remainingAfter * 100) / 100 : 0 });
   } catch {
     /* 메일 실패는 신청을 막지 않는다 */
   }
@@ -265,7 +266,7 @@ export async function PATCH(request: NextRequest) {
   if (cur.notion_page_id) await getCalendarSink().cancel(String(cur.notion_page_id)).catch(() => undefined);
   await gate.admin.from("leave_requests").update({ notion_page_id: null }).eq("id", id);
   const notion = await createNotionEvent(gate.admin, targetId, gate.user.email, type, startOn, endOn, id);
-  await mailConfirmed(gate.admin, targetId, type, startOn, endOn, days, true);
+  await mailConfirmed(gate.admin, targetId, type, startOn, endOn, days, true, warnNegative);
   return NextResponse.json({ ok: true, id, days, startOn, endOn, warnNegative, notion, mail: leaveMailLive() ? "sent" : "off" });
 }
 
