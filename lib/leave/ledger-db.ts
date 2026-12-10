@@ -1,7 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { buildLedger, firstYearMonths, monthlyAccrualDates, type LedgerResult, type LotInput, type UseInput } from "./calc";
 
-export type LeaveLedger = LedgerResult & { asOf: string; sample: boolean };
+/** debtBase: extraUses 를 줬을 때, 같은 자료로 계산한 「추가 사용을 빼고」의 마이너스 (신청 전후 비교를 한 번 읽은 자료로 하기 위함) */
+export type LeaveLedger = LedgerResult & { asOf: string; sample: boolean; debtBase?: number };
 
 export const kstToday = (): string => new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
 
@@ -90,13 +91,12 @@ export async function loadLedger(admin: SupabaseClient, userId: string, asOf: st
   const cut = !!opts.cutoff;
   const debtDates = grants.filter((x) => x.kind === "carried_debt").map((x) => String(x.granted_on)).filter((d) => !cut || d <= asOf).sort();
   const settledBefore = debtDates.length > 0 ? debtDates[debtDates.length - 1] : null; // 이월 마이너스가 있으면 그 날 이전 사용의 마이너스는 이월분이 대신 센다
+  const lotsUsed = cut ? lots.filter((l) => l.grantedOn <= asOf) : lots;
+  const baseUses = cut ? uses.filter((u) => u.date <= asOf) : uses;
+  const extra = opts.extraUses ?? [];
   return {
-    ...buildLedger(
-      cut ? lots.filter((l) => l.grantedOn <= asOf) : lots,
-      [...(cut ? uses.filter((u) => u.date <= asOf) : uses), ...(opts.extraUses ?? [])],
-      asOf,
-      { debtSettledBefore: settledBefore }
-    ),
+    ...buildLedger(lotsUsed, [...baseUses, ...extra], asOf, { debtSettledBefore: settledBefore }),
+    ...(extra.length > 0 ? { debtBase: buildLedger(lotsUsed, baseUses, asOf, { debtSettledBefore: settledBefore }).debt } : {}),
     asOf,
     sample: false
   };

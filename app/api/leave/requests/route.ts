@@ -5,6 +5,7 @@ import { birthdayRuleDate } from "@/lib/leave/birthday";
 import { isLeaveCeo, requireLeaveUser } from "@/lib/leave/access";
 import { getCalendarSink } from "@/lib/leave/notion-sink";
 import { kstToday, loadLedger } from "@/lib/leave/ledger-db";
+import { recalcCarryAfter } from "@/lib/leave/carry";
 import { accruedMonthly } from "@/lib/leave/calc";
 import { congratsPlan } from "@/lib/leave/congrats";
 import { LEAVE_TYPES, LEAVE_TYPE_LABEL, requestDays, type LeaveType } from "@/lib/leave/rules";
@@ -151,9 +152,9 @@ export async function POST(request: NextRequest) {
   let warnNegative = false;
   if (deducts) {
     try {
-      const before = await loadLedger(gate.admin, targetId, kstToday());
+      // 한 번 읽은 자료로 추가 전·후를 같이 계산한다 (사이에 예약이 바뀌어도 오판하지 않음)
       const after = await loadLedger(gate.admin, targetId, kstToday(), { extraUses: [{ id: "new", date: startOn, days }] });
-      warnNegative = (after?.debt ?? 0) > (before?.debt ?? 0);
+      warnNegative = (after?.debt ?? 0) > (after?.debtBase ?? 0);
     } catch {
       return NextResponse.json({ error: "연차 잔여를 확인하지 못했습니다. 잠시 뒤 다시 시도해 주세요." }, { status: 500 }); // 조회 실패는 동의 검사를 통과시키지 않는다
     }
@@ -189,6 +190,9 @@ export async function POST(request: NextRequest) {
     if (undoErr) return NextResponse.json({ error: "신청을 확인하지 못했습니다. 내 내역에서 확인해 주세요." }, { status: 500 });
     return NextResponse.json({ error: "같은 때에 다른 신청이 먼저 들어와 생긴 연차를 넘게 되어 신청을 거두었습니다. 다시 확인해 주세요.", code: "not_accrued" }, { status: 409 });
   }
+
+  // 지난해 이전 날짜로 소급 입력하면 이미 만든 이월·이월 마이너스를 다시 계산한다
+  if (startOn < `${kstToday().slice(0, 4)}-01-01`) await recalcCarryAfter(gate.admin, targetId, startOn, kstToday());
 
   if (needsApproval) {
     // 대표 승인 전에는 확정이 아니다: 노션·확인 메일 없이 대표에게 승인 요청 메일만 (3-1)
@@ -321,6 +325,10 @@ export async function PATCH(request: NextRequest) {
   if (error?.code === "23505") return NextResponse.json({ error: "같은 날짜에 이미 신청한 휴가가 있습니다." }, { status: 409 });
   if (error) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
 
+  // 지난해 이전 날짜가 바뀌면 이월·이월 마이너스를 다시 계산
+  const earliest = String(cur.start_on) < startOn ? String(cur.start_on) : startOn;
+  if (earliest < `${kstToday().slice(0, 4)}-01-01`) await recalcCarryAfter(gate.admin, targetId, earliest, kstToday());
+
   // 노션: 옛 일정은 거두고 새 일정을 만든다
   if (cur.notion_page_id) await getCalendarSink().cancel(String(cur.notion_page_id)).catch(() => undefined);
   await gate.admin.from("leave_requests").update({ notion_page_id: null }).eq("id", id);
@@ -348,9 +356,10 @@ export async function DELETE(request: NextRequest) {
   if (!ceo) q = q.or(`user_id.eq.${gate.user.id},registered_by.eq.${gate.user.id}`);
   const { data, error } = await q
     .eq("status", "confirmed")
-    .select("notion_page_id");
+    .select("notion_page_id, user_id, start_on");
   if (error) return NextResponse.json({ error: "취소하지 못했습니다" }, { status: 500 });
   if (!data || data.length === 0) return NextResponse.json({ error: "없거나 이미 취소됨" }, { status: 404 });
+  if (String(data[0].start_on) < `${kstToday().slice(0, 4)}-01-01`) await recalcCarryAfter(gate.admin, String(data[0].user_id), String(data[0].start_on), kstToday());
   const pageId = data[0].notion_page_id as string | null;
   if (pageId) await getCalendarSink().cancel(pageId).catch(() => undefined);
   return NextResponse.json({ ok: true });

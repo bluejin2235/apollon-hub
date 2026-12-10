@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireLeaveCeo } from "@/lib/leave/access";
 import { annualAllocation, carryoverExpiresOn } from "@/lib/leave/calc";
+import { recalcCarry } from "@/lib/leave/carry";
 import { loadLedger } from "@/lib/leave/ledger-db";
 
 export const runtime = "nodejs";
@@ -22,6 +23,13 @@ export async function POST(request: NextRequest) {
   const year = Number(body.year);
   if (!Number.isInteger(year) || year < 2020 || year > 2100) return NextResponse.json({ error: "연도" }, { status: 400 });
   const dryRun = body.dryRun === true;
+  // recalc: 이미 만든 해의 이월·이월 마이너스를 지난해 장부 기준으로 다시 계산 (소급 입력 뒤 보정)
+  if (body.recalc === true) {
+    const { data: st } = await gate.admin.from("leave_staff").select("user_id");
+    let changed = 0;
+    for (const s of st ?? []) if ((await recalcCarry(gate.admin, String(s.user_id), year)).changed) changed += 1;
+    return NextResponse.json({ ok: true, recalc: true, changed });
+  }
 
   const { data: staff } = await gate.admin.from("leave_staff").select("user_id, hire_date, leave_date");
   const plan: { userId: string; annual: number | null; carry: number; debt: number }[] = [];
