@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isLeaveCeo, requireLeaveUser } from "@/lib/leave/access";
 import { SV_POSITIONS, isWeekend } from "@/lib/leave/rules";
+import { isKrPublicHoliday } from "@/lib/leave/holidays-kr";
 
 export const runtime = "nodejs";
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -22,7 +23,7 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({ mine: mine.data ?? [], forApproval: forApproval.data ?? [], svCandidates });
 }
 
-/** 주말근무 신청: 토·일(또는 전사연휴)만. SV + 조직장 승인 뒤 근무하고 기록한다. */
+/** 휴일 근무 신청: 토·일·법정 공휴일·대체공휴일·전사연휴만. 대표 승인 뒤 근무하고 보고한다. */
 export async function POST(request: NextRequest) {
   const gate = await requireLeaveUser(request);
   if ("error" in gate) return gate.error;
@@ -36,7 +37,7 @@ export async function POST(request: NextRequest) {
   const reason = String(body.reason ?? "").trim().slice(0, 300);
   if (!DATE_RE.test(workOn)) return NextResponse.json({ error: "날짜 형식" }, { status: 400 });
   const { data: hol } = await gate.admin.from("leave_holidays").select("holiday_on").eq("holiday_on", workOn).maybeSingle();
-  if (!isWeekend(workOn) && !hol) return NextResponse.json({ error: "주말(또는 전사연휴)만 신청할 수 있습니다." }, { status: 400 });
+  if (!isWeekend(workOn) && !hol && !isKrPublicHoliday(workOn)) return NextResponse.json({ error: "토·일, 법정 공휴일·대체공휴일, 전사연휴에만 신청할 수 있습니다 (취업규칙 43조)." }, { status: 400 });
   if (!reason) return NextResponse.json({ error: "근무 사유를 적어 주세요." }, { status: 400 });
   const project = String(body.project ?? "").trim().slice(0, 80);
   const ceo = await isLeaveCeo(gate.admin, gate.user);
