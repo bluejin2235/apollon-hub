@@ -1,6 +1,7 @@
 "use client";
 
 import "./leave-ui.css";
+import "./leave-mobile.css";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { AnnualProvider, Shell, type NavKey } from "@/components/leave-annual/base";

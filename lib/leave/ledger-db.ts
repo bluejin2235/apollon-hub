@@ -62,7 +62,8 @@ export async function loadLedger(admin: SupabaseClient, userId: string, asOf: st
   ];
   const uses: UseInput[] = [
     ...(r.data ?? [])
-      .filter((x) => !String(x.leave_type).startsWith("sick") && x.leave_type !== "congrats")
+      // 생일 반차는 연차에서 차감하지 않는다 (신청 카드 「차감 없음」, 메일 「연차 잔여에서 차감되지 않습니다」)
+      .filter((x) => !String(x.leave_type).startsWith("sick") && x.leave_type !== "congrats" && x.leave_type !== "birthday_half")
       .map((x) => ({ id: `r:${x.id}`, date: String(x.start_on), days: n(x.days as Num) })),
     // 병가는 대표가 나눈 연차 일수만 연차에서 뺀다. 아직 안 나눴으면: 업무 관련 병가는 0일, 그 외(감기 등)는 연차 규정대로 전부 연차
     ...(r.data ?? [])

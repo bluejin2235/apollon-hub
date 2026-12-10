@@ -2,6 +2,7 @@
 
 // 연차대장 공통 부품 (시안: UI설계/01_연차반차/00_디자인시스템). 스타일은 app/leave/annual/leave-ui.css (.lv 안에서만 적용).
 import Link from "next/link";
+import { MobileSubNav } from "@/components/portal/MobileSubNav";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { dateFull, monthGrid, type AnnualOverview, type CalCell } from "@/lib/leave/annual";
 
@@ -95,6 +96,14 @@ export function Shell({ active, data, crumb, children }: { active: NavKey | null
   }, [isCeo, active]);
   return (
     <div className="shell">
+      <MobileSubNav
+        items={[
+          { href: "/leave/annual", label: "오버뷰", icon: <Icon name="overview" /> },
+          { href: "/leave/annual/new", label: "신청", icon: <Icon name="plus" /> },
+          { href: "/leave/annual/history", label: "내 내역", icon: <Icon name="list" />, isActive: ({ pathname }) => /\/leave\/annual\/(history|sick|weekend-status)$/.test(pathname) },
+          ...(isCeo ? [{ href: "/leave/annual/inbox", label: inboxCount > 0 ? `승인함 ${inboxCount}` : "승인함", icon: <Icon name="inbox" /> }] : [])
+        ]}
+      />
       <aside className="side">
         <div className="brand">
           <span className="mark">

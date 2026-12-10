@@ -1,0 +1,55 @@
+/* 연차대장 모바일. 허브 방식 그대로: 분기점 767px(허브 md 아래), 왼쪽 메뉴 대신 하단 고정 메뉴(MobileSubNav 52px), 카드는 한 줄로 쌓는다.
+   PC(768px 이상)는 leave-ui.css 그대로. */
+@media (max-width:767px){
+.lv{overflow-x:hidden}
+.lv .shell{display:block}
+.lv .side{display:none}
+.lv nav[aria-label="서비스 메뉴"] .icon{width:16px;height:16px}
+.lv .top{height:52px;padding:0 16px}
+.lv .top .row{display:none}
+.lv .content{padding:20px 16px calc(52px + 24px + env(safe-area-inset-bottom,0px))}
+.lv h1{font-size:28px}
+.lv h2{font-size:20px}
+.lv .big{font-size:32px}
+.lv .title{flex-wrap:wrap;align-items:flex-start;margin-bottom:20px}
+.lv .card{padding:16px}
+.lv .split,.lv .columns,.lv .comparison,.lv .confirm-layout,.lv .review,.lv .units,.lv .approval-fields,.lv .completion-summary,.lv .balance-calculation,.lv .range-math,.lv .leave-tables{grid-template-columns:minmax(0,1fr)}
+.lv .leave-table:last-child{grid-column:1;grid-row:auto}
+.lv .completion-summary{padding:16px 0;gap:16px}
+.lv .completion-summary>div{padding:16px}
+.lv .completion,.lv .done-hero{padding:20px 16px}
+.lv .done-hero{gap:14px}
+.lv .complete,.lv .stage-list{grid-template-columns:minmax(0,1fr);gap:14px}
+.lv .complete li:not(:last-child)::after,.lv .stage-list li:not(:last-child)::after{display:none}
+.lv .complete li,.lv .stage-list li{flex-direction:row;align-items:center}
+.lv .accrual ol{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:12px}
+.lv .queue-head{display:none}
+.lv .queue-row{grid-template-columns:minmax(0,1fr);gap:6px}
+.lv .queue-row .btn{justify-self:stretch}
+.lv .history-entry{grid-template-columns:minmax(0,1fr);gap:8px}
+.lv .history-event{padding:16px;flex-wrap:wrap}
+.lv .history-tabs{gap:12px;overflow-x:auto;flex-wrap:nowrap;white-space:nowrap}
+.lv .steps{flex-wrap:wrap;gap:8px}
+.lv .actions{flex-wrap:wrap}
+.lv .actions .btn{flex:1 1 auto;min-height:44px}
+.lv .btn{min-height:44px}
+.lv .between{flex-wrap:wrap}
+.lv .upcoming{flex-wrap:wrap}
+.lv .day{min-height:44px;padding:4px}
+.lv .overview .day{min-height:52px;padding:3px}
+.lv .day.selcal{min-height:44px}
+.lv .event{max-width:100%;overflow:hidden;text-overflow:ellipsis;font-size:10px;padding:1px 3px}
+.lv .compact .day.selcal{min-height:36px}
+.lv .choice{min-height:auto}
+.lv .cancel-dialog{width:calc(100vw - 32px)}
+.lv .options,.lv .date-controls{grid-template-columns:minmax(0,1fr)}
+.lv .mail-toolbar{padding:0 16px;height:52px}
+.lv .mail-workspace{grid-template-columns:minmax(0,1fr);min-height:0}
+.lv .mail-inbox{border-right:0;border-bottom:1px solid var(--line)}
+.lv .mail-inbox h1{font-size:20px;padding:16px}
+.lv .mail-selected{padding:12px 16px}
+.lv .mail-open{padding:20px 16px}
+.lv .facts div{flex-wrap:wrap;gap:4px 16px}
+.lv .mail>div{padding:16px}
+.lv .timeline{grid-template-columns:minmax(0,1fr)}
+}
