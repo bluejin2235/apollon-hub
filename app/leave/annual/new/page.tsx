@@ -9,12 +9,14 @@ import { BirthdayDoneView, BirthdayExceptionView, BirthdayRuleView } from "@/com
 import { birthdayRuleDate } from "@/lib/leave/birthday";
 import { BirthSpouseView, CongratsDateView, CongratsDoneView, CongratsPickView } from "@/components/leave-annual/congrats-views";
 import { SickDoneView, SickFormView } from "@/components/leave-annual/sick-views";
+import { WeekendDoneView, WeekendFormView, type ProjectRow } from "@/components/leave-annual/weekend-views";
+import { isWeekend } from "@/lib/leave/rules";
 import { BIRTH_DEADLINE_DAYS, congratsPlan, type CongratsRow } from "@/lib/leave/congrats";
 import { addDays, accruedMonthly } from "@/lib/leave/calc";
 import { calcRequest, findOverlap, isOffDay, type AnnualKind, type MyLeave } from "@/lib/leave/annual";
 
-type Step = "kind" | "date" | "blocked" | "conflict" | "minus" | "confirm" | "done" | "bday" | "bexc" | "bdone" | "cpick" | "cdate" | "cbirth" | "cdone" | "sform" | "sdone";
-const CRUMB: Record<Step, string> = { kind: "종류 고르기", date: "연차·반차 입력", blocked: "아직 안 생긴 연차", conflict: "겹치는 휴가", minus: "마이너스 연차", confirm: "확인", done: "완료", bday: "생일 반차", bexc: "생일 반차 예외 신청", bdone: "생일 반차 신청 결과", cpick: "경조 휴가 신청", cdate: "경조사일 확인", cbirth: "배우자 출산 휴가", cdone: "경조 휴가 신청 결과", sform: "병가 신청", sdone: "병가 신청 완료" };
+type Step = "kind" | "date" | "blocked" | "conflict" | "minus" | "confirm" | "done" | "bday" | "bexc" | "bdone" | "cpick" | "cdate" | "cbirth" | "cdone" | "sform" | "sdone" | "wform" | "wdone";
+const CRUMB: Record<Step, string> = { kind: "종류 고르기", date: "연차·반차 입력", blocked: "아직 안 생긴 연차", conflict: "겹치는 휴가", minus: "마이너스 연차", confirm: "확인", done: "완료", bday: "생일 반차", bexc: "생일 반차 예외 신청", bdone: "생일 반차 신청 결과", cpick: "경조 휴가 신청", cdate: "경조사일 확인", cbirth: "배우자 출산 휴가", cdone: "경조 휴가 신청 결과", sform: "병가 신청", sdone: "병가 신청 완료", wform: "휴일 근무 사전 신청", wdone: "휴일 근무 신청 결과" };
 
 function Wizard() {
   const { data, reload } = useAnnual();
@@ -46,6 +48,12 @@ function Wizard() {
   const [sPhase, setSPhase] = useState<"start" | "end">("start");
   const [sReason, setSReason] = useState("");
   const [sResult, setSResult] = useState<{ kind: string; startOn: string; endOn: string; days: number; reason: string; mail: "sent" | "off" } | null>(null);
+  const [wProjects, setWProjects] = useState<ProjectRow[]>([]);
+  const [wDate, setWDate] = useState<string | null>(null);
+  const [wProjectId, setWProjectId] = useState("");
+  const [wHours, setWHours] = useState("");
+  const [wReason, setWReason] = useState("");
+  const [wResult, setWResult] = useState<{ date: string; project: string; svcd: string; reason: string; hours: number | null; mail: "sent" | "off" } | null>(null);
   useCrumb(CRUMB[step]);
 
   const holidays = useMemo(() => new Set((data?.holidays ?? []).map((h) => h.date)), [data]);
@@ -280,7 +288,38 @@ function Wizard() {
     return <SickFormView data={data} ym={cur} onMonth={(y, m) => setYm([y, m])} kind={sKind} onKind={setSKind} start={sStart} end={sEnd} phase={sPhase} onPhase={setSPhase} onPick={pickSick} days={sCalc ? sCalc.days : null} reason={sReason} onReason={setSReason} saving={saving} error={error} onSend={() => void sendSick()} />;
   }
   if (step === "sdone" && sResult) return <SickDoneView kind={sResult.kind} startOn={sResult.startOn} endOn={sResult.endOn} days={sResult.days} reason={sResult.reason} mail={sResult.mail} />;
-  if (step === "kind") return <KindView onSick={() => { setError(null); setSStart(null); setSEnd(null); setSReason(""); setSPhase("start"); setYm(null); setStep("sform"); }} onPick={pickKind} onBirthday={() => { setError(null); setStep("bday"); }} onCongrats={() => { setError(null); setCRow(null); setStep("cpick"); }} editing={!!editId} />;
+  // 휴일 근무 사전 신청 (순서도 6): 토·일·공휴일·전사연휴만, 프로젝트 SV·CD 자동, 대표 승인
+  async function enterWeekend() {
+    setError(null);
+    setWDate(null);
+    setWProjectId("");
+    setWHours("");
+    setWReason("");
+    setYm(null);
+    setStep("wform");
+    const res = await fetch("/api/leave/projects", { credentials: "same-origin" });
+    const d = (await res.json().catch(() => ({}))) as { projects?: ProjectRow[] };
+    setWProjects((d.projects ?? []).filter((p) => p.status !== "종료"));
+  }
+  async function sendWeekend() {
+    const proj = wProjects.find((p) => p.id === wProjectId);
+    if (!wDate || !proj) return;
+    if (!proj.sv_user_id) return setError("이 프로젝트에 SV 가 정해져 있지 않습니다. 대표에게 알려 주세요.");
+    setSaving(true);
+    setError(null);
+    const res = await fetch("/api/leave/weekend", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ workOn: wDate, reason: wReason.trim(), project: proj.name, svId: proj.sv_user_id }) });
+    const d = (await res.json().catch(() => ({}))) as { error?: string };
+    setSaving(false);
+    if (!res.ok) return setError(d.error ?? "신청하지 못했습니다");
+    const h = Number(wHours);
+    setWResult({ date: wDate, project: proj.name, svcd: [proj.sv_name, proj.cd_name].filter(Boolean).join(" · "), reason: wReason.trim(), hours: wHours && Number.isFinite(h) ? h : null, mail: "off" });
+    setStep("wdone");
+  }
+  if (step === "wform") {
+    return <WeekendFormView data={data} ym={cur} onMonth={(y, m) => setYm([y, m])} date={wDate} onPick={(d) => { setWDate(d); setError(null); }} canWork={(d) => d >= asOf && (isWeekend(d) || holidays.has(d))} projects={wProjects} projectId={wProjectId} onProject={setWProjectId} hours={wHours} onHours={setWHours} reason={wReason} onReason={setWReason} saving={saving} error={error} onSend={() => void sendWeekend()} />;
+  }
+  if (step === "wdone" && wResult) return <WeekendDoneView mode="request" date={wResult.date} project={wResult.project} svcd={wResult.svcd} reason={wResult.reason} hours={wResult.hours} refresh={null} mail={wResult.mail} />;
+  if (step === "kind") return <KindView onWeekend={() => void enterWeekend()} onSick={() => { setError(null); setSStart(null); setSEnd(null); setSReason(""); setSPhase("start"); setYm(null); setStep("sform"); }} onPick={pickKind} onBirthday={() => { setError(null); setStep("bday"); }} onCongrats={() => { setError(null); setCRow(null); setStep("cpick"); }} editing={!!editId} />;
   if (step === "blocked" && hire) {
     const acc = accruedAt(asOf) ?? 0;
     return <BlockedView data={data} left={Math.max(0, acc - usedAcc)} used={usedAcc} accrued={acc} blockedDate={blockedDate} ym={cur} onMonth={(y, m) => setYm([y, m])} onBack={() => setStep("kind")} />;

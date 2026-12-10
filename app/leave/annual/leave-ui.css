@@ -223,6 +223,7 @@
 .lv .policy p{line-height:1.65;word-break:keep-all;overflow-wrap:anywhere}.lv .policy{gap:12px}
 .lv .upload-box{border:1px dashed var(--line);border-radius:12px;background:var(--bg);padding:24px;text-align:center;justify-items:center}.lv .upload-box input{max-width:100%;font:inherit}.lv .file-label{cursor:pointer}.lv .error{color:var(--warning)}
 .lv .approval-fields{display:grid;grid-template-columns:1fr 1fr;gap:12px}.lv .approval-fields label{display:grid;gap:6px}
+.lv .stage-list{grid-template-columns:repeat(6,minmax(0,1fr))}.lv .stage-list li{padding-right:8px}.lv .stage-list li[data-state=""]::after,.lv .stage-list li[data-state="current"]::after{border-top-color:var(--line)}.lv .stage-list li[data-state=current] h3{color:var(--accent)}.lv .stage-list li[data-state=""] .mark{background:var(--soft);color:var(--muted)}
 .lv .pending-hero{background:var(--tint)}.lv .pending-hero .mark{background:var(--accent);color:#fff}
 .lv .leave-tables{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;column-gap:20px;row-gap:12px}
 .lv .leave-table{width:100%;border-collapse:separate;border-spacing:0;grid-column:1}
