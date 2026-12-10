@@ -7,7 +7,7 @@ import { fmtDays } from "@/lib/leave/format";
 type Holiday = { holiday_on: string; label: string; days: number; kind: "public" | "company" };
 type Sick = {
   id: string; user_id: string; name: string; leave_type: string; start_on: string; end_on: string; days: number;
-  annual_days: number | null; sick_days: number | null; sick_pay_ratio: number | null; reason: string | null; yearSickDays: number;
+  annual_days: number | null; sick_days: number | null; sick_pay_ratio: number | null; reason: string | null; yearSickDays: number; hasCert: boolean; sick_approved_at: string | null; id2?: string;
 };
 type Staff = { id: string; name: string; dept: string | null; position: string | null };
 type Settle = {
@@ -63,10 +63,14 @@ export default function LeaveAdminPage() {
     setMsg(r.ok ? (hKind === "public" ? "법정 공휴일을 등록했습니다. 그날은 연차로 세지 않습니다." : "전사연휴를 등록했습니다. 전원 연차에서 자동으로 빠집니다.") : String(r.data.error ?? "실패"));
     if (r.ok) { setHOn(""); setHLabel(""); void load(); }
   }
+  async function viewCert(id: string) {
+    const r = await api<{ url?: string; error?: string }>(`/api/leave/sick-cert?id=${id}`);
+    if (r.ok && r.data.url) window.open(r.data.url, "_blank", "noopener"); else setMsg(String(r.data.error ?? "열지 못했습니다"));
+  }
   async function saveSplit(x: Sick) {
     const v = split[x.id] ?? { a: String(x.annual_days ?? ""), s: String(x.sick_days ?? ""), r: "" };
     const r = await send("/api/leave/admin/sick", "PATCH", { id: x.id, annualDays: Number(v.a), sickDays: Number(v.s), ...(v.r ? { payRatio: Number(v.r) } : {}) });
-    setMsg(r.ok ? `나눴습니다: 연차 ${fmtDays(r.data.annualDays as number)}일 + 병가 ${fmtDays(r.data.sickDays as number)}일${r.data.warnLimit ? ` — 올해 비업무 병가 ${r.data.yearSickDays}일, 연 ${limit}일 한도를 넘었습니다` : ""}` : String(r.data.error ?? "실패"));
+    setMsg(r.ok ? `승인했습니다: 연차 ${fmtDays(r.data.annualDays as number)}일 + 병가 ${fmtDays(r.data.sickDays as number)}일${r.data.warnLimit ? ` — 올해 비업무 병가 ${r.data.yearSickDays}일, 연 ${limit}일 한도를 넘었습니다` : ""}` : String(r.data.error ?? "실패"));
     if (r.ok) void load();
   }
   async function runSettle() {
@@ -103,7 +107,7 @@ export default function LeaveAdminPage() {
       {msg ? <p className="whitespace-pre-line rounded-lg bg-slate-100 px-3 py-2 text-sm text-slate-700">{msg}</p> : null}
 
       <section className="rounded-xl border border-slate-200 bg-white p-4">
-        <h2 className="text-sm font-bold">병가 나눔 (사유·과정은 본인과 대표만 봅니다 · 연차 + 병가 = 신청 일수)</h2>
+        <h2 className="text-sm font-bold">병가 최종 승인 (병가가 끝난 뒤 본인이 증명서를 올림 → 대표가 증명서 확인 · 대면 상담 → 연차 + 병가로 나눠 승인)</h2>
         {sick.length === 0 ? <p className="mt-2 text-xs text-slate-400">등록된 병가가 없습니다.</p> : null}
         <ul className="mt-2 divide-y divide-slate-100 text-sm">
           {sick.map((x) => {
@@ -117,10 +121,11 @@ export default function LeaveAdminPage() {
                 <span className="ml-auto flex items-center gap-1">
                   연차<input className={`${input} w-16`} value={v.a} onChange={(e) => setSplit({ ...split, [x.id]: { ...v, a: e.target.value } })} />
                   병가<input className={`${input} w-16`} value={v.s} onChange={(e) => setSplit({ ...split, [x.id]: { ...v, s: e.target.value } })} />
-                  <button onClick={() => void saveSplit(x)} className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white">저장</button>
+                  {x.hasCert ? <button onClick={() => void viewCert(x.id)} className="rounded-lg border border-slate-300 px-3 py-2 text-xs">증명서 보기</button> : <span className="text-xs text-amber-700">증명서 없음</span>}
+                  <button onClick={() => void saveSplit(x)} disabled={!x.hasCert} className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white disabled:bg-slate-300">{x.sick_approved_at ? "수정 저장" : "최종 승인"}</button>
                 </span>
                 <span className="w-full text-xs text-slate-400">
-                  {x.annual_days === null ? "아직 안 나눔 — 그 외 병가는 임시로 전부 연차로 계산, 업무 관련은 연차 0일" : `현재: 연차 ${fmtDays(x.annual_days)} + 병가 ${fmtDays(x.sick_days)}`}
+                  {x.sick_approved_at ? `승인함: 연차 ${fmtDays(x.annual_days ?? 0)} + 병가 ${fmtDays(x.sick_days ?? 0)}` : x.hasCert ? "증명서가 올라왔습니다 — 확인하고 대면 상담한 뒤 승인하세요 (승인 전까지 그 외 병가는 임시로 전부 연차로 계산, 업무 관련은 연차 0일)" : "아직 승인할 수 없습니다 — 병가가 끝난 뒤 본인이 증명서를 올려야 합니다"}
                   {x.leave_type === "sick_other" ? ` · 올해 비업무 병가 합 ${x.yearSickDays}일 / 한도 ${limit}일` : ""}
                 </span>
               </li>

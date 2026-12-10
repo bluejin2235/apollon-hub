@@ -5,7 +5,7 @@ import { nameMap } from "@/lib/leave/names";
 
 export const runtime = "nodejs";
 const SICK_YEAR_LIMIT = 60; // 비업무 병가 연 통합 60일 (31 인사팀 가정: 넘으면 경고만)
-const COLS = "id, user_id, leave_type, start_on, end_on, days, annual_days, sick_days, sick_pay_ratio, reason, status, notion_page_id, registered_by";
+const COLS = "id, user_id, leave_type, start_on, end_on, days, annual_days, sick_days, sick_pay_ratio, reason, status, notion_page_id, registered_by, cert_path, cert_uploaded_at, sick_approved_at";
 
 /** 병가 목록 — 사유·나눔 과정은 대표만 본다 (본인은 자기 신청 목록에서 본다). */
 export async function GET(request: NextRequest) {
@@ -22,11 +22,14 @@ export async function GET(request: NextRequest) {
   }
   return NextResponse.json({
     limit: SICK_YEAR_LIMIT,
-    sick: rows.map((r) => ({ ...r, name: names.get(String(r.user_id)) ?? "", yearSickDays: sum.get(String(r.user_id)) ?? 0 }))
+    sick: rows.map(({ cert_path, ...r }) => ({ ...r, hasCert: !!cert_path, name: names.get(String(r.user_id)) ?? "", yearSickDays: sum.get(String(r.user_id)) ?? 0 }))
   });
 }
 
-/** 병가 나눔 (대표): 연차 n일 + 병가 m일 = 신청 일수. 급여 비율은 업무 관련 0.7 · 그 외 0.5 가 기본. */
+/**
+ * 병가 최종 승인 (대표): 증명서를 확인하고 대면 상담한 뒤 연차 n일 + 병가 m일 = 신청 일수로 나눠 승인한다.
+ * 증명서가 올라오기 전에는 승인할 수 없다 (12-10 블루진). 승인하면 sick_approved_at 이 찍히고 노션 일정이 나눈 대로 바뀐다.
+ */
 export async function PATCH(request: NextRequest) {
   const gate = await requireLeaveCeo(request);
   if ("error" in gate) return gate.error;
@@ -41,6 +44,7 @@ export async function PATCH(request: NextRequest) {
   const { data: r } = await gate.admin.from("leave_requests").select(COLS).eq("id", id).eq("status", "confirmed").in("leave_type", ["sick_work", "sick_other"]).maybeSingle();
   if (!r) return NextResponse.json({ error: "병가 신청을 찾지 못했습니다." }, { status: 404 });
 
+  if (!r.cert_path) return NextResponse.json({ error: "증명서가 아직 올라오지 않았습니다. 병가가 끝난 뒤 본인이 증명서를 올려야 승인할 수 있습니다.", code: "cert_required" }, { status: 400 });
   const total = Number(r.days);
   const annual = Number(body.annualDays);
   const sick = Number(body.sickDays);
@@ -51,7 +55,7 @@ export async function PATCH(request: NextRequest) {
   const ratio = body.payRatio === undefined ? defaultRatio : Number(body.payRatio);
   if (!Number.isFinite(ratio) || ratio < 0 || ratio > 1) return NextResponse.json({ error: "급여 비율은 0~1" }, { status: 400 });
 
-  const { error } = await gate.admin.from("leave_requests").update({ annual_days: annual, sick_days: sick, sick_pay_ratio: ratio }).eq("id", id);
+  const { error } = await gate.admin.from("leave_requests").update({ annual_days: annual, sick_days: sick, sick_pay_ratio: ratio, ...(r.sick_approved_at ? {} : { sick_approved_at: new Date().toISOString() }) }).eq("id", id);
   if (error) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
 
   // 연 60일 한도 경고 (비업무 병가)

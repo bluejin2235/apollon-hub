@@ -15,7 +15,7 @@ export async function GET(request: NextRequest) {
   if ("error" in gate) return gate.error;
   const { data, error } = await gate.admin
     .from("leave_requests")
-    .select("id, leave_type, start_on, end_on, days, status, congrats_kind, event_on, annual_days, sick_days, sick_pay_ratio, reason, registered_by, created_at")
+    .select("id, leave_type, start_on, end_on, days, status, congrats_kind, event_on, annual_days, sick_days, sick_pay_ratio, reason, registered_by, created_at, cert_path, sick_approved_at")
     .eq("user_id", gate.user.id)
     .order("start_on", { ascending: false })
     .limit(100);
@@ -60,7 +60,6 @@ export async function POST(request: NextRequest) {
   let congratsKind: string | null = null;
   let eventOn: string | null = null;
   let reason: string | null = null;
-  let certPath: string | null = null;
 
   if (type === "congrats") {
     congratsKind = String(body.congratsKind ?? "");
@@ -93,11 +92,7 @@ export async function POST(request: NextRequest) {
     if (type.startsWith("sick")) {
       reason = String(body.reason ?? "").trim().slice(0, 500);
       if (!reason) return NextResponse.json({ error: "병가 사유를 적어 주세요 (본인과 대표만 봅니다)." }, { status: 400 });
-      certPath = String(body.certPath ?? "");
-      // 증명서를 올려야 병가를 신청할 수 있다. 올린 사람(본인 또는 대신 신청한 사람)의 폴더 파일만 받는다.
-      if (!/^[0-9a-f-]{36}\/[0-9a-f-]{36}\.(pdf|jpg|png)$/i.test(certPath) || !(certPath.startsWith(`${gate.user.id}/`) || certPath.startsWith(`${targetId}/`))) {
-        return NextResponse.json({ error: "병가 증명서를 올려 주세요 (본인과 대표만 열람합니다).", code: "cert_required" }, { status: 400 });
-      }
+      // 증명서는 신청 때 받지 않는다. 병가가 끝난 뒤 본인이 올린다 (12-10 블루진).
       days = requestDays("annual", startOn, endOn, holidays);
     } else {
       days = requestDays(type, startOn, endOn, holidays);
@@ -151,7 +146,6 @@ export async function POST(request: NextRequest) {
       end_on: endOn,
       days,
       reason,
-      cert_path: certPath,
       congrats_kind: congratsKind,
       event_on: eventOn,
       registered_by: targetId === gate.user.id ? null : gate.user.id,

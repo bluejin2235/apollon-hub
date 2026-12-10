@@ -10,7 +10,7 @@ import { CONGRATS_TABLE, congratsLabel } from "@/lib/leave/congrats";
 type Req = {
   id: string; leave_type: LeaveType; start_on: string; end_on: string; days: number; status: string;
   annual_days: number | null; sick_days: number | null; sick_pay_ratio: number | null; reason: string | null;
-};
+  cert_path?: string | null; sick_approved_at?: string | null };
 type Weekend = {
   id: string; user_id: string; work_on: string; reason: string | null; project: string | null; status: string;
   sv_approved_at: string | null; leader_approved_at: string | null; hours: number | null; refresh_days: number | null; expires_on: string | null;
@@ -53,8 +53,6 @@ export default function ApplyPage() {
   const [sStart, setSStart] = useState("");
   const [sEnd, setSEnd] = useState("");
   const [sReason, setSReason] = useState("");
-  const [sCert, setSCert] = useState(""); // 올린 증명서 경로
-  const [sCertName, setSCertName] = useState("");
 
   const load = useCallback(async () => {
     const [a, b, c] = await Promise.all([api<{ requests: Req[] }>("/api/leave/requests"), api<{ mine: Weekend[]; forApproval: Weekend[]; svCandidates: { id: string; name: string; position: string }[] }>("/api/leave/weekend"), api<{ staff: typeof staff }>("/api/leave/staff")]);
@@ -81,16 +79,19 @@ export default function ApplyPage() {
     done(await post("/api/leave/requests", { leaveType: "congrats", congratsKind: cKind, eventOn: cEvent, startOn: cStart, wantDays: cDays ? Number(cDays) : undefined, forUserId: forUser || undefined }), "경조휴가 신청");
   }
   async function submitSick() {
-    done(await post("/api/leave/requests", { leaveType: sType, startOn: sStart, endOn: sEnd || sStart, reason: sReason, certPath: sCert, forUserId: forUser || undefined }), "병가 등록");
-    setSCert(""); setSCertName("");
+    done(await post("/api/leave/requests", { leaveType: sType, startOn: sStart, endOn: sEnd || sStart, reason: sReason, forUserId: forUser || undefined }), "병가 등록");
   }
-  async function uploadCert(f: File | undefined) {
+  // 병가가 끝난 뒤(또는 언제든) 증명서를 올려 내 병가 신청에 붙인다. 지난 병가에도 된다.
+  async function uploadCert(reqId: string, f: File | undefined) {
     if (!f) return;
     const fd = new FormData();
     fd.append("file", f);
     const res = await fetch("/api/leave/sick-cert", { method: "POST", credentials: "same-origin", body: fd });
     const d = (await res.json().catch(() => ({}))) as { ok?: boolean; path?: string; error?: string };
-    if (res.ok && d.path) { setSCert(d.path); setSCertName(f.name); setMsg("증명서를 올렸습니다 (본인과 대표만 열람)."); } else setMsg(d.error ?? "올리지 못했습니다");
+    if (!res.ok || !d.path) { setMsg(d.error ?? "올리지 못했습니다"); return; }
+    const r = await api<{ error?: string }>("/api/leave/sick-cert", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: reqId, path: d.path }) });
+    setMsg(r.ok ? "증명서를 올렸습니다. 대표에게 알림이 갑니다 (본인과 대표만 열람)." : String(r.data.error ?? "올리지 못했습니다"));
+    void load();
   }
   async function act(id: string, action: string, extra: Record<string, unknown> = {}) {
     const r = await post(`/api/leave/weekend/${id}`, { action, ...extra });
@@ -128,7 +129,8 @@ export default function ApplyPage() {
               <span className="w-24 text-xs">{LEAVE_TYPE_LABEL[r.leave_type]}</span>
               <span className="text-xs text-slate-600">{r.start_on}{r.end_on !== r.start_on ? ` ~ ${r.end_on}` : ""}</span>
               <b>{fmtDays(r.days)}일</b>
-              {r.leave_type.startsWith("sick") ? <span className="text-xs text-slate-500">{r.annual_days === null ? "대표가 나누는 중" : `연차 ${fmtDays(r.annual_days)} + 병가 ${fmtDays(r.sick_days)}`}{r.reason ? ` · ${r.reason}` : ""}</span> : null}
+              {r.leave_type.startsWith("sick") ? <span className="text-xs text-slate-500">{r.sick_approved_at ? `대표 승인: 연차 ${fmtDays(r.annual_days ?? 0)} + 병가 ${fmtDays(r.sick_days ?? 0)}` : r.cert_path ? "증명서 올림 · 대표 확인·상담 대기" : r.end_on < today ? "증명서를 올려 주세요" : "병가 진행 중 · 끝난 뒤 증명서 올리기"}{r.reason ? ` · ${r.reason}` : ""}</span> : null}
+              {r.leave_type.startsWith("sick") && r.status === "confirmed" && !r.sick_approved_at && r.end_on <= today ? <label className="cursor-pointer text-xs text-blue-600 underline">{r.cert_path ? "증명서 다시 올리기" : "증명서 올리기"}<input type="file" className="hidden" accept="application/pdf,image/jpeg,image/png" onChange={(e) => void uploadCert(r.id, e.target.files?.[0])} /></label> : null}
               <span className="text-xs text-slate-400">{r.status === "cancelled" ? "취소됨" : ""}</span>
               {r.status === "confirmed" && r.start_on >= today ? <button className="ml-auto text-xs text-rose-600 underline" onClick={() => void api(`/api/leave/requests?id=${r.id}`, { method: "DELETE" }).then(load)}>취소</button> : null}
             </li>
@@ -176,12 +178,8 @@ export default function ApplyPage() {
           <span className="text-xs text-slate-400">~</span>
           <input type="date" className={input} value={sEnd} onChange={(e) => setSEnd(e.target.value)} />
           <input className={`${input} min-w-[12rem] flex-1`} placeholder="사유 (예: 수술, 입원)" value={sReason} onChange={(e) => setSReason(e.target.value)} />
-          <button onClick={() => void submitSick()} disabled={!sStart || !sReason || !sCert} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:bg-slate-300">등록</button>
-          <label className="flex items-center gap-2 text-xs text-slate-600">
-            증명서(필수, PDF·JPG·PNG 10MB 이하 · 본인과 대표만 열람)
-            <input type="file" accept="application/pdf,image/jpeg,image/png" onChange={(e) => void uploadCert(e.target.files?.[0])} />
-            {sCertName ? <span className="text-emerald-700">{sCertName} 올림</span> : null}
-          </label>
+          <button onClick={() => void submitSick()} disabled={!sStart || !sReason} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:bg-slate-300">등록</button>
+          <span className="w-full text-xs text-slate-500">신청 때는 사유와 예상 기간만 적습니다. 증명서는 병가가 끝난 뒤 아래 내 신청 목록에서 올립니다 (본인과 대표만 열람). 증명서를 확인하고 대면 상담한 뒤 대표가 최종 승인합니다.</span>
         </div>
       </section>
 

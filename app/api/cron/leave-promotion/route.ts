@@ -13,7 +13,7 @@ export const maxDuration = 60;
  * 연차 사용 촉진 메일 (취업규칙 48조 1항 ①). Vercel 크론이 매년 1월 1일·7월 1일 한국 오전 9시에 부른다.
  *  - 7월 1일: 올해 연차 남은 일수 (소멸 6개월 전) · 1월 1일: 이월 연차 남은 일수 (이월분은 다음 해 6월 30일 소멸)
  *  - 1년 이상 근속자만 (1년 미만은 48조 2항, 별도 결정 대기). 사용 시기는 10일 안에 회사에 알려 달라고 요청한다.
- *  - 연차대장은 아직 오픈 전이라, LEAVE_PROMOTION_MAIL_LIVE=1 로 켜기 전에는 보내지 않고 대상만 돌려준다(?mode=jan|jul 로 시험).
+ *  - 연차대장은 아직 오픈 전이라, LEAVE_MAIL_LIVE=1 로 켜기 전에는 보내지 않고 대상만 돌려준다(?mode=jan|jul 로 시험).
  */
 export async function GET(request: NextRequest) {
   const cronSecret = process.env.CRON_SECRET;
@@ -45,11 +45,11 @@ export async function GET(request: NextRequest) {
     if (remaining > 0) targets.push({ userId: s.user_id as string, name: String(prof?.name ?? ""), email, remaining });
   }
 
-  const live = process.env.LEAVE_PROMOTION_MAIL_LIVE === "1";
+  const live = process.env.LEAVE_MAIL_LIVE === "1";
   const resendApiKey = process.env.RESEND_API_KEY;
   const fromEmail = process.env.RESEND_FROM_EMAIL;
   if (!live || !resendApiKey || !fromEmail) {
-    return NextResponse.json({ ok: true, mode, live: false, note: "보내지 않음 (LEAVE_PROMOTION_MAIL_LIVE=1 이 아니거나 메일 설정이 없음)", targets: targets.map((t) => ({ name: t.name, remaining: fmtDays(t.remaining) })) });
+    return NextResponse.json({ ok: true, mode, live: false, note: "보내지 않음 (LEAVE_MAIL_LIVE=1 이 아니거나 메일 설정이 없음)", targets: targets.map((t) => ({ name: t.name, remaining: fmtDays(t.remaining) })) });
   }
   const resend = new Resend(resendApiKey);
   const base = (process.env.NEXT_PUBLIC_SITE_URL ?? "").replace(/\/$/, "");

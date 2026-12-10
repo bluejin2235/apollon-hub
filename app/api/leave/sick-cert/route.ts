@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { isLeaveCeo, requireLeaveUser } from "@/lib/leave/access";
+import { notifyCeoCertUploaded } from "@/lib/leave/mail";
 
 export const runtime = "nodejs";
 const BUCKET = "leave-sick-cert";
@@ -36,4 +37,31 @@ export async function GET(request: NextRequest) {
   const { data, error } = await gate.admin.storage.from(BUCKET).createSignedUrl(String(r.cert_path), 300);
   if (error || !data) return NextResponse.json({ error: "열지 못했습니다" }, { status: 500 });
   return NextResponse.json({ ok: true, url: data.signedUrl });
+}
+
+const PATH_RE = /^[0-9a-f-]{36}\/[0-9a-f-]{36}\.(pdf|jpg|png)$/i;
+
+/**
+ * 올린 증명서를 내 병가 신청에 붙인다. 병가가 끝난 뒤에도 허용한다 (지난 날짜 수정 불가 규칙의 예외).
+ * 본인만 붙일 수 있고, 대표가 최종 승인한 뒤에는 바꿀 수 없다. 붙이면 대표에게 알림 메일(켜져 있을 때).
+ */
+export async function PATCH(request: NextRequest) {
+  const gate = await requireLeaveUser(request);
+  if ("error" in gate) return gate.error;
+  let body: Record<string, unknown>;
+  try {
+    body = (await request.json()) as Record<string, unknown>;
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+  }
+  const id = String(body.id ?? "");
+  const path = String(body.path ?? "");
+  if (!/^[0-9a-f-]{36}$/i.test(id) || !PATH_RE.test(path) || !path.startsWith(`${gate.user.id}/`)) return NextResponse.json({ error: "요청 형식이 맞지 않습니다." }, { status: 400 });
+  const { data: r } = await gate.admin.from("leave_requests").select("id, user_id, leave_type, start_on, end_on, status, sick_approved_at").eq("id", id).maybeSingle();
+  if (!r || r.user_id !== gate.user.id || !String(r.leave_type).startsWith("sick") || r.status !== "confirmed") return NextResponse.json({ error: "내 병가 신청을 찾지 못했습니다." }, { status: 404 });
+  if (r.sick_approved_at) return NextResponse.json({ error: "대표가 이미 최종 승인한 병가입니다. 바꿀 일이 있으면 대표에게 말해 주세요." }, { status: 409 });
+  const { error } = await gate.admin.from("leave_requests").update({ cert_path: path, cert_uploaded_at: new Date().toISOString() }).eq("id", id);
+  if (error) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
+  await notifyCeoCertUploaded(gate.admin, gate.user.email ?? "", String(r.start_on), String(r.end_on));
+  return NextResponse.json({ ok: true });
 }
