@@ -20,8 +20,35 @@ async function requireSuperAdmin(request: NextRequest): Promise<{ user: User; ad
 export async function GET(request: NextRequest) {
   const gate = await requireSuperAdmin(request);
   if ("error" in gate) return gate.error;
-  const { data } = await gate.admin.from("leave_staff").select("user_id, hire_date, leave_date");
+  const { data } = await gate.admin.from("leave_staff").select("user_id, hire_date, leave_date, birthday_month, birthday_day");
   return NextResponse.json({ hires: data ?? [] });
+}
+
+/** 생일(월·일) 저장. 월·일을 모두 비우면 지운다. 생일 반차 규칙이 이 값을 쓴다. */
+export async function PATCH(request: NextRequest) {
+  const gate = await requireSuperAdmin(request);
+  if ("error" in gate) return gate.error;
+  let b: Record<string, unknown>;
+  try {
+    b = (await request.json()) as Record<string, unknown>;
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+  }
+  const userId = String(b.userId ?? "");
+  const month = b.month === null || b.month === "" ? null : Number(b.month);
+  const day = b.day === null || b.day === "" ? null : Number(b.day);
+  if (!/^[0-9a-f-]{36}$/i.test(userId)) return NextResponse.json({ error: "직원 값" }, { status: 400 });
+  if ((month === null) !== (day === null)) return NextResponse.json({ error: "월과 일을 함께 입력해 주세요." }, { status: 400 });
+  if (month !== null && day !== null) {
+    if (!Number.isInteger(month) || !Number.isInteger(day) || month < 1 || month > 12 || day < 1 || day > new Date(Date.UTC(2024, month, 0)).getUTCDate()) {
+      return NextResponse.json({ error: "생일 월·일이 올바르지 않습니다." }, { status: 400 });
+    }
+  }
+  const { data: existing } = await gate.admin.from("leave_staff").select("user_id").eq("user_id", userId).maybeSingle();
+  if (!existing) return NextResponse.json({ error: "입사일을 먼저 저장해 주세요." }, { status: 400 });
+  const { error } = await gate.admin.from("leave_staff").update({ birthday_month: month, birthday_day: day, updated_at: new Date().toISOString() }).eq("user_id", userId);
+  if (error) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
+  return NextResponse.json({ ok: true });
 }
 
 /** 입사일(+퇴사일) 저장. 빈 퇴사일은 재직. 표에 없던 직원은 새로 만든다. */
