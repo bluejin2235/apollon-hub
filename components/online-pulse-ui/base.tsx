@@ -85,6 +85,19 @@ export function Title({ title, description, action }: { title: string; descripti
 }
 
 const ROOT = "/online-pulse";
+const PROJECT_TITLES: Record<string, string> = {
+  new: "태그 추가",
+  pending: "태그 수집 대기",
+  check: "태그 수집 확인",
+  enable: "태그 켜기 확인",
+  delete: "태그 삭제 확인",
+  summary: "태그 요약",
+  interest: "관심",
+  reviews: "후기",
+  reactions: "반응",
+  empty: "빈 상태"
+};
+
 const NAV = [
   { href: ROOT, label: "홈", icon: "home" },
   { href: `${ROOT}/projects`, label: "프로젝트", icon: "projects" },
@@ -94,7 +107,9 @@ const NAV = [
 
 export function Shell({ pathname, role, today, children }: { pathname: string; role: PulseRole; today?: string; children: ReactNode }) {
   const active = NAV.find((item) => pathname === item.href || (item.href !== ROOT && pathname.startsWith(item.href + "/")));
-  const title = pathname === `${ROOT}/projects` ? "프로젝트 목록" : active?.label;
+  const segments = pathname.split("/");
+  const projectTitle = active?.icon === "projects" && segments.length > 4 ? PROJECT_TITLES[segments.at(-1) ?? ""] : undefined;
+  const title = pathname === `${ROOT}/projects` ? "프로젝트 목록" : projectTitle ?? active?.label;
   return (
     <div className="shell">
       <aside className="side">

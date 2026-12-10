@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { tagName, type TagRequest } from "./tags";
 import { SAMPLE_OUTBOX, SAMPLE_PROJECTS_FILE, sampleDetail } from "./sample";
 import type {
   PulseDataSource,
@@ -255,4 +256,22 @@ export async function loadOutbox(
     logStatus: r.status as string
   }));
   return { items };
+}
+
+export const tagRequestPrefix = (id: string) => "tag:" + Buffer.from(id).toString("hex") + ":";
+
+export async function applyTagRequests(admin: SupabaseClient, project: PulseProjectDetail): Promise<PulseProjectDetail> {
+  const { data, error } = await admin.from("online_pulse_snapshots").select("payload")
+    .like("id", tagRequestPrefix(project.id) + "%")
+    .in("payload->>phase", ["enabled", "deleted"]);
+  if (error) throw new Error(error.message);
+  const states = (data ?? []).map(({ payload }) => payload as TagRequest);
+  const deleted = new Set(states.filter(({ phase }) => phase === "deleted").map(({ tag }) => tag));
+  const enabled = states.filter(({ phase }) => phase === "enabled").map(({ tag }) => tag);
+  return {
+    ...project,
+    baselineTags: project.baselineTags?.filter((tag) => !deleted.has(tagName(tag))),
+    workTags: [...new Set([...(project.workTags ?? []).filter((tag) => !deleted.has(tagName(tag))), ...enabled])],
+    enabledTags: enabled
+  };
 }

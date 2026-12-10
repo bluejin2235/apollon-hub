@@ -1,56 +1,26 @@
 "use client";
 
 import Link from "next/link";
-import { use, useEffect, useState, type FormEvent } from "react";
-import { Badge, Channel, CHANNELS, formatDate, Missing, SampleBadge, Title, VALUE_KINDS, ValueLegend } from "@/components/online-pulse-ui/base";
+import { use, useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import { Badge, formatDate, Missing, SampleBadge, Title, VALUE_KINDS } from "@/components/online-pulse-ui/base";
+import { ProjectData, useTagRequests, type Detail } from "@/components/online-pulse-ui/project-data";
 import { pulseJson, usePulse } from "@/lib/online-pulse/client";
-import type { PulseDataSource, PulseProjectDetail } from "@/lib/online-pulse/types";
+import { projectPath, projectTags, tagPath, type TagRequest } from "@/lib/online-pulse/tags";
+import type { PulseProjectDetail } from "@/lib/online-pulse/types";
 
 type Kind = "" | (typeof VALUE_KINDS)[number];
-type Selection = { tag: string; kind: Kind };
-type DetailResponse = { project: PulseProjectDetail; source: PulseDataSource; uploadedAt: string | null };
-type Result =
-  | { state: "loading" | "missing" | "error" }
-  | { state: "ready"; data: DetailResponse };
+type Query = Record<string, string | string[] | undefined>;
 
-const tagName = (value: string) => value.trim().replace(/^#+/, "");
-const METRICS = {
-  naver: { id: "weekly_index_last", label: "주간 검색 관심 지수", kind: VALUE_KINDS[0], tone: "tint" },
-  youtube: { id: "yt_posts", label: "영상 표본 수", kind: VALUE_KINDS[1], tone: undefined },
-  instagram: { id: "ig_posts_merged", label: "게시물 표본 집계", kind: VALUE_KINDS[1], tone: undefined },
-  facebook: null,
-  tiktok: null
-} as const;
-
-function TagSummary({ project, selection, source }: { project: PulseProjectDetail; selection: Selection; source: PulseDataSource }) {
-  return (
-    <section className="card stack" id="tag-summary" aria-label="태그 요약">
-      <h2>태그 요약 · {selection.tag ? `#${selection.tag}` : "전체"}</h2>
-      {CHANNELS.map(({ id }) => {
-        const metric = METRICS[id];
-        const series = metric && (!selection.kind || selection.kind === metric.kind)
-          ? project.series?.filter((entry) => entry.channel === id && entry.metric === metric.id && (selection.tag ? tagName(entry.term ?? "") === selection.tag : !entry.term))
-          : undefined;
-        const latest = series?.flatMap(({ points }) => points).reduce<{ date: string; value: number } | null>(
-          (current, point) => !current || point.date > current.date ? point : current, null
-        );
-        const failed = project.recentFailures?.some((failure) => failure.channel === id)
-          && project.lastFailedAt && (!project.lastCollectedAt || Date.parse(project.lastFailedAt) > Date.parse(project.lastCollectedAt));
-        return (
-          <div className="between rule" key={id}>
-            <Channel id={id} />
-            {metric && latest && !failed ? (
-              <span className="row">
-                <span>{formatDate(latest.date)} · {metric.label} <strong>{latest.value.toLocaleString("ko-KR")}</strong></span>
-                <Badge tone={metric.tone}>{metric.kind}</Badge><SampleBadge source={source} />
-              </span>
-            ) : <Missing />}
-          </div>
-        );
-      })}
-    </section>
-  );
-}
+const PHASES: Record<TagRequest["phase"], string> = {
+  pending: "시험 수집 대기",
+  checked: "잡힌 건수 확인",
+  failed: "수집 안 됨",
+  enabling: "켜는 중",
+  enabled: "켜짐",
+  deleting: "삭제 대기",
+  deleted: "삭제 완료"
+};
 
 function ProjectSettings({ project }: { project: PulseProjectDetail }) {
   const [end, setEnd] = useState(project.collectEnd ?? "");
@@ -82,25 +52,29 @@ function ProjectSettings({ project }: { project: PulseProjectDetail }) {
   );
 }
 
-function ProjectView({ data }: { data: DetailResponse }) {
+function ProjectView({ data, query }: { data: Detail; query: Query }) {
   const { role } = usePulse();
+  const router = useRouter();
   const { project, source, uploadedAt } = data;
-  const [tag, setTag] = useState("");
-  const [kind, setKind] = useState<Kind>("");
-  const [selection, setSelection] = useState<Selection | null>(null);
-  const [settings, setSettings] = useState(false);
-  const tags = [...new Set([...(project.baselineTags ?? []), ...(project.workTags ?? [])].map(tagName).filter(Boolean))];
-  const dates = (project.series ?? []).flatMap(({ points }) => points.map((point) => point.date)).sort();
-  const first = formatDate(dates[0]);
-  const last = formatDate(dates.at(-1));
-  const period = first && last ? (first === last ? first : `${first} ~ ${last}`) : "";
+  const [tag, setTag] = useState(typeof query["태그"] === "string" ? query["태그"] : "");
+  const [kind, setKind] = useState<Kind>(VALUE_KINDS.find((item) => item === query["값"]) ?? "");
+  const [settings, setSettings] = useState(query["설정"] === "1");
+  const root = projectPath(project.id);
+  const editable = role === "admin" && source === "live" && !project.readOnly && project.status !== "참고";
+  const requests = useTagRequests(project.id, editable, true);
+  const storedTags = projectTags(project);
+  const tags = [...new Set([...storedTags, ...(requests?.tags.filter(({ phase }) => phase === "enabled").map(({ tag }) => tag) ?? [])])];
+  const dates = [...new Set((project.series ?? []).flatMap(({ points }) => points.map((point) => point.date)))].filter((date) => !!formatDate(date)).sort().reverse();
+  const [end, setEnd] = useState(typeof query["끝"] === "string" && dates.includes(query["끝"]) ? query["끝"] : "");
   const open = formatDate(project.openDate);
   const refreshed = formatDate(project.generatedAt ?? uploadedAt, "time");
-  const editable = role === "admin" && !project.readOnly && project.status !== "참고";
-
   function showSummary(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setSelection({ tag, kind });
+    const params = new URLSearchParams();
+    if (tag && tags.includes(tag)) params.set("태그", tag);
+    if (kind) params.set("값", kind);
+    if (end) params.set("끝", end);
+    router.push(root + "/summary" + (params.size ? "?" + params : ""));
   }
 
   return (
@@ -114,19 +88,22 @@ function ProjectView({ data }: { data: DetailResponse }) {
             {tags.map((name) => (
               <label className="tag-choice" key={name}>
                 <input type="radio" name="태그" value={name} checked={tag === name} onChange={() => setTag(name)} />
-                <span>#{name} <small>상태 미확인</small></span>
+                <span>#{name}</span>
               </label>
             ))}
-            {editable ? <button className="btn alt" type="button" disabled title="태그 추가 기능은 준비 중입니다">+ 추가</button> : null}
+            {editable ? <Link className="btn alt" href={root + "/tags/new"}>+ 추가</Link> : null}
           </div>
         </fieldset>
         <div className="grid pulse-form">
           <section className="card stack">
             <h2>기간과 값 종류</h2>
             <label className="stack">
-              <strong>기간</strong>
-              <select className="field" name="기간" disabled={!period} aria-describedby={!period ? "period-missing" : undefined}><option>{period}</option></select>
-              {!period ? <span id="period-missing"><Missing /></span> : null}
+              <strong>기간 · 끝 날짜까지 7일</strong>
+              <select className="field" name="기간" disabled={!dates.length} value={end} onChange={(event) => setEnd(event.target.value)}>
+                <option value="">{dates.length ? "최근 수집 기간" : ""}</option>
+                {dates.map((date) => <option value={date} key={date}>{formatDate(date)}</option>)}
+              </select>
+              {!dates.length && <span><Missing /></span>}
             </label>
             <label className="stack">
               <strong>값 종류</strong>
@@ -144,42 +121,34 @@ function ProjectView({ data }: { data: DetailResponse }) {
             {editable ? <div><button type="button" className="text-link" aria-expanded={settings} onClick={() => setSettings(!settings)}>프로젝트 설정</button></div> : null}
           </section>
         </div>
-        {selection ? <TagSummary project={project} selection={selection} source={source} /> : null}
+        {editable && requests?.tags.some(({ phase }) => phase !== "deleted" && phase !== "enabled") && (
+          <section className="card stack"><h2>태그 요청</h2>
+            {requests.tags.filter(({ phase }) => phase !== "deleted" && phase !== "enabled").map(({ tag, phase }) => (
+              <div className="between rule" key={tag}><strong>#{tag}</strong><Badge tone="tint">{PHASES[phase]}</Badge>
+                {(phase === "pending" || phase === "checked" || phase === "failed") && (
+                  <Link className="text-link" href={tagPath(project.id, tag) + (phase === "pending" ? "/pending" : "/check")}>요청 보기</Link>
+                )}
+              </div>
+            ))}
+          </section>
+        )}
+        {editable && requests?.error && <p role="status">{requests.error}</p>}
       </form>
-      {editable && settings ? <ProjectSettings project={project} /> : null}
+      {editable && settings && <>
+        <ProjectSettings project={project} />
+        <section className="card stack"><h2>수집 태그</h2>
+          {tags.filter((name) => {
+            const state = requests?.tags.find(({ tag }) => tag === name);
+            return requests && !requests.error && (!state || state.phase === "enabled");
+          }).map((name) => <div className="between rule" key={name}><strong>#{name}</strong><Link className="text-link" href={tagPath(project.id, name) + "/delete"}>태그 삭제</Link></div>)}
+        </section>
+      </>}
     </>
   );
 }
 
-function ProjectDetail({ id }: { id: string }) {
-  const [result, setResult] = useState<Result>({ state: "loading" });
-  useEffect(() => {
-    const controller = new AbortController();
-    void pulseJson<DetailResponse>(`/api/online-pulse/projects/${encodeURIComponent(id)}`, { signal: controller.signal })
-      .then((response) => {
-        if (controller.signal.aborted) return;
-        if (response.ok && response.data.project) setResult({ state: "ready", data: response.data });
-        else setResult({ state: response.status === 404 ? "missing" : "error" });
-      })
-      .catch(() => { if (!controller.signal.aborted) setResult({ state: "error" }); });
-    return () => controller.abort();
-  }, [id]);
-
-  return (
-    <>
-      <ValueLegend />
-      {result.state === "ready" ? <ProjectView data={result.data} /> : result.state === "loading" ? (
-        <p className="muted" role="status">불러오는 중</p>
-      ) : (
-        <p role="status">{result.state === "missing" ? "프로젝트를 찾을 수 없습니다." : "프로젝트를 불러오지 못했습니다."}{" "}
-          <Link className="text-link" href="/online-pulse/projects">목록으로</Link>
-        </p>
-      )}
-    </>
-  );
-}
-
-export default function ProjectDetailPage({ params }: { params: Promise<{ id: string }> }) {
+export default function ProjectDetailPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Query> }) {
   const { id } = use(params);
-  return <ProjectDetail key={id} id={id} />;
+  const query = use(searchParams);
+  return <ProjectData key={id} id={id}>{(data) => <ProjectView data={data} query={query} />}</ProjectData>;
 }

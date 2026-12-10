@@ -46,6 +46,7 @@ export type PulseProjectDetail = PulseProjectSummary & {
   generatedAt?: string;
   baselineTags?: string[];
   workTags?: string[];
+  enabledTags?: string[];
   keywords?: string[];
   instagramSlots?: { used: number; limit: number; left: number; newForTags?: number; leftAfterTags?: number } | null;
   youtubeSearchToday?: { used: number; limit: number } | null;

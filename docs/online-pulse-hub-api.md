@@ -12,3 +12,28 @@
 - 화면은 올라온 최신 JSON 만 읽는다 (표 online_pulse_snapshots). 열람 API 는 허브 로그인 + 서버 역할 검사 (슈퍼관리자=관리자, 중간관리자·멤버=열람자).
 - 만들기·종료일 변경은 관리자만 요청 저장 → PC 가 당겨 가 반영 → ack. 반영 전 「반영 대기」.
 - 표 만들기 SQL: `supabase/migrations/online_pulse_tables.sql` (AX 리더가 Supabase 연결 도구로 실행).
+
+
+## 프로젝트 태그 수집
+
+회사 수집기는 기존 수집 토큰으로 `GET /api/online-pulse/projects/[id]/tags`를 호출합니다. 응답의 `tags`에는 `tag`, `phase`, `revision`, `requestedAt`이 들어 있습니다. 같은 경로에 집계 결과나 설정 반영 결과를 보냅니다.
+
+| 요청 상태 | 수집기 처리 | 결과 본문 |
+| --- | --- | --- |
+| `pending` | 다음 수집 때 태그를 시험 수집 | `{action:"result",tag,revision,counts:{naver:18,youtube:4,instagram:12}}` |
+| `enabling` | 정기 수집 설정에 태그를 포함 | `{action:"applied",tag,revision}` |
+| `deleting` | 정기 수집 설정에서 태그를 제거 | `{action:"applied",tag,revision}` |
+
+성공한 채널만 건수를 보냅니다. 실제로 잡힌 결과가 없으면 0을 보내고, 수집에 실패했으면 해당 채널의 키를 생략합니다. 성공한 채널이 하나도 없으면 시험 수집 실패로 표시됩니다. 인스타그램은 집계 건수만 보냅니다. 설정 반영 후에는 프로젝트 상세 스냅샷에도 최신 수집 태그를 올립니다. 처리 중 재시작할 수 있으므로 태그 포함과 제거를 멱등하게 처리합니다. 허브는 현재 요청과 개정값이 같은 결과만 받으며 이미 처리했거나 바뀐 요청은 409로 응답합니다.
+
+상세 화면에서 읽는 선택 항목은 기존 프로젝트 스냅샷의 `series`에 담습니다. 전체 지표는 `term`을 생략하고 태그 지표에는 태그 이름을 넣습니다.
+
+| 채널 | 지표 이름 | 값 |
+| --- | --- | --- |
+| `naver` | `daily_search_interest` | 일별 검색 관심 점수 |
+| `naver` | `daily_blog_results` | 일별 블로그 검색 결과 건수 |
+| `youtube` | `daily_likes` | 일별 좋아요 수 |
+| `instagram` | `daily_sample_index` | 일별 표본 집계 지수 |
+| `facebook`, `tiktok` | `weekly_top_posts` | 채널별 주간 상위 게시물 표본 건수 |
+
+일별 날짜는 한국 시간 0시부터 다음 날 0시까지의 확정 값입니다. 실패한 날은 해당 날짜의 점을 생략합니다. 주간 표본은 확인한 날짜를 기록합니다.
