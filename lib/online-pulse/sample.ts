@@ -81,8 +81,8 @@ export function sampleDetail(id: string): PulseProjectDetail | null {
   const detail: PulseProjectDetail = {
     ...s,
     generatedAt: `${TODAY}T04:30:00+09:00`,
-    baselineTags: s.tagCount ? ["지역태그", "장소태그"].slice(0, Math.min(2, s.tagCount)) : [],
-    workTags: s.tagCount > 2 ? ["작품태그"] : [],
+    baselineTags: s.tagCount ? ["지역태그", "장소태그"].slice(0, Math.min(2, s.tagCount ?? 0)) : [],
+    workTags: (s.tagCount ?? 0) > 2 ? ["작품태그"] : [],
     keywords: [s.name],
     instagramSlots: usesIg ? { used: 5, limit: 30, left: 25 } : null,
     youtubeSearchToday: usesYt ? { used: 17, limit: 100 } : null,

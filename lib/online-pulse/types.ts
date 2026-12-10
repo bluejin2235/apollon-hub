@@ -16,7 +16,7 @@ export type PulseProjectSummary = {
   daysLeft: number | null;
   channels: PulseChannel[];
   admins: string[]; // 가려진 메일
-  tagCount: number;
+  tagCount: number | null;
   ratioToBaseline: RatioToBaseline;
   lastCollectedAt: string | null;
   lastFailedAt: string | null;
@@ -48,7 +48,7 @@ export type PulseProjectDetail = PulseProjectSummary & {
   workTags?: string[];
   enabledTags?: string[];
   keywords?: string[];
-  instagramSlots?: { used: number; limit: number; left: number; newForTags?: number; leftAfterTags?: number } | null;
+  instagramSlots?: { used: number | null; limit: number; left: number | null; newForTags?: number; leftAfterTags?: number } | null;
   youtubeSearchToday?: { used: number; limit: number } | null;
   summary?: { instagramSampledPosts?: number; instagramLikesInSample?: number };
   series?: PulseSeries[];

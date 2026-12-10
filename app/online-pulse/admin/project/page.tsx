@@ -35,7 +35,7 @@ function Settings({ detail }: { detail: Detail }) {
           </div>;
         }) : <p><Missing /></p>}
         {project.channels.includes("instagram") && <dl className="facts"><div><dt>인스타그램 최근 7일 태그 사용량</dt>
-          <dd>{project.instagramSlots ? `사용 ${project.instagramSlots.used}개 · 한도 ${project.instagramSlots.limit}개 · 남은 자리 ${project.instagramSlots.left}개` : <Missing />}</dd>
+          <dd>{project.instagramSlots && project.instagramSlots.used !== null && project.instagramSlots.left !== null ? `사용 ${project.instagramSlots.used}개 · 한도 ${project.instagramSlots.limit}개 · 남은 자리 ${project.instagramSlots.left}개` : <Missing />}</dd>
         </div></dl>}
         <div className="notice"><Mark name="logo" /><div><strong>태그 삭제 전 확인</strong><p>삭제를 확정하면 다음 수집부터 제외됩니다.</p></div></div>
         <Link className="text-link" href="/online-pulse/admin/people">프로젝트 배정 보기</Link>

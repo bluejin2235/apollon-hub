@@ -31,7 +31,7 @@ export default function ChannelsPage() {
         })}</div>
         <div className="pulse-space notice"><Mark name="logo" /><div><strong>인스타그램은 표본 집계만 제공</strong>
           <p>인스타그램 표본 지수는 대표 배수 계산과 별도로 표시합니다.</p>
-          <p>진행 프로젝트 {instagram ? `${instagram.length}개` : <Missing />} · 프로젝트별 태그 수 합계 {instagram ? `${instagram.reduce((total, project) => total + project.tagCount, 0)}개` : <Missing />}</p>
+          <p>진행 프로젝트 {instagram ? `${instagram.length}개` : <Missing />} · 프로젝트별 태그 수 합계 {instagram && instagram.every((project) => project.tagCount !== null) ? `${instagram.reduce((total, project) => total + (project.tagCount ?? 0), 0)}개` : <Missing />}</p>
           <p>계정당 최근 7일 고유 태그는 30개까지입니다. 프로젝트별 사용량은 <Link className="text-link" href="/online-pulse/admin/project">프로젝트 설정</Link>에서 확인합니다.</p>
         </div></div>
       </>;

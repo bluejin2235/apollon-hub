@@ -60,7 +60,7 @@ export function cleanSummary(raw: unknown): PulseProjectSummary | null {
       .map((a) => (typeof a === "string" ? (a.includes("***") ? a.slice(0, 60) : maskEmail(a)) : ""))
       .filter(Boolean)
       .slice(0, 10),
-    tagCount: num(r.tagCount) ?? 0,
+    tagCount: num(r.tagCount),
     ratioToBaseline: {
       value: num(rb.value),
       reason: str(rb.reason, 120) ?? undefined,
@@ -71,6 +71,9 @@ export function cleanSummary(raw: unknown): PulseProjectSummary | null {
     errors: asArr(r.errors).map((e) => String(e).slice(0, 120)).slice(0, 5)
   };
 }
+
+/** 인스타그램에서 저장을 허용하는 집계 지표 (게시물 단위 값은 받지 않는다) */
+const INSTAGRAM_AGGREGATE_METRICS = new Set(["daily_sample_index", "ig_posts_merged"]);
 
 export function cleanProjectsFile(raw: unknown): PulseProjectsFile {
   const r = obj(raw);
@@ -112,7 +115,7 @@ export function cleanDetail(raw: unknown): PulseProjectDetail | null {
     baselineTags: tags(r.baselineTags),
     workTags: tags(r.workTags),
     keywords: tags(r.keywords),
-    instagramSlots: slots ? { used: num(slots.used) ?? 0, limit: num(slots.limit) ?? 30, left: num(slots.left) ?? 0 } : null,
+    instagramSlots: slots ? { used: num(slots.used), limit: num(slots.limit) ?? 30, left: num(slots.left) } : null,
     youtubeSearchToday: yt ? { used: num(yt.used) ?? 0, limit: num(yt.limit) ?? 100 } : null,
     summary: {
       instagramSampledPosts: num(sm.instagramSampledPosts) ?? undefined,
@@ -125,6 +128,8 @@ export function cleanDetail(raw: unknown): PulseProjectDetail | null {
         const ch = str(o.channel, 20);
         const me = str(o.metric, 40);
         if (!ch || !me) return [];
+        // 인스타그램은 게시물별 저장 금지(집계만): 허용한 집계 지표 이름만 서버에서 받는다
+        if (ch === "instagram" && !INSTAGRAM_AGGREGATE_METRICS.has(me)) return [];
         const points = asArr(o.points)
           .slice(0, 800)
           .flatMap((q) => {

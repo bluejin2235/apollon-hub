@@ -100,7 +100,6 @@ function Metrics({ detail, screen, query }: { detail: Detail; screen: Screen; qu
   const failedDay = (channel: string, date: string) => {
     const failed = project.lastFailedAt;
     if (!failed || !project.recentFailures?.some((entry) => entry.channel === channel)) return false;
-    if (project.lastCollectedAt && Date.parse(project.lastCollectedAt) >= Date.parse(failed)) return false;
     return Number.isFinite(Date.parse(failed)) && new Date(Date.parse(failed) + 9 * 3600000).toISOString().slice(0, 10) === date;
   };
   const points = (channel: string, metric: string) => series
@@ -154,7 +153,7 @@ function Metrics({ detail, screen, query }: { detail: Detail; screen: Screen; qu
   if (screen === "empty") return <>
     <Title title={title} description={<>{project.name} · 구글+유튜브 · {chosenGap ? formatDate(chosenGap.date) : <Missing />}</>} />
     {tabs}
-    <div className="notice warn compact-notice"><strong>{gapLabel}</strong><SampleBadge source={source} /></div>
+    <div className={chosenGap ? "notice warn compact-notice" : "notice compact-notice"}><strong>{chosenGap ? gapLabel : "선택한 7일에 누락된 날이 없습니다"}</strong><SampleBadge source={source} /></div>
     <div className="actions pulse-space"><Link className="btn alt" href={href("reactions")}>반응으로 돌아가기</Link>{role === "admin" && <Link className="btn" href="/online-pulse/admin">수집 기록 보기</Link>}</div>
     <section className="card stack accrual pulse-accrual"><h2>최근 수집 흐름</h2>
       {chosenGap ? <ol>{[-1, 0, 1].map((offset) => {

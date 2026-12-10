@@ -13,9 +13,8 @@ export const weekEnding = (end: string) => Array.from({ length: 7 }, (_, index) 
 export function metricPoints(project: PulseProjectDetail, channel: string, metric: string, term = "") {
   const today = todayInSeoul();
   const failed = Date.parse(project.lastFailedAt ?? "");
-  const collected = Date.parse(project.lastCollectedAt ?? "");
-  const failedDay = Number.isFinite(failed) && !(collected >= failed) &&
-    project.recentFailures?.some((entry) => entry.channel === channel) ? seoulDay(failed) : undefined;
+  // 실패가 기록된 채널은 실패한 날 값을 빈칸으로 둔다. 다른 채널의 뒤늦은 수집 성공(lastCollectedAt)이 이 채널의 실패를 가리지 않는다.
+  const failedDay = Number.isFinite(failed) && project.recentFailures?.some((entry) => entry.channel === channel) ? seoulDay(failed) : undefined;
   return new Map((project.series ?? [])
     .filter((entry) => entry.channel === channel && entry.metric === metric && tagName(entry.term ?? "") === term)
     .flatMap(({ points }) => points)
