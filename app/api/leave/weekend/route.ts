@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isLeaveCeo, requireLeaveUser } from "@/lib/leave/access";
 import { SV_POSITIONS, isWeekend } from "@/lib/leave/rules";
+import { notifyWeekendRequest } from "@/lib/leave/mail";
 
 export const runtime = "nodejs";
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -75,5 +76,6 @@ export async function POST(request: NextRequest) {
     .single();
   if (error?.code === "23505") return NextResponse.json({ error: "같은 날 이미 신청했습니다." }, { status: 409 });
   if (error || !data) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
+  if (!ceo) await notifyWeekendRequest(gate.admin, { id: String(data.id), user_id: gate.user.id, work_on: workOn, project: project || null, sv_id: svId }, reason).catch(() => undefined);
   return NextResponse.json({ ok: true, id: data.id });
 }

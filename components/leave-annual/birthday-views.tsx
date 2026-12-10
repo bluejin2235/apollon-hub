@@ -193,7 +193,7 @@ export function BirthdayDoneView({ date, reason, pending, mail }: { date: string
               <Mark name="mail" tone={sent ? "good" : "warn"} />
               <div>
                 <h3>대표에게 메일</h3>
-                <span className={`${sent ? "success" : "warning"} small`}>{sent ? "이택진 대표에게 승인·반려 요청을 보냈습니다." : "연차대장 오픈 뒤 발송 · 미리보기 단계"}</span>
+                <span className={`${sent ? "success" : "warning"} small`}><Link className="text-link" href="/leave/annual/mail-preview?kind=birthday">{sent ? "이택진 대표에게 승인·반려 요청을 보냈습니다." : "연차대장 오픈 뒤 발송 · 메일 미리보기"}</Link></span>
               </div>
             </li>
             <li>

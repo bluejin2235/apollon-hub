@@ -150,3 +150,60 @@ export async function notifyCeoChangeRequest(admin: SupabaseClient, ownerName: s
     "대표 관리 열기"
   );
 }
+
+
+/* ===== 휴일 근무 메일 (시안 06_휴일근무/08) ===== */
+type WeekendRow = { id: string; user_id: string; work_on: string; project: string | null; sv_id: string | null; reason?: string | null; hours?: number | null; refresh_days?: number | null; expires_on?: string | null };
+
+async function emailOf(admin: SupabaseClient, id: string | null | undefined): Promise<string> {
+  if (!id) return "";
+  const { data: p } = await admin.from("profiles").select("email").eq("id", id).maybeSingle();
+  return String(p?.email ?? "").trim();
+}
+
+/** 알림 받을 사람: 대표 · 프로젝트 SV · 신청자 소속 조직장 (중복 제거) */
+async function weekendCircle(admin: SupabaseClient, w: WeekendRow): Promise<string[]> {
+  const { data: st } = await admin.from("leave_staff").select("leader_id").eq("user_id", w.user_id).maybeSingle();
+  const list = [await ceoEmail(admin), await emailOf(admin, w.sv_id), await emailOf(admin, (st?.leader_id as string | null) ?? null)];
+  return [...new Set(list.filter(Boolean))];
+}
+
+const weekendRows = (w: WeekendRow, name: string, extra: string[][] = []): string =>
+  `<table style="width:100%;border-collapse:collapse;">${[["신청자", name], ["근무일", fmtMailDate(w.work_on)], ["프로젝트", w.project ?? "-"], ...extra].map(([k, v]) => mailRow(k, v)).join("")}</table>`;
+
+/** 사전 신청이 오면 대표 · SV · 조직장에게 알린다 (대표가 검토). */
+export async function notifyWeekendRequest(admin: SupabaseClient, w: WeekendRow, reason: string): Promise<void> {
+  if (!leaveMailLive()) return;
+  const { data: prof } = await admin.from("profiles").select("name").eq("id", w.user_id).maybeSingle();
+  const name = String(prof?.name ?? "");
+  const body = `<p style="font-size:14px;line-height:1.7;margin:0 0 12px;">${escapeHtml(name)} 님이 휴일 근무 사전 신청을 보냈습니다. 대표가 신청을 검토합니다.</p>${weekendRows(w, name, [["사유", reason]])}`;
+  for (const to of await weekendCircle(admin, w)) await sendLeaveMail(to, "[연차대장] 휴일 근무 사전 신청 알림", "휴일 근무 사전 신청 알림", fmtMailDate(w.work_on), body, "/leave/annual/inbox", "사전 신청 보기");
+}
+
+/** 대표가 사전 신청을 처리하면 신청자 · SV · 조직장 · 대표에게 결과를 알린다. */
+export async function sendWeekendDecisionMail(admin: SupabaseClient, w: WeekendRow, approved: boolean, note: string | null): Promise<void> {
+  if (!leaveMailLive()) return;
+  const { data: prof } = await admin.from("profiles").select("name, email").eq("id", w.user_id).maybeSingle();
+  const name = String(prof?.name ?? "");
+  const body = `<p style="font-size:14px;line-height:1.7;margin:0 0 12px;">신청자와 SV·CD·조직장에게 사전 신청 결과를 알려드립니다.</p>${weekendRows(w, name, [["결과", approved ? "승인됨" : "반려됨"], ...(approved ? [["안내", "승인된 날짜에 휴일 근무를 진행해 주세요."]] : note ? [["반려 사유", note]] : [])])}`;
+  const to = [...new Set([String(prof?.email ?? "").trim(), ...(await weekendCircle(admin, w))].filter(Boolean))];
+  for (const addr of to) await sendLeaveMail(addr, "[연차대장] 휴일 근무 사전 신청 결과", "휴일 근무 사전 신청 결과", fmtMailDate(w.work_on), body, "/leave/annual/weekend-status", "신청 결과 보기");
+}
+
+/** 근무일 다음 날까지 보고가 없으면 본인에게 보고를 요청한다 (크론). */
+export async function sendWeekendReportRequest(admin: SupabaseClient, w: WeekendRow): Promise<boolean> {
+  const to = await emailOf(admin, w.user_id);
+  const body = `<p style="font-size:14px;line-height:1.7;margin:0 0 12px;">휴일 근무 다음 날까지 보고가 접수되지 않아 안내드립니다.</p>${weekendRows(w, "", [["보고할 내용", "실제 근무 시간과 업무 내용"]]).replace(mailRow("신청자", ""), "")}`;
+  return sendLeaveMail(to, "[연차대장] 휴일 근무 보고 요청", "휴일 근무 보고 요청", fmtMailDate(w.work_on), body, `/leave/annual/weekend?id=${w.id}`, "보고하기");
+}
+
+/** 대표가 보고를 승인하면 리프레시 부여 결과를, 반려하면 사유를 신청자에게 알린다. */
+export async function sendWeekendReportResultMail(admin: SupabaseClient, w: WeekendRow, approved: boolean, note: string | null): Promise<void> {
+  if (!leaveMailLive()) return;
+  const to = await emailOf(admin, w.user_id);
+  const days = Number(w.refresh_days ?? 0);
+  const lead = approved ? (days > 0 ? "휴일 근무 보고가 승인됐습니다. 사용 기한 안에 쓰지 않은 리프레시는 소멸합니다." : "휴일 근무 보고가 승인됐습니다. 실제 근무 시간이 4시간 미만으로 리프레시 부여 일수는 0.00일입니다.") : "휴일 근무 보고가 반려되었습니다. 내용을 확인해 다시 보고해 주세요.";
+  const extra = approved ? [["실제 근무 시간", `${w.hours ?? 0}시간`], ["부여 일수", `${days.toFixed(2)}일`], ["사용 기한", days > 0 && w.expires_on ? fmtMailDate(w.expires_on) : "해당 없음"]] : note ? [["반려 사유", note]] : [];
+  const body = `<p style="font-size:14px;line-height:1.7;margin:0 0 12px;">${escapeHtml(lead)}</p>${weekendRows(w, "", extra).replace(mailRow("신청자", ""), "")}`;
+  await sendLeaveMail(to, approved ? "[연차대장] 리프레시 부여 결과" : "[연차대장] 휴일 근무 보고가 반려되었습니다", approved ? "리프레시 부여 결과" : "휴일 근무 보고 반려", fmtMailDate(w.work_on), body, "/leave/annual/history", approved ? "내 내역 보기" : "다시 보고하기");
+}

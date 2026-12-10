@@ -160,7 +160,7 @@ export function WeekendDoneView({ mode, date, project, svcd, reason, hours, refr
             <Mark name="mail" tone={sent ? "good" : "warn"} />
             <div>
               <h3>{request ? "SV·CD·조직장 알림" : "대표에게 보고 알림"}</h3>
-              <span className={`${sent ? "success" : "warning"} small`}>{sent ? "발송됨" : "연차대장 오픈 뒤 발송 · 미리보기 단계"}</span>
+              <span className={`${sent ? "success" : "warning"} small`}><Link className="text-link" href="/leave/annual/mail-preview?kind=weekend">{sent ? "발송됨 · 메일 보기" : "연차대장 오픈 뒤 발송 · 메일 미리보기"}</Link></span>
             </div>
           </li>
           <li>

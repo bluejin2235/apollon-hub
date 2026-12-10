@@ -145,12 +145,12 @@ export function SickDoneView({ kind, startOn, endOn, days, reason, mail }: { kin
     return md(d.toISOString().slice(0, 10));
   })();
   const sent = mail === "sent";
-  const step = (icon: "check" | "mail", h: string, s: string, ok: boolean) => (
+  const step = (icon: "check" | "mail", h: string, s: string, ok: boolean, href?: string) => (
     <li key={h}>
       <Mark name={icon} tone={ok ? "good" : "warn"} />
       <div>
         <h3>{h}</h3>
-        <span className={`${ok ? "success" : "warning"} small`}>{s}</span>
+        <span className={`${ok ? "success" : "warning"} small`}>{href ? <Link className="text-link" href={href}>{s}</Link> : s}</span>
       </div>
     </li>
   );
@@ -170,7 +170,7 @@ export function SickDoneView({ kind, startOn, endOn, days, reason, mail }: { kin
         <ol className="flow complete">
           {step("check", "병가 확정", "확정됨", true)}
           {step("mail", "대표에게 신청 확인 메일", sent ? "발송됨" : "연차대장 오픈 뒤 발송 · 미리보기 단계", sent)}
-          {step("mail", "본인에게 신청 확인 메일", sent ? "발송됨" : "연차대장 오픈 뒤 발송 · 미리보기 단계", sent)}
+          {step("mail", "본인에게 증명서 요청·결과 메일", sent ? "발송됨 · 메일 보기" : "연차대장 오픈 뒤 발송 · 메일 미리보기", sent, "/leave/annual/mail-preview?kind=sick")}
         </ol>
       </section>
       <section className="completion-summary">

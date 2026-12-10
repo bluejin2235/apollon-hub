@@ -652,8 +652,14 @@ export function ConfirmView({ data, kind, startOn, endOn, cost, span, before, ex
           </div>
           <Facts rows={[["사용 날짜", rangeFull(startOn, kind === "annual" ? endOn : startOn)], ["휴가 종류", KIND_TEXT[kind]], ["사용 일수", fmt(cost)], ...(minusDays > 0 ? ([["마이너스 일수", <span key="m" className="warning">{fmt(minusDays)}</span>]] as [string, ReactNode][]) : [])]} />
           <div className="rule">
-            <Facts rows={[["현재 남은 연차", fmt(before)], ["신청 뒤 남는 일수", fmt(before - cost)]]} />
+            <Facts rows={minusDays > 0 ? [["신청 전 남은 연차", fmt(before)], ["이번에 사용한 연차", fmt(cost)]] : [["현재 남은 연차", fmt(before)], ["신청 뒤 남는 일수", fmt(before - cost)]]} />
           </div>
+          {minusDays > 0 ? (
+            <div className="rule between">
+              <strong>남은 연차</strong>
+              <strong className="big num warning">−{fmt(minusDays)}</strong>
+            </div>
+          ) : null}
           {minusDays > 0 ? <p className="small muted">급여 공제에 동의한 시각이 기록됩니다. 마이너스 일수는 급여에서 공제됩니다.</p> : null}
           {error ? <p className="warning">{error}</p> : null}
           <div className="actions">
@@ -747,15 +753,15 @@ export function DoneView({ kind, startOn, endOn, cost, before, notion, mail, edi
             <Mark name="calendar" tone={notion === "created" ? "good" : "warn"} />
             <div>
               <h3>노션 통합 캘린더 등록</h3>
-              <span className={`${notion === "created" ? "success" : "warning"} small`}>{notion === "created" ? "등록됨" : "등록 대기 (확정은 끝났습니다)"}</span>
+              <span className={`${notion === "created" ? "success" : "warning"} small`}>{notion === "created" ? (minusDays > 0 ? "연차·반차로 등록, 마이너스 표시 없음" : "등록됨") : "등록 대기 (확정은 끝났습니다)"}</span>
             </div>
           </li>
           <li>
             <Mark name="mail" tone={mail === "sent" ? "good" : "warn"} />
             <div>
-              <h3>{minusDays > 0 ? "본인·대표 메일" : "본인 확인 메일"}</h3>
+              <h3>{minusDays > 0 ? "본인·대표 메일 발송" : "본인 확인 메일"}</h3>
               <span className={`${mail === "sent" ? "success" : "warning"} small`}>
-                <Link className="text-link" href={`/leave/annual/mail?id=${id}`}>
+                <Link className="text-link" href={minusDays > 0 ? "/leave/annual/mail-preview?kind=minus" : `/leave/annual/mail?id=${id}`}>
                   {mail === "sent" ? "발송됨 · 메일 보기" : "연차대장 오픈 뒤 발송 · 메일 미리보기"}
                 </Link>
               </span>
@@ -771,8 +777,14 @@ export function DoneView({ kind, startOn, endOn, cost, before, notion, mail, edi
         <div className="stack">
           <h2>연차 잔여</h2>
           <div className="rule">
-            <Facts rows={[["현재 남은 연차", fmt(before)], ["신청 뒤 남는 일수", fmt(before - cost)]]} />
+            <Facts rows={minusDays > 0 ? [["신청 전 남은 연차", fmt(before)], ["이번에 사용한 연차", fmt(cost)]] : [["현재 남은 연차", fmt(before)], ["신청 뒤 남는 일수", fmt(before - cost)]]} />
           </div>
+          {minusDays > 0 ? (
+            <div className="rule between">
+              <strong>남은 연차</strong>
+              <strong className="big num warning">−{fmt(minusDays)}</strong>
+            </div>
+          ) : null}
         </div>
       </section>
       <div className="actions">
@@ -913,6 +925,7 @@ export function HistoryView({ data, tab, onTab, toast, onCancel, onRequest, sent
           <div className="stack">
             <span className="badge good">요청됨</span>
             <h2>대표에게 메일이 갔습니다</h2>
+            <Link className="text-link" href="/leave/annual/mail-preview?kind=change">메일 미리보기</Link>
             <p>대표가 요청을 처리하면 알려 드립니다.</p>
           </div>
         </section>

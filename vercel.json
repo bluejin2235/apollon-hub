@@ -9,6 +9,10 @@
       "schedule": "0 0 * * *"
     },
     {
+      "path": "/api/cron/leave-weekend-report",
+      "schedule": "0 0 * * *"
+    },
+    {
       "path": "/api/cron/leave-promotion",
       "schedule": "0 0 1 1,7 *"
     },

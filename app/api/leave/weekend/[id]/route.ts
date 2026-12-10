@@ -3,6 +3,7 @@ import { isLeaveCeo, requireLeaveUser } from "@/lib/leave/access";
 import { getCalendarSink } from "@/lib/leave/notion-sink";
 import { kstToday } from "@/lib/leave/ledger-db";
 import { completeWeekend } from "@/lib/leave/rules";
+import { sendWeekendDecisionMail, sendWeekendReportResultMail } from "@/lib/leave/mail";
 
 export const runtime = "nodejs";
 type Ctx = { params: Promise<{ id: string }> };
@@ -30,6 +31,8 @@ export async function POST(request: NextRequest, ctx: Ctx) {
   if (!w) return NextResponse.json({ error: "없는 신청" }, { status: 404 });
   const me = gate.user.id;
   const now = new Date().toISOString();
+  const note = String(body.note ?? "").trim().slice(0, 300) || null;
+  const mailRow = { id, user_id: String(w.user_id), work_on: String(w.work_on), project: (w.project as string | null) ?? null, sv_id: (w.sv_id as string | null) ?? null };
 
   if (action === "approve" || action === "approve_sv" || action === "approve_leader" || action === "reject") {
     // 승인·반려는 대표이사만 한다 (블루진 12-10). SV·CD·조직장은 알림만 받는다.
@@ -37,7 +40,8 @@ export async function POST(request: NextRequest, ctx: Ctx) {
     const ceo = await isLeaveCeo(admin, gate.user);
     if (!ceo || w.user_id === me) return NextResponse.json({ error: "승인·반려는 대표이사만 할 수 있습니다" }, { status: 403 });
     if (action === "reject") {
-      await admin.from("leave_weekend_work").update({ status: "rejected" }).eq("id", id).eq("status", "requested");
+      await admin.from("leave_weekend_work").update({ status: "rejected", reject_note: note }).eq("id", id).eq("status", "requested");
+      await sendWeekendDecisionMail(admin, mailRow, false, note).catch(() => undefined);
       return NextResponse.json({ ok: true, status: "rejected" });
     }
     const { error } = await admin
@@ -46,6 +50,7 @@ export async function POST(request: NextRequest, ctx: Ctx) {
       .eq("id", id)
       .eq("status", "requested");
     if (error) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
+    await sendWeekendDecisionMail(admin, mailRow, true, null).catch(() => undefined);
     return NextResponse.json({ ok: true, status: "approved" });
   }
 
@@ -56,7 +61,8 @@ export async function POST(request: NextRequest, ctx: Ctx) {
     if (w.status !== "reported") return NextResponse.json({ error: "승인 대기 중인 보고가 아닙니다" }, { status: 409 });
     if (action === "reject_report") {
       // 반려: 보고를 비우고 승인됨 상태로 돌려 보내 다시 등록하게 한다
-      await admin.from("leave_weekend_work").update({ status: "approved", hours: null, work_note: null, refresh_days: null, expires_on: null }).eq("id", id).eq("status", "reported");
+      await admin.from("leave_weekend_work").update({ status: "approved", hours: null, work_note: null, refresh_days: null, expires_on: null, report_reject_note: note }).eq("id", id).eq("status", "reported");
+      await sendWeekendReportResultMail(admin, mailRow, false, note).catch(() => undefined);
       return NextResponse.json({ ok: true, status: "approved" });
     }
     const { data: up } = await admin.from("leave_weekend_work").update({ status: "done" }).eq("id", id).eq("status", "reported").select("id");
@@ -72,6 +78,7 @@ export async function POST(request: NextRequest, ctx: Ctx) {
         notion = "failed";
       }
     }
+    await sendWeekendReportResultMail(admin, { ...mailRow, hours: w.hours as number | null, refresh_days: w.refresh_days as number | null, expires_on: w.expires_on as string | null }, true, null).catch(() => undefined);
     return NextResponse.json({ ok: true, status: "done", refreshDays: w.refresh_days, expiresOn: w.expires_on, notion });
   }
   if (action === "cancel" && isCeo && w.user_id !== me) {
@@ -92,13 +99,13 @@ export async function POST(request: NextRequest, ctx: Ctx) {
     if (w.status !== "approved") return NextResponse.json({ error: "대표 승인이 끝난 건만 기록할 수 있습니다" }, { status: 409 });
     if (String(w.work_on) > kstToday()) return NextResponse.json({ error: "근무일이 지난 뒤에 기록할 수 있습니다" }, { status: 409 });
     const hours = Number(body.hours);
-    const note = String(body.note ?? "").trim().slice(0, 500);
-    if (!note) return NextResponse.json({ error: "근무 내용을 적어 주세요" }, { status: 400 });
+    const workNote = String(body.note ?? "").trim().slice(0, 500);
+    if (!workNote) return NextResponse.json({ error: "근무 내용을 적어 주세요" }, { status: 400 });
     const r = completeWeekend(String(w.work_on), hours);
     if (!r) return NextResponse.json({ error: "근무 시간이 올바르지 않습니다 (휴식 제외, 0~24)" }, { status: 400 });
     const { data: up, error } = await admin
       .from("leave_weekend_work")
-      .update({ status: "reported", hours, work_note: note, refresh_days: r.refreshDays, expires_on: r.expiresOn })
+      .update({ status: "reported", hours, work_note: workNote, refresh_days: r.refreshDays, expires_on: r.expiresOn })
       .eq("id", id)
       .eq("status", "approved")
       .select("id");
