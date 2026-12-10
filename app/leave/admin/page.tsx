@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { fmtDays } from "@/lib/leave/format";
 
 type Holiday = { holiday_on: string; label: string; days: number };
 type Sick = {
@@ -64,7 +65,7 @@ export default function LeaveAdminPage() {
   async function saveSplit(x: Sick) {
     const v = split[x.id] ?? { a: String(x.annual_days ?? ""), s: String(x.sick_days ?? ""), r: "" };
     const r = await send("/api/leave/admin/sick", "PATCH", { id: x.id, annualDays: Number(v.a), sickDays: Number(v.s), ...(v.r ? { payRatio: Number(v.r) } : {}) });
-    setMsg(r.ok ? `나눴습니다: 연차 ${r.data.annualDays}일 + 병가 ${r.data.sickDays}일${r.data.warnLimit ? ` — 올해 비업무 병가 ${r.data.yearSickDays}일, 연 ${limit}일 한도를 넘었습니다` : ""}` : String(r.data.error ?? "실패"));
+    setMsg(r.ok ? `나눴습니다: 연차 ${fmtDays(r.data.annualDays as number)}일 + 병가 ${fmtDays(r.data.sickDays as number)}일${r.data.warnLimit ? ` — 올해 비업무 병가 ${r.data.yearSickDays}일, 연 ${limit}일 한도를 넘었습니다` : ""}` : String(r.data.error ?? "실패"));
     if (r.ok) void load();
   }
   async function runSettle() {
@@ -79,7 +80,7 @@ export default function LeaveAdminPage() {
     if (dryRun) {
       const plan = (r.data.plan as { userId: string; annual: number | null; carry: number; debt: number }[]) ?? [];
       const nm = (id: string) => staff.find((s) => s.id === id)?.name ?? id.slice(0, 6);
-      setPreview(plan.map((p) => `${nm(p.userId)}: 올해 ${p.annual === null ? "입사 전" : `${p.annual}일`} · 이월 ${p.carry}일${p.debt > 0 ? ` · 지난해 마이너스 ${p.debt}일은 올해 할당에서 차감(모자라면 마이너스로 남음)` : ""}`).join("\n"));
+      setPreview(plan.map((p) => `${nm(p.userId)}: 올해 ${p.annual === null ? "입사 전" : `${fmtDays(p.annual)}일`} · 이월 ${fmtDays(p.carry)}일${p.debt > 0 ? ` · 지난해 마이너스 ${fmtDays(p.debt)}일은 올해 할당에서 차감(모자라면 마이너스로 남음)` : ""}`).join("\n"));
       setMsg(`미리보기입니다 (저장 안 함). 아직 입사 전인 ${skipped}명은 건너뜁니다.`);
     } else {
       setPreview(null);
@@ -110,7 +111,7 @@ export default function LeaveAdminPage() {
               <li key={x.id} className="flex flex-wrap items-center gap-2 py-2">
                 <b className="w-16">{x.name}</b>
                 <span className="text-xs">{x.leave_type === "sick_work" ? "업무 관련" : "그 외"}</span>
-                <span className="text-xs text-slate-600">{x.start_on}{x.end_on !== x.start_on ? ` ~ ${x.end_on}` : ""} ({x.days}일)</span>
+                <span className="text-xs text-slate-600">{x.start_on}{x.end_on !== x.start_on ? ` ~ ${x.end_on}` : ""} ({fmtDays(x.days)}일)</span>
                 <span className="text-xs text-slate-500">사유: {x.reason}</span>
                 <span className="ml-auto flex items-center gap-1">
                   연차<input className={`${input} w-16`} value={v.a} onChange={(e) => setSplit({ ...split, [x.id]: { ...v, a: e.target.value } })} />
@@ -119,7 +120,7 @@ export default function LeaveAdminPage() {
                   <button onClick={() => void saveSplit(x)} className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white">저장</button>
                 </span>
                 <span className="w-full text-xs text-slate-400">
-                  {x.annual_days === null ? "아직 안 나눔 — 그 외 병가는 임시로 전부 연차로 계산, 업무 관련은 연차 0일" : `현재: 연차 ${x.annual_days} + 병가 ${x.sick_days} (급여 ${Math.round(Number(x.sick_pay_ratio ?? 0) * 100)}%)`}
+                  {x.annual_days === null ? "아직 안 나눔 — 그 외 병가는 임시로 전부 연차로 계산, 업무 관련은 연차 0일" : `현재: 연차 ${fmtDays(x.annual_days)} + 병가 ${fmtDays(x.sick_days)} (급여 ${Math.round(Number(x.sick_pay_ratio ?? 0) * 100)}%)`}
                   {x.leave_type === "sick_other" ? ` · 올해 비업무 병가 합 ${x.yearSickDays}일 / 한도 ${limit}일` : ""}
                 </span>
               </li>
@@ -145,7 +146,7 @@ export default function LeaveAdminPage() {
             <li key={h.holiday_on} className="flex items-center gap-3 py-2">
               <span className="text-xs text-slate-600">{h.holiday_on}</span>
               <b>{h.label}</b>
-              <span className="text-xs text-slate-500">{h.days}일</span>
+              <span className="text-xs text-slate-500">{fmtDays(h.days)}일</span>
               <button className="ml-auto text-xs text-rose-600 underline" onClick={() => void send(`/api/leave/admin/holidays?on=${h.holiday_on}`, "DELETE", {}).then(load)}>삭제</button>
             </li>
           ))}
@@ -171,7 +172,7 @@ export default function LeaveAdminPage() {
               <tr><td className="py-1 text-slate-500">올해분 남음</td><td>{settle.annualRemaining}일</td></tr>
               <tr><td className="py-1 text-slate-500">이월분 남음</td><td>{settle.carryoverRemaining}일</td></tr>
               <tr><td className="py-1 text-slate-500">리프레시 남음</td><td>{settle.refreshRemaining}일</td></tr>
-              <tr><td className="py-1 font-semibold">사용 가능 합계</td><td className="font-semibold">{settle.totalRemaining}일</td></tr>
+              <tr><td className="py-1 font-semibold">사용 가능 합계</td><td className="font-semibold">{fmtDays(settle.totalRemaining)}일</td></tr>
               <tr><td className="py-1 font-semibold text-rose-600">마이너스</td><td className="font-semibold text-rose-600">{settle.debt}일</td></tr>
               <tr><td className="py-1 text-slate-500">정산 방향</td><td>{settle.result}</td></tr>
             </tbody>

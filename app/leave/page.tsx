@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { LedgerResult, LotView } from "@/lib/leave/calc";
+import { fmtDays } from "@/lib/leave/format";
 
 type Ledger = LedgerResult & { asOf: string; sample: boolean };
 
@@ -37,9 +38,9 @@ function LotTable({ title, note, lots, asOf }: { title: string; note: string; lo
               <tr key={l.id} className="border-t border-slate-100">
                 <td className="py-2 pr-3 font-medium text-slate-800">{l.label}</td>
                 <td className="pr-3 text-xs text-slate-600">{l.grantedOn}</td>
-                <td className="pr-3">{l.days}</td>
-                <td className="pr-3">{l.used}</td>
-                <td className="pr-3 font-bold text-blue-600">{l.status === "소멸" ? `0 (소멸 ${l.expired})` : l.remaining}</td>
+                <td className="pr-3">{fmtDays(l.days)}</td>
+                <td className="pr-3">{fmtDays(l.used)}</td>
+                <td className="pr-3 font-bold text-blue-600">{l.status === "소멸" ? `0.00 (소멸 ${fmtDays(l.expired)})` : fmtDays(l.remaining)}</td>
                 <td className="pr-3 text-xs text-slate-600">{dday(asOf, l.expiresOn)}</td>
                 <td><span className={`rounded px-2 py-0.5 text-xs font-semibold ${STATUS_STYLE[l.status]}`}>{l.status}</span></td>
               </tr>
@@ -89,7 +90,7 @@ export default function LeaveLedgerPage() {
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <div className="rounded-xl border border-slate-200 bg-white px-4 py-3">
           <p className="text-xs text-slate-500">잔여연차</p>
-          <p className={`mt-1 text-3xl font-bold ${d.totalRemaining < 0 ? "text-rose-600" : "text-blue-600"}`}>{d.totalRemaining}일</p>
+          <p className={`mt-1 text-3xl font-bold ${d.totalRemaining < 0 ? "text-rose-600" : "text-blue-600"}`}>{fmtDays(d.totalRemaining)}일</p>
           {d.debt > 0 ? <p className="mt-1 text-[11px] text-rose-600">마이너스 {d.debt}일</p> : null}
         </div>
         <div className="rounded-xl border border-slate-200 bg-white px-4 py-3">
@@ -98,7 +99,7 @@ export default function LeaveLedgerPage() {
         </div>
         <div className="rounded-xl border border-slate-200 bg-white px-4 py-3">
           <p className="text-xs text-slate-500">30일 안에 소멸</p>
-          <p className="mt-1 text-3xl font-bold text-orange-600">{soon.reduce((a, l) => a + l.remaining, 0)}일</p>
+          <p className="mt-1 text-3xl font-bold text-orange-600">{fmtDays(soon.reduce((a, l) => a + l.remaining, 0))}일</p>
           <p className="mt-1 text-[11px] text-slate-400">{soon.length}건</p>
         </div>
       </div>
@@ -122,9 +123,9 @@ export default function LeaveLedgerPage() {
           {d.uses.map((u) => (
             <li key={u.id} className="flex flex-wrap items-center gap-2 py-2">
               <span className="w-24 text-xs text-slate-600">{u.date}</span>
-              <b className="w-12">{u.days}일</b>
+              <b className="w-16">{fmtDays(u.days)}일</b>
               <span className="text-xs text-slate-500">
-                {u.from.map((f) => `${d.lots.find((l) => l.id === f.lotId)?.label ?? f.lotId} ${f.days}`).join(" + ") || "—"}
+                {u.from.map((f) => `${d.lots.find((l) => l.id === f.lotId)?.label ?? f.lotId} ${fmtDays(f.days)}`).join(" + ") || "—"}
                 {u.debt > 0 ? ` + 마이너스 ${u.debt}` : ""}
               </span>
             </li>

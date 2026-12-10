@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { LEAVE_TYPE_LABEL, type LeaveType } from "@/lib/leave/rules";
+import { fmtDays } from "@/lib/leave/format";
 
 import { CONGRATS_TABLE, congratsLabel } from "@/lib/leave/congrats";
 
@@ -62,11 +63,11 @@ export default function ApplyPage() {
 
   async function submitLeave() {
     const r = await post("/api/leave/requests", { leaveType: type, startOn: start, endOn: type.startsWith("half") || type === "birthday_half" ? start : end || start });
-    setMsg(r.ok ? `신청 완료 (${r.data.days}일)${r.data.warnNegative ? " — 잔여연차가 모자라 마이너스가 됩니다 (대표에게 알림)" : ""}${r.data.notion === "failed" ? " · 노션 일정은 아직 못 만들었습니다" : ""}` : String(r.data.error ?? "실패"));
+    setMsg(r.ok ? `신청 완료 (${fmtDays(r.data.days as number)}일)${r.data.warnNegative ? " — 잔여연차가 모자라 마이너스가 됩니다 (대표에게 알림)" : ""}${r.data.notion === "failed" ? " · 노션 일정은 아직 못 만들었습니다" : ""}` : String(r.data.error ?? "실패"));
     if (r.ok) void load();
   }
   const done = (r: { ok: boolean; data: { error?: string } & Record<string, unknown> }, what: string) => {
-    setMsg(r.ok ? `${what} 완료 (${r.data.startOn}${r.data.endOn !== r.data.startOn ? ` ~ ${r.data.endOn}` : ""}, ${r.data.days}일)${r.data.notion === "failed" ? " · 노션 일정은 아직 못 만들었습니다" : ""}` : String(r.data.error ?? "실패"));
+    setMsg(r.ok ? `${what} 완료 (${r.data.startOn}${r.data.endOn !== r.data.startOn ? ` ~ ${r.data.endOn}` : ""}, ${fmtDays(r.data.days as number)}일)${r.data.notion === "failed" ? " · 노션 일정은 아직 못 만들었습니다" : ""}` : String(r.data.error ?? "실패"));
     if (r.ok) void load();
   };
   async function submitCongrats() {
@@ -104,8 +105,8 @@ export default function ApplyPage() {
             <li key={r.id} className="flex items-center gap-3 py-2">
               <span className="w-24 text-xs">{LEAVE_TYPE_LABEL[r.leave_type]}</span>
               <span className="text-xs text-slate-600">{r.start_on}{r.end_on !== r.start_on ? ` ~ ${r.end_on}` : ""}</span>
-              <b>{r.days}일</b>
-              {r.leave_type.startsWith("sick") ? <span className="text-xs text-slate-500">{r.annual_days === null ? "대표가 나누는 중" : `연차 ${r.annual_days} + 병가 ${r.sick_days} (급여 ${Math.round(Number(r.sick_pay_ratio ?? 0) * 100)}%)`}{r.reason ? ` · ${r.reason}` : ""}</span> : null}
+              <b>{fmtDays(r.days)}일</b>
+              {r.leave_type.startsWith("sick") ? <span className="text-xs text-slate-500">{r.annual_days === null ? "대표가 나누는 중" : `연차 ${fmtDays(r.annual_days)} + 병가 ${fmtDays(r.sick_days)} (급여 ${Math.round(Number(r.sick_pay_ratio ?? 0) * 100)}%)`}{r.reason ? ` · ${r.reason}` : ""}</span> : null}
               <span className="text-xs text-slate-400">{r.status === "cancelled" ? "취소됨" : ""}</span>
               {r.status === "confirmed" ? <button className="ml-auto text-xs text-rose-600 underline" onClick={() => void api(`/api/leave/requests?id=${r.id}`, { method: "DELETE" }).then(load)}>취소</button> : null}
             </li>
@@ -171,7 +172,7 @@ export default function ApplyPage() {
                 <span className="text-xs text-slate-600">{w.project ? `[${w.project}] ` : ""}{w.reason}</span>
                 <span className="rounded bg-slate-100 px-2 py-0.5 text-xs">{WSTATUS[w.status] ?? w.status}</span>
                 <span className="text-[11px] text-slate-400">SV {w.sv_approved_at ? "✓" : "—"} · 조직장 {w.leader_approved_at ? "✓" : "—"}</span>
-                {w.status === "done" ? <span className="text-xs text-emerald-700">{w.hours}시간 → 리프레시 {w.refresh_days}일 (소멸 {w.expires_on})</span> : null}
+                {w.status === "done" ? <span className="text-xs text-emerald-700">{w.hours}시간 → 리프레시 {fmtDays(w.refresh_days)}일 (소멸 {w.expires_on})</span> : null}
                 {w.status === "requested" || w.status === "approved" ? <button className="ml-auto text-xs text-rose-600 underline" onClick={() => void act(w.id, "cancel")}>취소</button> : null}
               </div>
               {w.status === "approved" ? (
