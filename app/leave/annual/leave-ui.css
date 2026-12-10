@@ -216,6 +216,14 @@
 .lv .blocked-calendar .calhead{margin:0 0 16px}
 .lv .balance-calculation{grid-template-columns:1fr auto 1fr auto 1fr;align-items:center;gap:12px;margin:0}
 .lv .consent-box{width:16px;height:16px;margin:0;flex:none;accent-color:var(--accent,#5942cb)}
+.lv .options{display:grid;grid-template-columns:1fr 1fr;gap:8px}.lv .options label{display:flex;align-items:center;gap:8px;font-weight:700}.lv .options label:has(:checked){background:var(--tint);color:var(--accent);border-color:var(--accent)}
+.lv input[type=radio]{accent-color:var(--accent)}.lv textarea.field{resize:vertical;display:block;min-height:64px}
+.lv .date-controls{display:grid;grid-template-columns:1fr 1fr;gap:8px}.lv .date-controls button[aria-pressed=true]{background:var(--tint);color:var(--accent);border-color:var(--accent)}
+.lv .compact .day.selcal{min-height:36px;padding:3px}.lv .compact .calhead{margin-bottom:8px}.lv .month-button{padding:4px;min-height:32px}
+.lv .policy p{line-height:1.65;word-break:keep-all;overflow-wrap:anywhere}.lv .policy{gap:12px}
+.lv .upload-box{border:1px dashed var(--line);border-radius:12px;background:var(--bg);padding:24px;text-align:center;justify-items:center}.lv .upload-box input{max-width:100%;font:inherit}.lv .file-label{cursor:pointer}.lv .error{color:var(--warning)}
+.lv .approval-fields{display:grid;grid-template-columns:1fr 1fr;gap:12px}.lv .approval-fields label{display:grid;gap:6px}
+.lv .pending-hero{background:var(--tint)}.lv .pending-hero .mark{background:var(--accent);color:#fff}
 .lv .leave-tables{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;column-gap:20px;row-gap:12px}
 .lv .leave-table{width:100%;border-collapse:separate;border-spacing:0;grid-column:1}
 .lv .leave-table:last-child{grid-column:2;grid-row:1 / span 3}

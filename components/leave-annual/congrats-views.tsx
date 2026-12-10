@@ -2,7 +2,7 @@
 
 // 경조 휴가 화면 (시안: Z:\13 Working\연차대장\UI설계\04_경조휴가). 화면은 자료를 받아 그리기만 한다.
 import Link from "next/link";
-import { Calendar, Icon, type CellView } from "./base";
+import { Calendar, Icon, Mark, type CellView } from "./base";
 import { Steps } from "./views";
 import { CONGRATS_TABLE, BIRTH_DEADLINE_DAYS, BIRTH_MAX_SPLITS, type CongratsRow } from "@/lib/leave/congrats";
 import { dateFull, type AnnualOverview } from "@/lib/leave/annual";
@@ -289,51 +289,72 @@ export function BirthSpouseView({
 
 /* ===== 03 완료 ===== */
 export function CongratsDoneView({ row, startOn, endOn, days, notion, mail }: { row: CongratsRow; startOn: string; endOn: string; days: number; notion: "created" | "failed"; mail: "sent" | "off" }) {
-  const steps: [string, string, boolean][] = [
-    ["확정", "경조 휴가가 바로 확정되었습니다.", true],
-    ["노션 등록", notion === "created" ? "노션 통합 캘린더에 등록했습니다." : "노션 등록에 실패했습니다. 나중에 다시 보냅니다.", notion === "created"],
-    ["본인 메일", mail === "sent" ? "확인 메일을 보냈습니다." : "메일은 아직 미리보기 단계라 실제로 보내지 않습니다.", mail === "sent"]
-  ];
+  const sent = mail === "sent";
   return (
-    <div className="stack" style={{ gap: 20 }}>
+    <>
       <Steps at={3} names={STEPS} />
-      <section className="card stack">
-        <span className="badge good" style={{ alignSelf: "flex-start" }}>확정됨</span>
-        <h1>경조 휴가가 확정되었어요</h1>
-        <p className="muted">{row.event} · {row.who} {row.days}일</p>
-      </section>
-      <section className="card stack">
-        <h2>처리 내역</h2>
-        <div className="grid columns">
-          {steps.map(([h, p, ok]) => (
-            <div key={h} className="stack" style={{ gap: 4, opacity: ok ? 1 : 0.6 }}>
-              <span className="mark">
-                <Icon name={h === "본인 메일" ? "mail" : "check"} />
-              </span>
-              <strong>{h}</strong>
-              <p className="muted small">{p}</p>
-            </div>
-          ))}
+      <section className="done-hero">
+        <Mark name="check" tone="good" />
+        <div className="title">
+          <div>
+            <h1>경조 휴가가 확정되었어요</h1>
+            <p className="muted">{row.event} · {row.who} {row.days}일</p>
+          </div>
         </div>
       </section>
-      <section className="card stack">
-        <h2>신청 내용</h2>
-        <dl className="facts">
-          <div>
-            <dt>휴가 기간</dt>
-            <dd>{md(startOn)} ~ {md(endOn)}</dd>
-          </div>
-          <div>
-            <dt>휴가 일수</dt>
-            <dd>{days}일</dd>
-          </div>
-          <div>
-            <dt>연차 차감</dt>
-            <dd>0.00일</dd>
-          </div>
-        </dl>
+      <section className="card stack completion">
+        <h2>처리 내역</h2>
+        <ol className="flow complete">
+          <li>
+            <Mark name="check" tone="good" />
+            <div>
+              <h3>휴가 확정</h3>
+              <span className="success small">확정됨</span>
+            </div>
+          </li>
+          <li>
+            <Mark name="calendar" tone={notion === "created" ? "good" : "warn"} />
+            <div>
+              <h3>노션 통합 캘린더 등록</h3>
+              <span className={`${notion === "created" ? "success" : "warning"} small`}>{notion === "created" ? "등록됨" : "등록 대기 (확정은 끝났습니다)"}</span>
+            </div>
+          </li>
+          <li>
+            <Mark name="mail" tone={sent ? "good" : "warn"} />
+            <div>
+              <h3>본인 확인 메일</h3>
+              <span className={`${sent ? "success" : "warning"} small`}>{sent ? "발송됨" : "연차대장 오픈 뒤 발송 · 미리보기 단계"}</span>
+            </div>
+          </li>
+        </ol>
       </section>
-      <div className="row">
+      <section className="completion-summary">
+        <div className="stack">
+          <h2>확정된 경조 휴가</h2>
+          <dl className="facts">
+            <div>
+              <dt>휴가 기간</dt>
+              <dd>{md(startOn)} ~ {md(endOn)}</dd>
+            </div>
+            <div>
+              <dt>휴가 일수</dt>
+              <dd>{days}일</dd>
+            </div>
+          </dl>
+        </div>
+        <div className="stack">
+          <h2>연차 잔여</h2>
+          <div className="rule">
+            <dl className="facts">
+              <div>
+                <dt>연차 차감</dt>
+                <dd>0.00일</dd>
+              </div>
+            </dl>
+          </div>
+        </div>
+      </section>
+      <div className="actions">
         <Link className="btn alt" href="/leave/annual">
           오버뷰
         </Link>
@@ -341,6 +362,6 @@ export function CongratsDoneView({ row, startOn, endOn, days, notion, mail }: { 
           내 내역 보기
         </Link>
       </div>
-    </div>
+    </>
   );
 }

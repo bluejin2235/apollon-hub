@@ -8,12 +8,13 @@ import { BlockedView, ConfirmView, ConflictView, DateView, DoneView, KindView, M
 import { BirthdayDoneView, BirthdayExceptionView, BirthdayRuleView } from "@/components/leave-annual/birthday-views";
 import { birthdayRuleDate } from "@/lib/leave/birthday";
 import { BirthSpouseView, CongratsDateView, CongratsDoneView, CongratsPickView } from "@/components/leave-annual/congrats-views";
+import { SickDoneView, SickFormView } from "@/components/leave-annual/sick-views";
 import { BIRTH_DEADLINE_DAYS, congratsPlan, type CongratsRow } from "@/lib/leave/congrats";
 import { addDays, accruedMonthly } from "@/lib/leave/calc";
 import { calcRequest, findOverlap, isOffDay, type AnnualKind, type MyLeave } from "@/lib/leave/annual";
 
-type Step = "kind" | "date" | "blocked" | "conflict" | "minus" | "confirm" | "done" | "bday" | "bexc" | "bdone" | "cpick" | "cdate" | "cbirth" | "cdone";
-const CRUMB: Record<Step, string> = { kind: "종류 고르기", date: "연차·반차 입력", blocked: "아직 안 생긴 연차", conflict: "겹치는 휴가", minus: "마이너스 연차", confirm: "확인", done: "완료", bday: "생일 반차", bexc: "생일 반차 예외 신청", bdone: "생일 반차 신청 결과", cpick: "경조 휴가 신청", cdate: "경조사일 확인", cbirth: "배우자 출산 휴가", cdone: "경조 휴가 신청 결과" };
+type Step = "kind" | "date" | "blocked" | "conflict" | "minus" | "confirm" | "done" | "bday" | "bexc" | "bdone" | "cpick" | "cdate" | "cbirth" | "cdone" | "sform" | "sdone";
+const CRUMB: Record<Step, string> = { kind: "종류 고르기", date: "연차·반차 입력", blocked: "아직 안 생긴 연차", conflict: "겹치는 휴가", minus: "마이너스 연차", confirm: "확인", done: "완료", bday: "생일 반차", bexc: "생일 반차 예외 신청", bdone: "생일 반차 신청 결과", cpick: "경조 휴가 신청", cdate: "경조사일 확인", cbirth: "배우자 출산 휴가", cdone: "경조 휴가 신청 결과", sform: "병가 신청", sdone: "병가 신청 완료" };
 
 function Wizard() {
   const { data, reload } = useAnnual();
@@ -39,6 +40,12 @@ function Wizard() {
   const [cWant, setCWant] = useState(1);
   const [birthUsed, setBirthUsed] = useState<{ count: number; days: number }>({ count: 0, days: 0 });
   const [cResult, setCResult] = useState<{ row: CongratsRow; startOn: string; endOn: string; days: number; notion: "created" | "failed"; mail: "sent" | "off" } | null>(null);
+  const [sKind, setSKind] = useState<"sick_work" | "sick_other">("sick_other");
+  const [sStart, setSStart] = useState<string | null>(null);
+  const [sEnd, setSEnd] = useState<string | null>(null);
+  const [sPhase, setSPhase] = useState<"start" | "end">("start");
+  const [sReason, setSReason] = useState("");
+  const [sResult, setSResult] = useState<{ kind: string; startOn: string; endOn: string; days: number; reason: string; mail: "sent" | "off" } | null>(null);
   useCrumb(CRUMB[step]);
 
   const holidays = useMemo(() => new Set((data?.holidays ?? []).map((h) => h.date)), [data]);
@@ -242,7 +249,38 @@ function Wizard() {
     );
   }
   if (step === "cdone" && cResult) return <CongratsDoneView row={cResult.row} startOn={cResult.startOn} endOn={cResult.endOn} days={cResult.days} notion={cResult.notion} mail={cResult.mail} />;
-  if (step === "kind") return <KindView onPick={pickKind} onBirthday={() => { setError(null); setStep("bday"); }} onCongrats={() => { setError(null); setCRow(null); setStep("cpick"); }} editing={!!editId} />;
+  // 병가 (순서도 5): 신청 때는 사유·기간만, 증명서는 끝난 뒤 내 내역에서 올린다. 52조 원문을 화면에 보인다.
+  const sCalc = sStart && sEnd ? calcRequest("annual", sStart, sEnd, holidays) : null;
+  function pickSick(d: string) {
+    setError(null);
+    if (sPhase === "start") {
+      setSStart(d);
+      if (!sEnd || sEnd < d) setSEnd(d);
+      setSPhase("end");
+    } else {
+      if (sStart && d < sStart) {
+        setSEnd(sStart);
+        setSStart(d);
+      } else setSEnd(d);
+      setSPhase("start");
+    }
+  }
+  async function sendSick() {
+    if (!sStart || !sEnd) return;
+    setSaving(true);
+    setError(null);
+    const res = await fetch("/api/leave/requests", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ leaveType: sKind, startOn: sStart, endOn: sEnd, reason: sReason.trim() }) });
+    const d = (await res.json().catch(() => ({}))) as { error?: string; days?: number; mail?: "sent" | "off" };
+    setSaving(false);
+    if (!res.ok) return setError(d.error ?? "신청하지 못했습니다");
+    setSResult({ kind: sKind, startOn: sStart, endOn: sEnd, days: Number(d.days ?? sCalc?.days ?? 0), reason: sReason.trim(), mail: d.mail ?? "off" });
+    setStep("sdone");
+  }
+  if (step === "sform") {
+    return <SickFormView data={data} ym={cur} onMonth={(y, m) => setYm([y, m])} kind={sKind} onKind={setSKind} start={sStart} end={sEnd} phase={sPhase} onPhase={setSPhase} onPick={pickSick} days={sCalc ? sCalc.days : null} reason={sReason} onReason={setSReason} saving={saving} error={error} onSend={() => void sendSick()} />;
+  }
+  if (step === "sdone" && sResult) return <SickDoneView kind={sResult.kind} startOn={sResult.startOn} endOn={sResult.endOn} days={sResult.days} reason={sResult.reason} mail={sResult.mail} />;
+  if (step === "kind") return <KindView onSick={() => { setError(null); setSStart(null); setSEnd(null); setSReason(""); setSPhase("start"); setYm(null); setStep("sform"); }} onPick={pickKind} onBirthday={() => { setError(null); setStep("bday"); }} onCongrats={() => { setError(null); setCRow(null); setStep("cpick"); }} editing={!!editId} />;
   if (step === "blocked" && hire) {
     const acc = accruedAt(asOf) ?? 0;
     return <BlockedView data={data} left={Math.max(0, acc - usedAcc)} used={usedAcc} accrued={acc} blockedDate={blockedDate} ym={cur} onMonth={(y, m) => setYm([y, m])} onBack={() => setStep("kind")} />;

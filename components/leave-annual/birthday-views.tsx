@@ -2,8 +2,7 @@
 
 // 생일 반차 화면 (시안: Z:\13 Working\연차대장\UI설계\03_생일반차). 화면은 자료를 받아 그리기만 한다.
 import Link from "next/link";
-import type { ReactNode } from "react";
-import { Calendar, Icon, type CellView } from "./base";
+import { Calendar, Icon, Mark, type CellView } from "./base";
 import { Steps } from "./views";
 import { birthdayLabel } from "@/lib/leave/birthday";
 import { dateFull, type AnnualOverview } from "@/lib/leave/annual";
@@ -166,61 +165,90 @@ export function BirthdayExceptionView({
 
 /* ===== 03 승인 요청 보냄 / 바로 확정 완료 ===== */
 export function BirthdayDoneView({ date, reason, pending, mail }: { date: string; reason: string; pending: boolean; mail: "sent" | "off" }) {
-  const step = (done: boolean, icon: "check" | "mail" | "calendar", h: string, p: string): ReactNode => (
-    <div className="stack" style={{ gap: 4, opacity: done ? 1 : 0.6 }}>
-      <span className="mark">
-        <Icon name={icon} />
-      </span>
-      <strong>{h}</strong>
-      <p className="muted small">{p}</p>
-    </div>
-  );
+  const sent = mail === "sent";
   return (
-    <div className="stack" style={{ gap: 20 }}>
-      <section className="card stack">
-        <span className="badge tint" style={{ alignSelf: "flex-start" }}>{pending ? "대표 승인 대기" : "확정됨"}</span>
-        <h1>{pending ? "대표 승인을 기다리고 있어요" : "생일 반차가 확정되었어요"}</h1>
-        <p className="muted">{pending ? "이택진 대표에게 승인·반려 요청 메일을 보냈습니다." : "휴가 일정이 노션 통합 캘린더에 등록되었습니다."}</p>
+    <>
+      <section className={`done-hero${pending ? " pending-hero" : ""}`}>
+        <Mark name={pending ? "calendar" : "check"} tone="good" />
+        <div className="title">
+          <div>
+            <span className="badge tint">{pending ? "대표 승인 대기" : "확정됨"}</span>
+            <h1>{pending ? "대표 승인을 기다리고 있어요" : "생일 반차가 확정되었어요"}</h1>
+            <p className="muted">{pending ? "이택진 대표에게 승인·반려 요청 메일을 보냈습니다." : "휴가 일정이 노션 통합 캘린더에 등록되었습니다."}</p>
+          </div>
+        </div>
       </section>
       {pending ? (
-        <section className="card stack">
+        <section className="card stack completion">
           <h2>처리 내역</h2>
-          <div className="grid columns">
-            {step(true, "check", "요청 보냄", "생일 반차 예외 신청을 접수했습니다.")}
-            {step(mail === "sent", "mail", "대표에게 메일", mail === "sent" ? "이택진 대표에게 승인·반려 요청을 보냈습니다." : "메일은 아직 미리보기 단계라 실제로 보내지 않습니다.")}
-            {step(false, "calendar", "승인 결과 메일 대기", "처리가 끝나면 본인에게 결과를 보냅니다.")}
-          </div>
+          <ol className="flow complete">
+            <li>
+              <Mark name="check" tone="good" />
+              <div>
+                <h3>요청 보냄</h3>
+                <span className="success small">생일 반차 예외 신청을 접수했습니다.</span>
+              </div>
+            </li>
+            <li>
+              <Mark name="mail" tone={sent ? "good" : "warn"} />
+              <div>
+                <h3>대표에게 메일</h3>
+                <span className={`${sent ? "success" : "warning"} small`}>{sent ? "이택진 대표에게 승인·반려 요청을 보냈습니다." : "연차대장 오픈 뒤 발송 · 미리보기 단계"}</span>
+              </div>
+            </li>
+            <li>
+              <Mark name="calendar" />
+              <div>
+                <h3>승인 결과 메일 대기</h3>
+                <span className="small muted">처리가 끝나면 본인에게 결과를 보냅니다.</span>
+              </div>
+            </li>
+          </ol>
         </section>
       ) : null}
-      <section className="card stack">
-        <h2>{pending ? "보낸 요청" : "신청 내용"}</h2>
-        <dl className="facts">
-          <div>
-            <dt>사용 날짜</dt>
-            <dd>{dateFull(date)}</dd>
-          </div>
-          <div>
-            <dt>휴가 종류</dt>
-            <dd>생일 반차 · 오후</dd>
-          </div>
-          <div>
-            <dt>사용 일수</dt>
-            <dd>0.50일</dd>
-          </div>
-          <div>
-            <dt>연차 차감</dt>
-            <dd>0.00일</dd>
-          </div>
-          {reason ? (
+      <section className="completion-summary">
+        <div className="stack">
+          <h2>{pending ? "보낸 요청" : "신청 내용"}</h2>
+          <dl className="facts">
             <div>
-              <dt>신청 사유</dt>
-              <dd>{reason}</dd>
+              <dt>사용 날짜</dt>
+              <dd>{dateFull(date)}</dd>
             </div>
-          ) : null}
-        </dl>
-        {pending ? <p className="muted small">내 내역에서는 대표 승인 대기 배지로 표시됩니다.</p> : null}
+            <div>
+              <dt>휴가 종류</dt>
+              <dd>생일 반차 · 오후</dd>
+            </div>
+            <div>
+              <dt>사용 일수</dt>
+              <dd>0.50일</dd>
+            </div>
+            {reason ? (
+              <div>
+                <dt>신청 사유</dt>
+                <dd>{reason}</dd>
+              </div>
+            ) : null}
+          </dl>
+        </div>
+        <div className="stack">
+          <h2>연차 잔여</h2>
+          <div className="rule">
+            <p className="muted small">생일 반차는 별도 혜택으로, 연차 잔여에서 차감되지 않습니다.</p>
+            <dl className="facts">
+              <div>
+                <dt>연차 차감</dt>
+                <dd>0.00일</dd>
+              </div>
+            </dl>
+          </div>
+        </div>
       </section>
-      <div className="row">
+      {pending ? (
+        <p className="muted small">
+          <Icon name="info" /> 내 내역의 예정 목록에서는 대표 승인 대기 배지로 표시됩니다.
+        </p>
+      ) : null}
+      <div className="actions">
         <Link className="btn alt" href="/leave/annual">
           오버뷰
         </Link>
@@ -228,6 +256,6 @@ export function BirthdayDoneView({ date, reason, pending, mail }: { date: string
           내 내역 보기
         </Link>
       </div>
-    </div>
+    </>
   );
 }
