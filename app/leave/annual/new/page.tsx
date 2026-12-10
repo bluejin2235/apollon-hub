@@ -1,0 +1,176 @@
+"use client";
+
+import { Suspense, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { useAnnual, useCrumb } from "@/components/leave-annual/base";
+import { BlockedView, ConfirmView, ConflictView, DateView, DoneView, KindView } from "@/components/leave-annual/views";
+import { addDays, accruedMonthly } from "@/lib/leave/calc";
+import { calcRequest, findOverlap, isOffDay, type AnnualKind, type MyLeave } from "@/lib/leave/annual";
+
+type Step = "kind" | "date" | "blocked" | "conflict" | "confirm" | "done";
+const CRUMB: Record<Step, string> = { kind: "종류 고르기", date: "연차·반차 입력", blocked: "아직 안 생긴 연차", conflict: "겹치는 휴가", confirm: "확인", done: "완료" };
+
+function Wizard() {
+  const { data, reload } = useAnnual();
+  const editId = useSearchParams().get("edit");
+  const [step, setStep] = useState<Step>("kind");
+  const [kind, setKind] = useState<AnnualKind>("annual");
+  const [start, setStart] = useState<string | null>(null);
+  const [end, setEnd] = useState<string | null>(null);
+  const [anchor, setAnchor] = useState<string | null>(null);
+  const [ym, setYm] = useState<[number, number] | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<{ id: string; cost: number; before: number; notion: "created" | "failed"; mail: "sent" | "off" } | null>(null);
+  const [loadedEdit, setLoadedEdit] = useState(false);
+  useCrumb(CRUMB[step]);
+
+  const holidays = useMemo(() => new Set((data?.holidays ?? []).map((h) => h.date)), [data]);
+  const editLeave: MyLeave | null = data && editId ? data.mine.find((m) => m.id === editId) ?? null : null;
+
+  // 수정으로 들어오면 지금 값을 채워 날짜 화면에서 시작
+  useEffect(() => {
+    if (!data || !editId || loadedEdit) return;
+    setLoadedEdit(true);
+    const m = data.mine.find((x) => x.id === editId);
+    if (!m || m.startOn < data.asOf || m.type === "birthday_half") return;
+    setKind(m.type as AnnualKind);
+    setStart(m.startOn);
+    setEnd(m.endOn);
+    setYm([+m.startOn.slice(0, 4), +m.startOn.slice(5, 7)]);
+    setStep("date");
+  }, [data, editId, loadedEdit]);
+
+  if (!data) return null;
+  if (editId && !editLeave && !result) {
+    return (
+      <p className="card">
+        수정할 휴가를 찾지 못했습니다. <Link className="text-link" href="/leave/annual/history">내 내역으로</Link>
+      </p>
+    );
+  }
+  const asOf = data.asOf;
+  const cur: [number, number] = ym ?? [+asOf.slice(0, 4), +asOf.slice(5, 7)];
+  const isOff = (d: string) => isOffDay(d, holidays) || d < asOf;
+  const endEff = kind === "annual" ? end ?? start : start;
+  const calc = start && endEff ? calcRequest(kind, start, endEff, holidays) : null;
+  const cost = calc?.days ?? 0;
+
+  // 입사 1년 미만: 입사일 기준 매달 생긴 만큼만 (아직 안 생긴 연차는 미리 쓸 수 없다)
+  const hire = data.me.hireDate;
+  const usedAcc = data.mine.filter((m) => m.type !== "birthday_half" && m.id !== editId).reduce((a, m) => a + m.days, 0);
+  const accruedAt = (d: string): number | null => (hire ? accruedMonthly(hire, d) : null);
+  const leftAt = (d: string): number | null => {
+    const a = accruedAt(d);
+    return a === null ? null : a - usedAcc;
+  };
+  const before = data.balance.remaining + (editLeave ? editLeave.days : 0);
+  const accLeft = start ? leftAt(start) : null;
+  const over = !!calc && calc.days !== null && (cost > before || (accLeft !== null && cost > accLeft));
+
+  function pickKind(k: AnnualKind) {
+    setKind(k);
+    if (!editId) {
+      setStart(null);
+      setEnd(null);
+      setAnchor(null);
+    }
+    setError(null);
+    const left = leftAt(asOf);
+    setStep(left !== null && left < 0.5 ? "blocked" : "date");
+  }
+  function pickDate(d: string) {
+    if (kind !== "annual" || anchor === null) {
+      setStart(d);
+      setEnd(d);
+      setAnchor(kind === "annual" ? d : null);
+    } else {
+      setStart(d < anchor ? d : anchor);
+      setEnd(d < anchor ? anchor : d);
+      setAnchor(null);
+    }
+  }
+  const overlap = start && endEff ? findOverlap(data.mine, start, endEff, editId ?? undefined) : null;
+  function next() {
+    setError(null);
+    setStep(overlap ? "conflict" : "confirm");
+  }
+  // 제외된 날 설명: 「성탄절과 주말」
+  function excludedText(): string {
+    if (!start || !endEff) return "없음";
+    const labels: string[] = [];
+    let weekend = false;
+    for (let d = start; d <= endEff; d = addDays(d, 1)) {
+      const day = new Date(`${d}T00:00:00Z`).getUTCDay();
+      if (day === 0 || day === 6) weekend = true;
+      else if (holidays.has(d)) {
+        const l = data!.holidays.find((h) => h.date === d)?.label ?? "공휴일";
+        if (!labels.includes(l)) labels.push(l);
+      }
+    }
+    const parts = weekend ? [...labels, "주말"] : labels;
+    return parts.length === 0 ? "없음" : parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")}과 ${parts[parts.length - 1]}`;
+  }
+  async function confirm() {
+    if (!start || !endEff) return;
+    setSaving(true);
+    setError(null);
+    const body = editId ? { id: editId, leaveType: kind, startOn: start, endOn: endEff } : { leaveType: kind, startOn: start, endOn: endEff };
+    const res = await fetch("/api/leave/requests", { method: editId ? "PATCH" : "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const d = (await res.json().catch(() => ({}))) as { error?: string; id?: string; days?: number; notion?: "created" | "failed"; mail?: "sent" | "off" };
+    setSaving(false);
+    if (!res.ok) return setError(d.error ?? "확정하지 못했습니다");
+    const savedBefore = before;
+    await reload();
+    setResult({ id: String(d.id), cost: Number(d.days ?? cost), before: savedBefore, notion: d.notion ?? "created", mail: d.mail ?? "off" });
+    setStep("done");
+  }
+
+  const blockedDate = (() => {
+    for (let d = addDays(asOf, 1), g = 0; g < 14; d = addDays(d, 1), g++) if (!isOffDay(d, holidays)) return d;
+    return addDays(asOf, 1);
+  })();
+
+  if (step === "kind") return <KindView onPick={pickKind} editing={!!editId} />;
+  if (step === "blocked" && hire) {
+    const acc = accruedAt(asOf) ?? 0;
+    return <BlockedView data={data} left={Math.max(0, acc - usedAcc)} used={usedAcc} accrued={acc} blockedDate={blockedDate} ym={cur} onMonth={(y, m) => setYm([y, m])} onBack={() => setStep("kind")} />;
+  }
+  if (step === "conflict" && overlap && start && endEff) {
+    return <ConflictView existing={overlap} kind={kind} startOn={start} endOn={endEff} cost={cost} before={before} onRedo={() => setStep("date")} onKind={() => setStep("kind")} />;
+  }
+  if (step === "confirm" && start && endEff && calc && calc.days !== null) {
+    return <ConfirmView data={data} kind={kind} startOn={start} endOn={endEff} cost={cost} span={calc.span} before={before} excluded={excludedText()} saving={saving} error={error} editing={!!editId} onBack={() => setStep("date")} onConfirm={() => void confirm()} />;
+  }
+  if (step === "done" && result && start && endEff) {
+    return <DoneView kind={kind} startOn={start} endOn={endEff} cost={result.cost} before={result.before} notion={result.notion} mail={result.mail} editing={!!editId} id={result.id} />;
+  }
+  return (
+    <DateView
+      data={data}
+      kind={kind}
+      ym={cur}
+      onMonth={(y, m) => setYm([y, m])}
+      start={start}
+      end={endEff ?? null}
+      onPick={pickDate}
+      isOff={isOff}
+      calc={calc}
+      before={before}
+      over={over}
+      onNext={next}
+      onBack={() => setStep("kind")}
+      editing={!!editId}
+    />
+  );
+}
+
+/** 02 종류 고르기 → 03 날짜(04·05 막힘) → 06 확인 → 07 완료. 수정은 ?edit=휴가 id 로 03 부터. */
+export default function AnnualNewPage() {
+  return (
+    <Suspense fallback={null}>
+      <Wizard />
+    </Suspense>
+  );
+}

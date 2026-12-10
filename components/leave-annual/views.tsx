@@ -1,0 +1,847 @@
+"use client";
+
+// 연차·반차 화면 12장 (시안: Z:\13 Working\연차대장\UI설계\01_연차반차). 화면은 자료를 받아 그리기만 한다.
+import Link from "next/link";
+import { useEffect, useRef, type ReactNode } from "react";
+import { Calendar, Icon, Mark, type CellView } from "./base";
+import {
+  KIND_COST,
+  KIND_TEXT,
+  accrualDates,
+  dateFull,
+  dateShort,
+  dowOf,
+  fmt,
+  givenName,
+  rangeFull,
+  type AnnualKind,
+  type AnnualOverview,
+  type MyLeave,
+  type TeamEvent
+} from "@/lib/leave/annual";
+
+const WEEK = ["일", "월", "화", "수", "목", "금", "토"];
+const holidayMap = (d: AnnualOverview): Map<string, string | null> => new Map(d.holidays.map((h) => [h.date, h.label]));
+const Title = ({ h, p, right }: { h: string; p?: string; right?: ReactNode }) => (
+  <div className="title">
+    <div>
+      <h1>{h}</h1>
+      {p ? <p className="muted">{p}</p> : null}
+    </div>
+    {right}
+  </div>
+);
+export function Steps({ at }: { at: 0 | 1 | 2 }) {
+  const names = ["종류", "날짜", "확인"];
+  return (
+    <div className="steps" aria-label="신청 진행">
+      {names.map((n, i) => (
+        <span key={n} style={{ display: "contents" }}>
+          {i > 0 ? <span className="line" /> : null}
+          <span className={i < at ? "done" : i === at ? "current" : ""} aria-current={i === at ? "step" : undefined}>
+            {i < at ? <Icon name="check" /> : null} {n}
+          </span>
+        </span>
+      ))}
+    </div>
+  );
+}
+const Facts = ({ rows }: { rows: [string, ReactNode][] }) => (
+  <dl className="facts">
+    {rows.map(([k, v]) => (
+      <div key={k}>
+        <dt>{k}</dt>
+        <dd>{v}</dd>
+      </div>
+    ))}
+  </dl>
+);
+
+/* ===== 01 오버뷰 ===== */
+const CHIP: Record<TeamEvent["kind"], [string, string]> = { whole: ["whole", "연차"], morning: ["morning", "오전"], afternoon: ["afternoon", "오후"] };
+const FULL: Record<TeamEvent["kind"], string> = { whole: "연차", morning: "오전 반차", afternoon: "오후 반차" };
+function Chip({ e }: { e: TeamEvent }) {
+  const [cls, txt] = CHIP[e.kind];
+  return (
+    <span className={`event ${cls}`} title={`${e.name} ${FULL[e.kind]}`}>
+      <i className="dot" aria-hidden="true" />
+      {givenName(e.name)} {txt}
+    </span>
+  );
+}
+export function OverviewView({ data, ym, onMonth }: { data: AnnualOverview; ym: [number, number]; onMonth: (y: number, m: number) => void }) {
+  const b = data.balance;
+  const upcoming = data.mine.find((m) => m.startOn >= data.asOf) ?? null;
+  const byDate = new Map<string, TeamEvent[]>();
+  for (const e of data.team) byDate.set(e.date, [...(byDate.get(e.date) ?? []), e]);
+  const maxMonth = Math.max(1, ...data.usage.map((u) => u.used + u.planned));
+  const plannedMonth = data.usage.find((u) => u.planned > 0);
+  const cell = (c: { date: string }): CellView => {
+    const ev = byDate.get(c.date) ?? [];
+    return {
+      content: (
+        <>
+          {ev.slice(0, 2).map((e) => (
+            <Chip key={e.userId + e.kind} e={e} />
+          ))}
+          {ev.length > 2 ? (
+            <details className="more-events">
+              <summary>+{ev.length - 2}</summary>
+              <div>
+                {ev.slice(2).map((e) => (
+                  <Chip key={e.userId + e.kind} e={e} />
+                ))}
+              </div>
+            </details>
+          ) : null}
+        </>
+      )
+    };
+  };
+  return (
+    <div className="overview">
+      <Title
+        h="오버뷰"
+        p="내 연차 잔여와 팀의 휴가 일정을 확인하세요."
+        right={
+          <Link className="btn" href="/leave/annual/new">
+            <Icon name="plus" />
+            연차 신청
+          </Link>
+        }
+      />
+      {b.sample ? <p className="notice warn" style={{ marginBottom: 16 }}>예시(가짜) 데이터입니다. 숫자는 실제가 아닙니다.</p> : null}
+      {upcoming ? (
+        <section className="upcoming row">
+          <Icon name="calendar" />
+          <strong>다가오는 내 휴가</strong>
+          <span>
+            {dateShort(upcoming.startOn)} {WEEK[dowOf(upcoming.startOn)]}요일 · {KIND_TEXT[upcoming.type]} {fmt(upcoming.days)}
+          </span>
+          <Link className="text-link" href="/leave/annual/history">
+            내 내역 보기
+          </Link>
+        </section>
+      ) : null}
+      <div className="grid split">
+        <section className="card">
+          <div className="between" style={{ marginBottom: 24 }}>
+            <div>
+              <h2>팀 휴가 달력</h2>
+              <p className="muted small" style={{ marginTop: 8 }}>
+                전 직원의 연차·반차 일정 (병가·경조는 보이지 않습니다)
+              </p>
+            </div>
+          </div>
+          <Calendar year={ym[0]} month={ym[1]} onMonth={onMonth} today={data.asOf} holidays={holidayMap(data)} cellFor={cell} />
+          <div className="calnote row muted small" aria-label="휴가 종류">
+            <span className="event whole">
+              <i className="dot" aria-hidden="true" />
+              연차
+            </span>
+            <span className="event morning">
+              <i className="dot" aria-hidden="true" />
+              오전 반차
+            </span>
+            <span className="event afternoon">
+              <i className="dot" aria-hidden="true" />
+              오후 반차
+            </span>
+            <span>회색 칸은 휴일 또는 이번 달 외 날짜</span>
+          </div>
+        </section>
+        <aside className="stack">
+          <section className="card stack">
+            <div className="row">
+              <Mark name="calendar" />
+              <h2>내 연차</h2>
+            </div>
+            <div>
+              <p className="muted">남은 연차</p>
+              <div className="big num" style={{ marginTop: 8 }}>
+                {b.remaining.toFixed(2)}
+                <small style={{ marginLeft: 8 }}>일</small>
+              </div>
+            </div>
+            <div className="rule">
+              <Facts
+                rows={[
+                  ["올해 부여", fmt(b.grant)],
+                  ["전년 이월", fmt(b.carry)],
+                  [
+                    "사용",
+                    <>
+                      {fmt(b.used)}
+                      <br />
+                      <span className="small muted">
+                        지난 {fmt(b.usedPast)} · 예정 {fmt(b.usedPlanned)}
+                      </span>
+                    </>
+                  ]
+                ]}
+              />
+            </div>
+            <p className="muted small">
+              {b.grantNote}
+              {b.carryNote ? (
+                <>
+                  <br />
+                  {b.carryNote}
+                </>
+              ) : null}
+            </p>
+          </section>
+          <section className="card stack">
+            <div className="between">
+              <h3>리프레시</h3>
+              <strong>{fmt(b.refreshRemaining)}</strong>
+            </div>
+            <p className="muted small">{b.refreshRemaining > 0 ? "기한 안에 쓰지 않으면 소멸합니다." : "사용할 수 있는 리프레시가 없습니다."}</p>
+          </section>
+          <section className="card stack">
+            <h3>올해 연차 사용 흐름</h3>
+            {data.usage.length === 0 ? (
+              <p className="small muted">올해 사용한 연차가 아직 없습니다.</p>
+            ) : (
+              <div className="usage-chart">
+                {data.usage.map((u) => (
+                  <div key={u.month} className="usage-chart">
+                    <div className="usage-labels">
+                      <span>{u.month}월</span>
+                      <strong>{fmt(u.used + u.planned)}</strong>
+                    </div>
+                    <div className="bar">
+                      <i style={{ width: `${(u.used / maxMonth) * 100}%` }} />
+                      <i className="planned" style={{ width: `${(u.planned / maxMonth) * 100}%` }} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+            {plannedMonth ? <p className="small muted">{plannedMonth.month}월에는 예정 {fmt(plannedMonth.planned)}이 포함됩니다.</p> : null}
+          </section>
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+/* ===== 02 종류 고르기 ===== */
+const ART: Record<AnnualKind, ReactNode> = {
+  annual: (
+    <>
+      <rect x="46" y="23" width="67" height="48" rx="8" />
+      <path d="M46 37h67M63 17v13m32-13v13M64 50h8m8 0h8m8 0h4M64 59h8m8 0h8" />
+      <path d="M31 40v12m-6-6h12m84 12h10m-5-5v10" />
+    </>
+  ),
+  half_am: (
+    <>
+      <path d="M43 62h74M55 57a25 25 0 0 1 50 0M80 16v9M51 25l7 8m51-8-7 8M36 44l9 3m79-3-9 3M62 72h36m-29 8h22" />
+      <path d="m80 45 0-13m-5 5 5-5 5 5" />
+    </>
+  ),
+  half_pm: (
+    <>
+      <path d="M41 62h78M56 57a24 24 0 0 1 48 0M80 16v9M51 25l7 8m51-8-7 8M37 44l9 3m77-3-9 3M62 72h36m-29 8h22" />
+      <path d="M80 30v16m-5-5 5 5 5-5" />
+    </>
+  )
+};
+const KIND_DESC: Record<AnnualKind, string> = { annual: "근무일 하루를 쉬어요.", half_am: "오전 근무 시간에 쉬어요.", half_pm: "오후 근무 시간에 쉬어요." };
+export function KindView({ onPick, editing }: { onPick: (k: AnnualKind) => void; editing: boolean }) {
+  return (
+    <>
+      <Steps at={0} />
+      <Title h={editing ? "어떤 휴가로 바꿀까요?" : "어떤 휴가를 신청할까요?"} p="휴가 종류에 따라 차감 일수가 달라집니다." />
+      <div className="grid columns">
+        {(["annual", "half_am", "half_pm"] as AnnualKind[]).map((k) => (
+          <button key={k} type="button" className="card choice" onClick={() => onPick(k)}>
+            <span className="choice-art">
+              <svg className="illustration" viewBox="0 0 160 96" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                {ART[k]}
+              </svg>
+            </span>
+            <div>
+              <h2>{KIND_TEXT[k]}</h2>
+              <p className="muted">{KIND_DESC[k]}</p>
+            </div>
+            <div className="between">
+              <strong className="accent">차감 {fmt(KIND_COST[k])}</strong>
+              <Icon name="right" />
+            </div>
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}
+
+/* ===== 03 날짜 + 실시간 일수 계산 ===== */
+export function DateView(p: {
+  data: AnnualOverview;
+  kind: AnnualKind;
+  ym: [number, number];
+  onMonth: (y: number, m: number) => void;
+  start: string | null;
+  end: string | null;
+  onPick: (date: string) => void;
+  isOff: (d: string) => boolean;
+  calc: { span: number; days: number | null } | null;
+  before: number;
+  over: boolean;
+  onNext: () => void;
+  onBack: () => void;
+  editing: boolean;
+}) {
+  const { data, kind, start, end, calc } = p;
+  const cost = calc?.days ?? 0;
+  const inRange = (d: string) => !!start && !!end && d >= start && d <= end && !p.isOff(d);
+  const cell = (c: { date: string; out: boolean }, isHol: boolean): CellView => {
+    const off = p.isOff(c.date) || c.date < data.asOf;
+    if (off) return { cls: c.date < data.asOf || isHol ? "" : "" };
+    const chosen = inRange(c.date);
+    const endpoint = c.date === start || c.date === end;
+    return { cls: chosen ? (endpoint ? "selected" : "range") : "", pressed: chosen, onClick: () => p.onPick(c.date) };
+  };
+  return (
+    <>
+      <Steps at={1} />
+      <Title h="휴가 날짜를 골라 주세요" p="종일 연차는 시작일과 종료일을, 반차는 하루를 고릅니다." />
+      <div className="grid split">
+        <section className="card stack">
+          <Calendar year={p.ym[0]} month={p.ym[1]} onMonth={p.onMonth} today={data.asOf} holidays={holidayMap(data)} cellFor={cell} select />
+          <p className="small muted">주말과 공휴일은 사용 일수에서 제외됩니다. 휴일·주말과 지난 날짜는 선택할 수 없습니다.</p>
+        </section>
+        <aside className="card stack pick-summary">
+          <span className="badge tint">
+            <Icon name="calendar" />
+            {KIND_TEXT[kind]}
+          </span>
+          <h2>신청 일수 계산</h2>
+          <div className="details stack">
+            <strong>{start ? rangeFull(start, kind === "annual" ? end ?? start : start) : "선택 전"}</strong>
+            <p>
+              {!start || !calc
+                ? "날짜를 선택해 주세요."
+                : kind === "annual"
+                  ? `기간 ${fmt(calc.span)} − 주말·공휴일 ${fmt(calc.span - cost)} = ${fmt(cost)}`
+                  : `반차 ${fmt(cost)}`}
+            </p>
+          </div>
+          <div aria-live="polite">
+            <Facts rows={[["현재 남은 연차", fmt(p.before)], ["이번 신청", fmt(cost)], ["신청 뒤 남는 일수", fmt(p.before - cost)]]} />
+            {p.over ? (
+              <p id="pick-warning" className="warning small">
+                쓸 수 있는 연차를 넘는 기간입니다.
+              </p>
+            ) : null}
+          </div>
+          <button className="btn full" type="button" disabled={!start || !calc || calc.days === null || p.over} onClick={p.onNext}>
+            다음
+          </button>
+          <button className="btn alt" type="button" onClick={p.onBack}>
+            종류 다시 고르기
+          </button>
+        </aside>
+      </div>
+    </>
+  );
+}
+
+/* ===== 04 아직 안 생긴 연차 ===== */
+export function BlockedView({ data, left, used, accrued, blockedDate, ym, onMonth, onBack }: { data: AnnualOverview; left: number; used: number; accrued: number; blockedDate: string; ym: [number, number]; onMonth: (y: number, m: number) => void; onBack: () => void }) {
+  const hire = data.me.hireDate ?? data.asOf;
+  const { done, next } = accrualDates(hire, data.asOf);
+  const shown = done.slice(-5);
+  const cell = (c: { date: string }): CellView => (c.date === blockedDate ? { cls: "blocked", content: <span className="small">신청 불가</span> } : {});
+  return (
+    <>
+      <section className="accrual-hero stack">
+        <svg className="illustration" viewBox="0 0 160 90" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <rect x="50" y="22" width="60" height="50" rx="7" />
+          <path d="M50 38h60M64 16v12m32-12v12M70 57h20m-10-10v20M31 42v12m-6-6h12m90 1v12m-6-6h12" />
+        </svg>
+        <h1>아직 쓸 수 없는 연차예요</h1>
+        <p>
+          입사일 {dateFull(hire).replace(/ .요일$/, "")} · 입사 1년 미만
+        </p>
+        <p>
+          다음 연차는 매달 입사일({+hire.slice(8, 10)}일)에 1.00일씩 생깁니다.{next ? ` 다음 발생일은 ${dateFull(next).replace(/ .요일$/, "")}입니다` : ""}
+        </p>
+      </section>
+      <section className="card stack accrual">
+        <div className="between">
+          <h2>월별 연차 발생</h2>
+          <span className="muted">
+            발생 {fmt(accrued)} · 사용 {fmt(used)} · 잔여 {fmt(left)}
+          </span>
+        </div>
+        <ol>
+          {shown.map((d) => (
+            <li key={d}>
+              <span className="small muted">{d.slice(0, 4)}년</span>
+              <strong>
+                {+d.slice(5, 7)}월 {+d.slice(8, 10)}일
+              </strong>
+              <span>+1.00일</span>
+            </li>
+          ))}
+          {next ? (
+            <li className="next-accrual">
+              <span className="small muted">{next.slice(0, 4)}년</span>
+              <strong>
+                {+next.slice(5, 7)}월 {+next.slice(8, 10)}일
+              </strong>
+              <span>발생 예정</span>
+            </li>
+          ) : null}
+        </ol>
+      </section>
+      <section className="card stack blocked-calendar">
+        <Calendar year={ym[0]} month={ym[1]} onMonth={onMonth} today={data.asOf} holidays={holidayMap(data)} cellFor={cell} select />
+        <div className="between">
+          <p className="warning">
+            {dateShort(blockedDate)} 신청 불가 · 사용할 수 있는 연차 {fmt(left)}
+          </p>
+          <button className="btn alt" type="button" onClick={onBack}>
+            종류 다시 고르기
+          </button>
+        </div>
+      </section>
+    </>
+  );
+}
+
+/* ===== 05 겹치는 휴가 ===== */
+export function ConflictView({ existing, kind, startOn, endOn, cost, before, onRedo, onKind }: { existing: MyLeave; kind: AnnualKind; startOn: string; endOn: string; cost: number; before: number; onRedo: () => void; onKind: () => void }) {
+  const overlapDay = existing.startOn > startOn ? existing.startOn : startOn;
+  return (
+    <>
+      <Steps at={1} />
+      <Title h="이미 휴가가 있는 날짜예요" p="겹친 날짜를 확인하고 다른 날짜를 골라 주세요." />
+      <div className="notice warn">
+        <Icon name="warn" />
+        <strong>{dateFull(overlapDay)}에 두 휴가가 겹칩니다.</strong>
+      </div>
+      <div className="grid comparison">
+        <article className="card stack">
+          <span className="badge good">기존 · 확정됨</span>
+          <h2>{KIND_TEXT[existing.type]}</h2>
+          <p>{rangeFull(existing.startOn, existing.endOn)}</p>
+          <strong className="big">{fmt(existing.days)}</strong>
+        </article>
+        <article className="card stack conflict-request">
+          <span className="badge warn">이번 신청 · 날짜 변경 필요</span>
+          <h2>{KIND_TEXT[kind]}</h2>
+          <p>{rangeFull(startOn, kind === "annual" ? endOn : startOn)}</p>
+          <strong className="big">{fmt(cost)}</strong>
+        </article>
+      </div>
+      <section className="card stack">
+        <h3>날짜가 겹치지 않을 때의 연차 잔여</h3>
+        <Facts rows={[["현재 남은 연차", fmt(before)], ["이번 신청", fmt(cost)], ["신청 뒤 남는 일수", fmt(before - cost)]]} />
+        <div className="actions">
+          <button className="btn alt" type="button" onClick={onKind}>
+            종류 다시 고르기
+          </button>
+          <button className="btn" type="button" onClick={onRedo}>
+            날짜 다시 고르기
+          </button>
+        </div>
+      </section>
+    </>
+  );
+}
+
+/* ===== 06 확인 ===== */
+export function ConfirmView({ data, kind, startOn, endOn, cost, span, before, excluded, saving, error, editing, onBack, onConfirm }: { data: AnnualOverview; kind: AnnualKind; startOn: string; endOn: string; cost: number; span: number; before: number; excluded: string; saving: boolean; error: string | null; editing: boolean; onBack: () => void; onConfirm: () => void }) {
+  return (
+    <>
+      <Steps at={2} />
+      <Title h={editing ? "수정 내용을 확인해 주세요" : "신청 내용을 확인해 주세요"} p="휴가 날짜와 차감 일수를 확인하세요." />
+      <div className="grid confirm-layout">
+        <section className="card stack receipt">
+          <div className="row">
+            <Mark name="calendar" />
+            <div>
+              <h2>{editing ? "내 수정 영수증" : "내 신청 영수증"}</h2>
+              <p className="muted">
+                {data.me.name}
+                {data.me.dept ? ` · ${data.me.dept}` : ""}
+              </p>
+            </div>
+          </div>
+          <Facts rows={[["사용 날짜", rangeFull(startOn, kind === "annual" ? endOn : startOn)], ["휴가 종류", KIND_TEXT[kind]], ["사용 일수", fmt(cost)]]} />
+          <div className="rule">
+            <Facts rows={[["현재 남은 연차", fmt(before)], ["신청 뒤 남는 일수", fmt(before - cost)]]} />
+          </div>
+          {error ? <p className="warning">{error}</p> : null}
+          <div className="actions">
+            <button className="btn alt" type="button" onClick={onBack} disabled={saving}>
+              날짜 변경
+            </button>
+            <button className="btn" type="button" onClick={onConfirm} disabled={saving}>
+              {saving ? "확정하는 중" : "확정하기"}
+            </button>
+          </div>
+        </section>
+        <aside className="confirm-flow stack">
+          <h2>승인 없이 바로 확정됩니다</h2>
+          <ol className="flow">
+            <li>
+              <Mark name="check" />
+              <div>
+                <h3>휴가 확정</h3>
+                <p className="muted">신청한 날짜와 차감 일수가 확정됩니다.</p>
+              </div>
+            </li>
+            <li>
+              <Mark name="calendar" />
+              <div>
+                <h3>노션 통합 캘린더 등록</h3>
+                <p className="muted">확정된 일정이 통합 캘린더에 표시됩니다.</p>
+              </div>
+            </li>
+            <li>
+              <Mark name="mail" />
+              <div>
+                <h3>본인 확인 메일</h3>
+                <p className="muted">신청 내역과 남은 연차를 메일로 받습니다.</p>
+              </div>
+            </li>
+          </ol>
+        </aside>
+      </div>
+      {kind === "annual" ? (
+        <section className="card stack range-example">
+          <div className="between">
+            <div>
+              <h2>기간 일수 계산</h2>
+              <p className="muted">{rangeFull(startOn, endOn)}</p>
+            </div>
+          </div>
+          <div className="range-math">
+            <div>
+              <span>전체 기간</span>
+              <strong>{fmt(span)}</strong>
+            </div>
+            <div>
+              <span>제외 · {excluded}</span>
+              <strong>−{fmt(span - cost)}</strong>
+            </div>
+            <div>
+              <span>연차 차감</span>
+              <strong>{fmt(cost)}</strong>
+            </div>
+          </div>
+        </section>
+      ) : null}
+    </>
+  );
+}
+
+/* ===== 07 완료 ===== */
+export function DoneView({ kind, startOn, endOn, cost, before, notion, mail, editing, id }: { kind: AnnualKind; startOn: string; endOn: string; cost: number; before: number; notion: "created" | "failed"; mail: "sent" | "off"; editing: boolean; id: string }) {
+  return (
+    <>
+      <section className="done-hero">
+        <Mark name="check" tone="good" />
+        <div className="title">
+          <div>
+            <h1>{editing ? "휴가 수정이 확정됐어요" : kind === "annual" ? "연차 신청이 확정됐어요" : "반차 신청이 확정됐어요"}</h1>
+            <p className="muted">휴가 당일까지 내 내역에서 수정하거나 취소할 수 있습니다.</p>
+          </div>
+        </div>
+      </section>
+      <section className="card stack completion">
+        <h2>처리 내역</h2>
+        <ol className="flow complete">
+          <li>
+            <Mark name="check" tone="good" />
+            <div>
+              <h3>휴가 확정</h3>
+              <span className="success small">확정됨</span>
+            </div>
+          </li>
+          <li>
+            <Mark name="calendar" tone={notion === "created" ? "good" : "warn"} />
+            <div>
+              <h3>노션 통합 캘린더 등록</h3>
+              <span className={`${notion === "created" ? "success" : "warning"} small`}>{notion === "created" ? "등록됨" : "등록 대기 (확정은 끝났습니다)"}</span>
+            </div>
+          </li>
+          <li>
+            <Mark name="mail" tone={mail === "sent" ? "good" : "warn"} />
+            <div>
+              <h3>본인 확인 메일</h3>
+              <span className={`${mail === "sent" ? "success" : "warning"} small`}>
+                <Link className="text-link" href={`/leave/annual/mail?id=${id}`}>
+                  {mail === "sent" ? "발송됨 · 메일 보기" : "연차대장 오픈 뒤 발송 · 메일 미리보기"}
+                </Link>
+              </span>
+            </div>
+          </li>
+        </ol>
+      </section>
+      <section className="completion-summary">
+        <div className="stack">
+          <h2>확정된 휴가</h2>
+          <Facts rows={[["사용 날짜", rangeFull(startOn, kind === "annual" ? endOn : startOn)], ["휴가 종류", KIND_TEXT[kind]], ["사용 일수", fmt(cost)]]} />
+        </div>
+        <div className="stack">
+          <h2>연차 잔여</h2>
+          <div className="rule">
+            <Facts rows={[["현재 남은 연차", fmt(before)], ["신청 뒤 남는 일수", fmt(before - cost)]]} />
+          </div>
+        </div>
+      </section>
+      <div className="actions">
+        <Link className="btn alt" href="/leave/annual">
+          오버뷰
+        </Link>
+        <Link className="btn" href="/leave/annual/history">
+          내 내역 보기
+        </Link>
+      </div>
+    </>
+  );
+}
+
+/* ===== 08 본인 확인 메일 ===== */
+export function MailView({ name, leave, remaining }: { name: string; leave: MyLeave; remaining: number }) {
+  return (
+    <>
+      <header className="mail-toolbar">
+        <Icon name="mail" />
+        <strong>사내 메일</strong>
+        <span>{name}</span>
+      </header>
+      <main className="mail-workspace">
+        <aside className="mail-inbox">
+          <h1>받은메일함</h1>
+          <div className="mail-selected" aria-current="true">
+            <div className="between">
+              <strong>연차대장</strong>
+              <time>미리보기</time>
+            </div>
+            <p>연차 신청이 확정되었습니다</p>
+          </div>
+        </aside>
+        <article className="mail-open">
+          <header>
+            <h2>연차 신청이 확정되었습니다</h2>
+            <div className="between">
+              <div>
+                <p>
+                  <strong>보낸 사람</strong> 아폴론이머시브웍스 연차대장
+                </p>
+                <p>
+                  <strong>받는 사람</strong> {name}
+                </p>
+              </div>
+            </div>
+          </header>
+          <div className="stack mail-letter">
+            <p>
+              {name}님, 안녕하세요.
+              <br />
+              신청하신 휴가가 확정되어 안내드립니다.
+            </p>
+            <div className="details stack">
+              <Facts rows={[["사용 날짜", rangeFull(leave.startOn, leave.endOn)], ["휴가 종류", KIND_TEXT[leave.type]], ["사용 일수", fmt(leave.days)]]} />
+              <div className="rule">
+                <Facts rows={[["현재 남은 연차", fmt(remaining + leave.days)], ["신청 뒤 남는 일수", fmt(remaining)]]} />
+              </div>
+            </div>
+            <p>휴가 일정은 노션 통합 캘린더에 등록되었습니다.</p>
+            <p className="muted small rule">아폴론이머시브웍스 · 사내 허브</p>
+            <div>
+              <Link className="btn alt" href="/leave/annual/history">
+                내 휴가 내역 보기
+              </Link>
+            </div>
+          </div>
+        </article>
+      </main>
+    </>
+  );
+}
+
+/* ===== 09 미래 내역 / 11 지난 내역 / 12 요청 보냄 ===== */
+function HistoryTabs({ tab, onTab }: { tab: "future" | "past"; onTab: (t: "future" | "past") => void }) {
+  return (
+    <nav className="history-tabs" aria-label="휴가 내역">
+      <a href="#future" aria-current={tab === "future" ? "page" : undefined} onClick={(e) => (e.preventDefault(), onTab("future"))}>
+        예정된 휴가
+      </a>
+      <a href="#past" aria-current={tab === "past" ? "page" : undefined} onClick={(e) => (e.preventDefault(), onTab("past"))}>
+        지난 휴가
+      </a>
+    </nav>
+  );
+}
+const DateBlock = ({ d }: { d: string }) => (
+  <div className="history-date">
+    <span className="small muted">{d.slice(0, 4)}년</span>
+    <strong>
+      {+d.slice(5, 7)}월 {+d.slice(8, 10)}일
+    </strong>
+  </div>
+);
+function PastList({ items, onRequest, highlight }: { items: MyLeave[]; onRequest?: (m: MyLeave) => void; highlight?: string | null }) {
+  return (
+    <ol className="history-list past-list">
+      {items.map((m) => (
+        <li key={m.id} className={`history-entry ${highlight === m.id ? "request-highlight" : ""}`}>
+          <DateBlock d={m.startOn} />
+          <article className="history-event">
+            <div>
+              <div className="row">
+                <h2>{KIND_TEXT[m.type]}</h2>
+                <span className="badge warn">
+                  <Icon name="lock" />
+                  잠김
+                </span>
+              </div>
+              <p>{rangeFull(m.startOn, m.endOn)}</p>
+              <strong>{fmt(m.days)}</strong>
+            </div>
+            <div className="actions">
+              {m.changeRequested ? (
+                <span className="badge good">요청됨</span>
+              ) : onRequest ? (
+                <button className="btn alt" type="button" onClick={() => onRequest(m)}>
+                  대표에게 요청
+                </button>
+              ) : null}
+            </div>
+          </article>
+        </li>
+      ))}
+    </ol>
+  );
+}
+export function HistoryView({ data, tab, onTab, toast, onCancel, onRequest, sent, onSentBack }: { data: AnnualOverview; tab: "future" | "past"; onTab: (t: "future" | "past") => void; toast: string | null; onCancel: (m: MyLeave) => void; onRequest: (m: MyLeave) => void; sent: string | null; onSentBack: () => void }) {
+  const future = data.mine.filter((m) => m.startOn >= data.asOf);
+  const past = data.mine.filter((m) => m.startOn < data.asOf).reverse();
+  if (sent) {
+    return (
+      <>
+        <Title h="대표에게 요청을 보냈어요" />
+        <section className="request-status">
+          <Mark name="mail" tone="good" />
+          <div className="stack">
+            <span className="badge good">요청됨</span>
+            <h2>대표에게 메일이 갔습니다</h2>
+            <p>대표가 요청을 처리하면 알려 드립니다.</p>
+          </div>
+        </section>
+        <section className="request-history stack">
+          <div className="between">
+            <h2>지난 휴가 기록</h2>
+            <button className="btn alt" type="button" onClick={onSentBack}>
+              지난 내역으로 돌아가기
+            </button>
+          </div>
+          <PastList items={past} highlight={sent} />
+        </section>
+      </>
+    );
+  }
+  return (
+    <>
+      <Title h="내 내역" p={[data.me.name, [data.me.dept, data.me.position].filter(Boolean).join(" ")].filter(Boolean).join(" · ")} />
+      <HistoryTabs tab={tab} onTab={onTab} />
+      {tab === "future" ? (
+        <>
+          <p className="muted history-help">휴가 당일까지 직접 수정하거나 취소할 수 있습니다.</p>
+          {toast ? (
+            <p className="toast" role="status">
+              {toast}
+            </p>
+          ) : null}
+          {future.length === 0 ? (
+            <p className="card muted">예정된 휴가가 없습니다.</p>
+          ) : (
+            <ol className="history-list">
+              {future.map((m) => (
+                <li key={m.id} className="history-entry">
+                  <DateBlock d={m.startOn} />
+                  <article className="history-event">
+                    <div>
+                      <div className="row">
+                        <h2>{KIND_TEXT[m.type]}</h2>
+                        <span className="badge good">확정됨</span>
+                      </div>
+                      <p>{rangeFull(m.startOn, m.endOn)}</p>
+                      <strong>{fmt(m.days)}</strong>
+                    </div>
+                    <div className="actions">
+                      {m.type === "birthday_half" ? null : (
+                        <Link className="btn alt" href={`/leave/annual/new?edit=${m.id}`}>
+                          수정
+                        </Link>
+                      )}
+                      <button className="btn danger-outline" type="button" onClick={() => onCancel(m)}>
+                        취소
+                      </button>
+                    </div>
+                  </article>
+                </li>
+              ))}
+            </ol>
+          )}
+        </>
+      ) : (
+        <>
+          <div className="notice warn">
+            <Icon name="lock" />
+            <p>지난 휴가 기록은 대표만 수정할 수 있습니다. 수정이 필요하면 해당 기록에서 대표에게 요청해 주세요.</p>
+          </div>
+          {past.length === 0 ? <p className="card muted" style={{ marginTop: 16 }}>지난 휴가가 없습니다.</p> : <PastList items={past} onRequest={onRequest} />}
+        </>
+      )}
+    </>
+  );
+}
+
+/* ===== 10 취소 확인 (창) ===== */
+export function CancelDialog({ target, busy, onKeep, onConfirm }: { target: MyLeave | null; busy: boolean; onKeep: () => void; onConfirm: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const d = ref.current;
+    if (!d) return;
+    if (target && !d.open) d.showModal();
+    if (!target && d.open) d.close();
+  }, [target]);
+  return (
+    <dialog ref={ref} className="card cancel-dialog" aria-labelledby="cancel-title" onClose={onKeep}>
+      {target ? (
+        <div className="stack">
+          <Mark name="warn" tone="warn" />
+          <h2 id="cancel-title">휴가를 취소할까요?</h2>
+          <div className="details">
+            <strong>
+              {KIND_TEXT[target.type]} · {fmt(target.days)}
+            </strong>
+            <p>{rangeFull(target.startOn, target.endOn)}</p>
+          </div>
+          <p>
+            취소하면 차감 일수가 잔여 연차에 돌아옵니다.
+            <br />
+            <strong>취소는 되돌릴 수 없습니다.</strong>
+          </p>
+          <div className="actions">
+            <button className="btn alt" type="button" onClick={onKeep} disabled={busy}>
+              그대로 두기
+            </button>
+            <button className="btn danger" type="button" onClick={onConfirm} disabled={busy}>
+              {busy ? "취소하는 중" : "취소하기"}
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </dialog>
+  );
+}

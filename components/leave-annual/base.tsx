@@ -1,0 +1,202 @@
+"use client";
+
+// 연차대장 공통 부품 (시안: UI설계/01_연차반차/00_디자인시스템). 스타일은 app/leave/annual/leave-ui.css (.lv 안에서만 적용).
+import Link from "next/link";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { dateFull, monthGrid, type AnnualOverview, type CalCell } from "@/lib/leave/annual";
+
+/* ---------- 아이콘 (시안과 같은 선 아이콘) ---------- */
+const P = {
+  logo: <path d="M3 19 12 4l9 15H3Zm5 0 4-7 4 7" />,
+  overview: <path d="M4 4h6v6H4z M14 4h6v6h-6z M4 14h6v6H4z M14 14h6v6h-6z" />,
+  plus: <path d="M12 5v14M5 12h14" />,
+  list: <path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />,
+  calendar: <path d="M4 6h16v14H4zM8 3v6m8-6v6M4 11h16" />,
+  check: <path d="m5 12 4 4L19 6" />,
+  right: <path d="m10 6 6 6-6 6" />,
+  left: <path d="m14 6-6 6 6 6" />,
+  info: <path d="M12 11v5m0-8h.01M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Z" />,
+  warn: <path d="M12 4 3 20h18L12 4Zm0 6v5m0 3h.01" />,
+  mail: <path d="M3 5h18v14H3zM3 6l9 7 9-7" />,
+  lock: (
+    <>
+      <rect x="5" y="10" width="14" height="10" rx="2" />
+      <path d="M8 10V7a4 4 0 0 1 8 0v3" />
+    </>
+  ),
+  more: <path d="M4 12h16M4 6h16M4 18h16" />
+};
+export type IconName = keyof typeof P;
+export function Icon({ name }: { name: IconName }) {
+  return (
+    <svg className="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {P[name]}
+    </svg>
+  );
+}
+export function Mark({ name, tone }: { name: IconName; tone?: "good" | "warn" }) {
+  return (
+    <span className={`mark ${tone ?? ""}`}>
+      <Icon name={name} />
+    </span>
+  );
+}
+
+/* ---------- 자료 (한 번 불러 모든 화면이 나눠 쓴다) ---------- */
+type Ctx = { data: AnnualOverview | null; error: string | null; reload: () => Promise<void>; crumb: string; setCrumb: (c: string) => void };
+const AnnualCtx = createContext<Ctx | null>(null);
+export const useAnnual = (): Ctx => {
+  const c = useContext(AnnualCtx);
+  if (!c) throw new Error("AnnualProvider 밖에서 쓸 수 없습니다");
+  return c;
+};
+/** 화면 위쪽 이동 경로 글자 */
+export function useCrumb(text: string) {
+  const { setCrumb } = useAnnual();
+  useEffect(() => setCrumb(text), [setCrumb, text]);
+}
+
+export function AnnualProvider({ children, preset }: { children: (ctx: Ctx) => ReactNode; preset?: AnnualOverview }) {
+  const [data, setData] = useState<AnnualOverview | null>(preset ?? null);
+  const [error, setError] = useState<string | null>(null);
+  const [crumb, setCrumb] = useState("");
+  const reload = async () => {
+    if (preset) return;
+    const res = await fetch("/api/leave/annual/overview", { credentials: "same-origin" });
+    if (res.status === 403) return setError("아직 공개 전입니다. (오픈 전에는 대표만 볼 수 있습니다)");
+    if (!res.ok) return setError("불러오지 못했습니다.");
+    setError(null);
+    setData((await res.json()) as AnnualOverview);
+  };
+  useEffect(() => {
+    void reload();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const ctx: Ctx = { data, error, reload, crumb, setCrumb };
+  return <AnnualCtx.Provider value={ctx}>{children(ctx)}</AnnualCtx.Provider>;
+}
+
+/* ---------- 껍데기: 왼쪽 메뉴 + 위 줄 + 본문 ---------- */
+export type NavKey = "overview" | "new" | "history";
+export function Shell({ active, data, crumb, children }: { active: NavKey | null; data: AnnualOverview; crumb: string; children: ReactNode }) {
+  const me = data.me;
+  return (
+    <div className="shell">
+      <aside className="side">
+        <div className="brand">
+          <span className="mark">
+            <Icon name="logo" />
+          </span>
+          <strong>아폴론이머시브웍스</strong>
+        </div>
+        <p className="navlabel small muted">연차대장</p>
+        <nav className="nav" aria-label="연차대장">
+          <Link href="/leave/annual" className={active === "overview" ? "active" : ""}>
+            <Icon name="overview" />
+            오버뷰
+          </Link>
+          <Link href="/leave/annual/new" className={active === "new" ? "active" : ""}>
+            <Icon name="plus" />
+            신청
+          </Link>
+          <Link href="/leave/annual/history" className={active === "history" ? "active" : ""}>
+            <Icon name="list" />내 내역
+          </Link>
+          <Link href="/leave/apply">
+            <Icon name="more" />
+            경조 · 병가 · 휴일 근무
+          </Link>
+        </nav>
+        <div className="profile">
+          <span className="avatar">{me.name.slice(0, 1)}</span>
+          <div>
+            <strong>{me.name}</strong>
+            <div className="small muted">{[me.dept, me.position].filter(Boolean).join(" ")}</div>
+          </div>
+        </div>
+      </aside>
+      <div>
+        <header className="top">
+          <div>
+            <span className="muted">연차대장</span>
+            <b>{crumb}</b>
+          </div>
+          <span className="row muted small">
+            <Icon name="calendar" />
+            {dateFull(data.asOf)}
+          </span>
+        </header>
+        <main className="content">{children}</main>
+      </div>
+    </div>
+  );
+}
+
+/* ---------- 달력 ---------- */
+export type CellView = { cls?: string; content?: ReactNode; onClick?: () => void; pressed?: boolean; title?: string };
+export function Calendar({
+  year,
+  month,
+  onMonth,
+  today,
+  holidays,
+  cellFor,
+  select
+}: {
+  year: number;
+  month: number;
+  onMonth: (y: number, m: number) => void;
+  today: string;
+  holidays: Map<string, string | null>;
+  cellFor: (c: CalCell, isHoliday: boolean) => CellView;
+  select?: boolean;
+}) {
+  const prev = month === 1 ? [year - 1, 12] : [year, month - 1];
+  const next = month === 12 ? [year + 1, 1] : [year, month + 1];
+  return (
+    <div>
+      <div className="calhead between">
+        <h2>
+          {year}년 {month}월
+        </h2>
+        <span className="row">
+          <button type="button" className="btn alt" aria-label="이전 달" onClick={() => onMonth(prev[0], prev[1])} style={{ minHeight: 32, padding: "4px 8px" }}>
+            <Icon name="left" />
+          </button>
+          <span className="badge">{+today.slice(5, 7)}월 {+today.slice(8, 10)}일 기준</span>
+          <button type="button" className="btn alt" aria-label="다음 달" onClick={() => onMonth(next[0], next[1])} style={{ minHeight: 32, padding: "4px 8px" }}>
+            <Icon name="right" />
+          </button>
+        </span>
+      </div>
+      <div className="week">
+        {["월", "화", "수", "목", "금", "토", "일"].map((w) => (
+          <span key={w}>{w}</span>
+        ))}
+      </div>
+      <div className="days">
+        {monthGrid(year, month).map((c) => {
+          const isHol = holidays.has(c.date);
+          const v = cellFor(c, isHol);
+          const cls = ["day", select ? "selcal" : "", c.out ? "out" : "", c.weekend || isHol ? "holiday" : "", c.date === today ? "today" : "", v.cls ?? ""].filter(Boolean).join(" ");
+          const inner = (
+            <>
+              <span className="date">{c.day}</span>
+              {isHol && holidays.get(c.date) ? <span className="small">{holidays.get(c.date)}</span> : null}
+              {v.content}
+            </>
+          );
+          return v.onClick ? (
+            <button key={c.date} type="button" className={cls} aria-pressed={v.pressed ?? false} onClick={v.onClick} title={v.title}>
+              {inner}
+            </button>
+          ) : (
+            <div key={c.date} className={cls} aria-disabled="true" title={v.title}>
+              {inner}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

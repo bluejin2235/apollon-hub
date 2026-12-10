@@ -81,6 +81,7 @@ export default function LeaveLedgerPage() {
       <div className="flex flex-wrap items-baseline gap-3">
         <h1 className="text-xl font-bold text-slate-900">연차대장</h1>
         <span className="rounded bg-purple-100 px-2 py-0.5 text-xs text-purple-700">오픈 전 · 대표만 보임</span>
+        <Link href="/leave/annual" className="rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white">연차·반차 (새 화면)</Link>
         <Link href="/leave/apply" className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white">신청하기</Link>
         <Link href="/leave/admin" className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700">대표 관리</Link>
         <Link href="/leave/projects" className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700">프로젝트 리스트</Link>

@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { leaveMailLive, sendLeaveConfirmedMail } from "@/lib/leave/mail";
 import { isLeaveCeo, requireLeaveUser } from "@/lib/leave/access";
 import { getCalendarSink } from "@/lib/leave/notion-sink";
 import { kstToday, loadLedger } from "@/lib/leave/ledger-db";
@@ -157,11 +159,16 @@ export async function POST(request: NextRequest) {
   if (error || !row) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
 
   // 노션 일정 (실패해도 신청은 확정. 나중에 다시 보낼 수 있게 notion_page_id 가 비어 있음으로 남는다)
-  let notion: "created" | "failed" = "created";
+  const notion = await createNotionEvent(gate.admin, targetId, gate.user.email, type, startOn, endOn, String(row.id));
+  await mailConfirmed(gate.admin, targetId, type, startOn, endOn, days, false);
+  return NextResponse.json({ ok: true, id: row.id, days, startOn, endOn, warnNegative, notion, mail: leaveMailLive() ? "sent" : "off" });
+}
+
+async function createNotionEvent(admin: SupabaseClient, targetId: string, email: string | null | undefined, type: LeaveType, startOn: string, endOn: string, rowId: string): Promise<"created" | "failed"> {
   try {
-    const { data: staff } = await gate.admin.from("leave_staff").select("notion_user_id").eq("user_id", targetId).maybeSingle();
-    const { data: prof } = await gate.admin.from("profiles").select("name").eq("id", targetId).maybeSingle();
-    const name = String(prof?.name ?? gate.user.email?.split("@")[0] ?? "");
+    const { data: staff } = await admin.from("leave_staff").select("notion_user_id").eq("user_id", targetId).maybeSingle();
+    const { data: prof } = await admin.from("profiles").select("name").eq("id", targetId).maybeSingle();
+    const name = String(prof?.name ?? email?.split("@")[0] ?? "");
     const r = await getCalendarSink().create({
       title: `${name} ${LEAVE_TYPE_LABEL[type]}`,
       start: startOn,
@@ -169,14 +176,97 @@ export async function POST(request: NextRequest) {
       leaveType: type,
       attendeeNotionUserId: (staff?.notion_user_id as string | null) ?? null
     });
-    await gate.admin.from("leave_requests").update({ notion_page_id: r.pageId }).eq("id", row.id);
+    await admin.from("leave_requests").update({ notion_page_id: r.pageId }).eq("id", rowId);
     // 일정을 만드는 사이에 취소됐으면 방금 만든 일정을 바로 거둔다
-    const { data: now } = await gate.admin.from("leave_requests").select("status").eq("id", row.id).maybeSingle();
+    const { data: now } = await admin.from("leave_requests").select("status").eq("id", rowId).maybeSingle();
     if (now?.status === "cancelled") await getCalendarSink().cancel(r.pageId).catch(() => undefined);
+    return "created";
   } catch {
-    notion = "failed";
+    return "failed";
   }
-  return NextResponse.json({ ok: true, id: row.id, days, startOn, endOn, warnNegative, notion });
+}
+
+/** 본인 확인 메일 (연차·반차·생일 반차만). 실패해도 신청은 그대로. */
+async function mailConfirmed(admin: SupabaseClient, targetId: string, type: LeaveType, startOn: string, endOn: string, days: number, edited: boolean): Promise<void> {
+  if (!(type === "annual" || type === "half_am" || type === "half_pm" || type === "birthday_half")) return;
+  try {
+    const ledger = await loadLedger(admin, targetId, kstToday()).catch(() => null);
+    await sendLeaveConfirmedMail(admin, targetId, { type, startOn, endOn, days, remainingAfter: ledger?.totalRemaining ?? 0, edited });
+  } catch {
+    /* 메일 실패는 신청을 막지 않는다 */
+  }
+}
+
+/**
+ * 수정 (시안 09 「수정」): 오늘 포함 미래 날짜는 본인이 고치고, 지난 날짜는 대표만. 연차·반차·오전/오후 반차 안에서 종류와 날짜를 바꾼다.
+ * 겹침·입사 1년 미만 발생분·마이너스 동의 검사는 새로 신청할 때와 같다 (자기 자신은 빼고 본다). 노션 일정은 지우고 새로 만든다.
+ */
+export async function PATCH(request: NextRequest) {
+  const gate = await requireLeaveUser(request);
+  if ("error" in gate) return gate.error;
+  let body: Record<string, unknown>;
+  try {
+    body = (await request.json()) as Record<string, unknown>;
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+  }
+  const id = String(body.id ?? "");
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: "id 형식" }, { status: 400 });
+  const type = String(body.leaveType ?? "") as LeaveType;
+  if (type !== "annual" && type !== "half_am" && type !== "half_pm") return NextResponse.json({ error: "신청 종류가 올바르지 않습니다." }, { status: 400 });
+  const startOn = String(body.startOn ?? "");
+  const endOn = type === "annual" ? String(body.endOn ?? startOn) : startOn;
+  if (!DATE_RE.test(startOn) || !DATE_RE.test(endOn)) return NextResponse.json({ error: "날짜 형식" }, { status: 400 });
+
+  const { data: cur } = await gate.admin.from("leave_requests").select("id, user_id, leave_type, start_on, days, status, notion_page_id").eq("id", id).maybeSingle();
+  if (!cur || cur.status !== "confirmed") return NextResponse.json({ error: "없거나 이미 취소됨" }, { status: 404 });
+  const ceo = await isLeaveCeo(gate.admin, gate.user);
+  if (!ceo && cur.user_id !== gate.user.id) return NextResponse.json({ error: "본인 휴가만 고칠 수 있습니다." }, { status: 403 });
+  if (!(["annual", "half_am", "half_pm"] as string[]).includes(String(cur.leave_type))) return NextResponse.json({ error: "이 종류는 여기서 고칠 수 없습니다." }, { status: 400 });
+  const today = kstToday();
+  if (!ceo && (String(cur.start_on) < today || startOn < today)) return NextResponse.json({ error: "지난 날짜는 수정할 수 없습니다. 대표에게 요청해 주세요." }, { status: 403 });
+  const targetId = String(cur.user_id);
+
+  const { data: hol } = await gate.admin.from("leave_holidays").select("holiday_on");
+  const holidays = new Set((hol ?? []).map((h) => String(h.holiday_on)));
+  const days = requestDays(type, startOn, endOn, holidays);
+  if (days === null) return NextResponse.json({ error: "쉴 수 있는 평일이 없거나 날짜가 맞지 않습니다 (반차는 하루만)." }, { status: 400 });
+
+  const { data: dup } = await gate.admin.from("leave_requests").select("id").eq("user_id", targetId).eq("status", "confirmed").neq("id", id).lte("start_on", endOn).gte("end_on", startOn).limit(1);
+  if (dup && dup.length > 0) return NextResponse.json({ error: "같은 날짜에 이미 신청한 휴가가 있습니다." }, { status: 409 });
+
+  const { data: st } = await gate.admin.from("leave_staff").select("hire_date").eq("user_id", targetId).maybeSingle();
+  const hire = st?.hire_date ? String(st.hire_date) : null;
+  const accrued = hire ? accruedMonthly(hire, startOn) : null;
+  if (accrued !== null) {
+    const { data: used } = await gate.admin.from("leave_requests").select("days").eq("user_id", targetId).eq("status", "confirmed").neq("id", id).in("leave_type", ["annual", "half_am", "half_pm"]);
+    const usedDays = (used ?? []).reduce((a, x) => a + Number(x.days ?? 0), 0);
+    if (usedDays + days > accrued) {
+      return NextResponse.json({ error: `입사 1년 미만은 입사일 기준 매달 1일씩 생긴 연차만 쓸 수 있습니다 (${startOn} 기준 생긴 ${accrued.toFixed(2)}일, 사용 ${usedDays.toFixed(2)}일). 아직 안 생긴 연차는 미리 쓸 수 없습니다.`, code: "not_accrued" }, { status: 400 });
+    }
+  }
+
+  // 마이너스 확인: 지금 장부에는 이 건이 이미 빠져 있으므로 옛 일수를 돌려놓고 새 일수를 뺀다
+  const ledger = await loadLedger(gate.admin, targetId, today).catch(() => null);
+  const warnNegative = !!ledger && ledger.totalRemaining + Number(cur.days) - days < 0;
+  if (warnNegative && body.negativeConsent !== true) {
+    return NextResponse.json({ error: "마이너스 일수는 급여에서 공제합니다. 확인(동의)하면 수정할 수 있습니다.", code: "negative_consent_required" }, { status: 400 });
+  }
+
+  const { error } = await gate.admin
+    .from("leave_requests")
+    .update({ leave_type: type, start_on: startOn, end_on: endOn, days, ...(warnNegative ? { negative_consent_at: new Date().toISOString() } : {}) })
+    .eq("id", id)
+    .eq("status", "confirmed");
+  if (error?.code === "23505") return NextResponse.json({ error: "같은 날짜에 이미 신청한 휴가가 있습니다." }, { status: 409 });
+  if (error) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
+
+  // 노션: 옛 일정은 거두고 새 일정을 만든다
+  if (cur.notion_page_id) await getCalendarSink().cancel(String(cur.notion_page_id)).catch(() => undefined);
+  await gate.admin.from("leave_requests").update({ notion_page_id: null }).eq("id", id);
+  const notion = await createNotionEvent(gate.admin, targetId, gate.user.email, type, startOn, endOn, id);
+  await mailConfirmed(gate.admin, targetId, type, startOn, endOn, days, true);
+  return NextResponse.json({ ok: true, id, days, startOn, endOn, warnNegative, notion, mail: leaveMailLive() ? "sent" : "off" });
 }
 
 /** 취소: 확정 취소 + 노션 일정 삭제(보관). 본인 것 또는 내가 대신 신청한 것만. */
