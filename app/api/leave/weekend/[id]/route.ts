@@ -2,15 +2,15 @@ import { NextRequest, NextResponse } from "next/server";
 import { isLeaveCeo, requireLeaveUser } from "@/lib/leave/access";
 import { getCalendarSink } from "@/lib/leave/notion-sink";
 import { kstToday } from "@/lib/leave/ledger-db";
-import { bothApproved, canApproveSeat, completeWeekend, type Seat } from "@/lib/leave/rules";
+import { completeWeekend } from "@/lib/leave/rules";
 
 export const runtime = "nodejs";
 type Ctx = { params: Promise<{ id: string }> };
 
 /**
  * 주말근무 한 건 처리. body.action:
- *  approve_sv | approve_leader — SV·조직장(신청자가 그 자리 본인이면 대표) 승인. 둘 다 되면 approved.
- *  reject — 승인 권한자 중 하나가 거절 · cancel — 신청자 본인 취소(근무 전)
+ *  approve | reject — 대표이사만 (SV·CD·조직장은 알림만 받는다). 옛 이름 approve_sv·approve_leader 도 approve 로 받는다.
+ *  cancel — 신청자 본인 취소 (근무일 포함 미래만 — 지난 날짜는 대표에게 요청, 대표만 취소)
  *  complete — 신청자가 근무 뒤 시간·내용을 기록 (approved 일 때만) → 리프레시 지급 → 노션 일정
  */
 export async function POST(request: NextRequest, ctx: Ctx) {
@@ -31,47 +31,41 @@ export async function POST(request: NextRequest, ctx: Ctx) {
   const me = gate.user.id;
   const now = new Date().toISOString();
 
-  if (action === "approve_sv" || action === "approve_leader" || action === "reject") {
+  if (action === "approve" || action === "approve_sv" || action === "approve_leader" || action === "reject") {
+    // 승인·반려는 대표이사만 한다 (블루진 12-10). SV·CD·조직장은 알림만 받는다.
     if (w.status !== "requested") return NextResponse.json({ error: "승인 대기 상태가 아닙니다" }, { status: 409 });
-    const { data: staff } = await admin.from("leave_staff").select("leader_id").eq("user_id", w.user_id).maybeSingle();
-    // SV 는 프로젝트마다 다르므로 신청 건에 신청자가 고른 사람, 조직장은 직원별 고정
-    const line = { svId: (w.sv_id as string | null) ?? null, leaderId: (staff?.leader_id as string | null) ?? null };
-    const ceo = await isLeaveCeo(gate.admin, gate.user);
-    const ok = (s: Seat) => canApproveSeat(s, w.user_id as string, me, ceo, line);
+    const ceo = await isLeaveCeo(admin, gate.user);
+    if (!ceo || w.user_id === me) return NextResponse.json({ error: "승인·반려는 대표이사만 할 수 있습니다" }, { status: 403 });
     if (action === "reject") {
-      if (!ok("sv") && !ok("leader")) return NextResponse.json({ error: "승인 권한이 없습니다" }, { status: 403 });
       await admin.from("leave_weekend_work").update({ status: "rejected" }).eq("id", id).eq("status", "requested");
       return NextResponse.json({ ok: true, status: "rejected" });
     }
-    const seat: Seat = action === "approve_sv" ? "sv" : "leader";
-    if (!ok(seat)) return NextResponse.json({ error: "이 자리를 승인할 권한이 없습니다" }, { status: 403 });
-    const patch = seat === "sv" ? { sv_approved_by: me, sv_approved_at: now } : { leader_approved_by: me, leader_approved_at: now };
-    const merged = {
-      sv_approved_at: seat === "sv" ? now : (w.sv_approved_at as string | null),
-      leader_approved_at: seat === "leader" ? now : (w.leader_approved_at as string | null)
-    };
-    const status = bothApproved(merged) ? "approved" : "requested";
-    const { error } = await admin.from("leave_weekend_work").update({ ...patch, status }).eq("id", id).eq("status", "requested");
+    const { error } = await admin
+      .from("leave_weekend_work")
+      .update({ status: "approved", sv_approved_by: me, sv_approved_at: now, leader_approved_by: me, leader_approved_at: now })
+      .eq("id", id)
+      .eq("status", "requested");
     if (error) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
-    // 두 승인이 동시에 들어와 서로의 승인 시각을 못 본 경우를 바로잡는다: 다시 읽어 둘 다 찼으면 승인됨으로
-    const { data: fresh } = await admin.from("leave_weekend_work").select("sv_approved_at, leader_approved_at, status").eq("id", id).maybeSingle();
-    if (fresh && fresh.status === "requested" && bothApproved(fresh as { sv_approved_at: string | null; leader_approved_at: string | null })) {
-      await admin.from("leave_weekend_work").update({ status: "approved" }).eq("id", id).eq("status", "requested");
-      return NextResponse.json({ ok: true, status: "approved" });
-    }
-    return NextResponse.json({ ok: true, status });
+    return NextResponse.json({ ok: true, status: "approved" });
   }
 
+  const isCeo = await isLeaveCeo(admin, gate.user);
+  if (action === "cancel" && isCeo && w.user_id !== me) {
+    // 대표는 지난 기록도 고친다
+    await admin.from("leave_weekend_work").update({ status: "cancelled" }).eq("id", id).in("status", ["requested", "approved"]);
+    return NextResponse.json({ ok: true, status: "cancelled" });
+  }
   if (w.user_id !== me) return NextResponse.json({ error: "본인 신청만 처리할 수 있습니다" }, { status: 403 });
 
   if (action === "cancel") {
+    if (String(w.work_on) < kstToday() && !isCeo) return NextResponse.json({ error: "지난 날짜는 수정할 수 없습니다. 대표에게 요청해 주세요." }, { status: 403 });
     if (w.status !== "requested" && w.status !== "approved") return NextResponse.json({ error: "취소할 수 없는 상태" }, { status: 409 });
     await admin.from("leave_weekend_work").update({ status: "cancelled" }).eq("id", id).in("status", ["requested", "approved"]);
     return NextResponse.json({ ok: true, status: "cancelled" });
   }
 
   if (action === "complete") {
-    if (w.status !== "approved") return NextResponse.json({ error: "SV·조직장 승인이 끝난 건만 기록할 수 있습니다" }, { status: 409 });
+    if (w.status !== "approved") return NextResponse.json({ error: "대표 승인이 끝난 건만 기록할 수 있습니다" }, { status: 409 });
     if (String(w.work_on) > kstToday()) return NextResponse.json({ error: "근무일이 지난 뒤에 기록할 수 있습니다" }, { status: 409 });
     const hours = Number(body.hours);
     const note = String(body.note ?? "").trim().slice(0, 500);

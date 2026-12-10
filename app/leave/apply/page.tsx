@@ -26,6 +26,7 @@ async function api<T>(url: string, init?: RequestInit): Promise<{ ok: boolean; d
 const post = (url: string, body: unknown) => api<{ error?: string } & Record<string, unknown>>(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
 export default function ApplyPage() {
+  const today = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10); // 한국 날짜 (지난 날짜는 본인 수정 불가)
   const [reqs, setReqs] = useState<Req[]>([]);
   const [mine, setMine] = useState<Weekend[]>([]);
   const [forApproval, setForApproval] = useState<Weekend[]>([]);
@@ -108,7 +109,7 @@ export default function ApplyPage() {
               <b>{fmtDays(r.days)}일</b>
               {r.leave_type.startsWith("sick") ? <span className="text-xs text-slate-500">{r.annual_days === null ? "대표가 나누는 중" : `연차 ${fmtDays(r.annual_days)} + 병가 ${fmtDays(r.sick_days)} (급여 ${Math.round(Number(r.sick_pay_ratio ?? 0) * 100)}%)`}{r.reason ? ` · ${r.reason}` : ""}</span> : null}
               <span className="text-xs text-slate-400">{r.status === "cancelled" ? "취소됨" : ""}</span>
-              {r.status === "confirmed" ? <button className="ml-auto text-xs text-rose-600 underline" onClick={() => void api(`/api/leave/requests?id=${r.id}`, { method: "DELETE" }).then(load)}>취소</button> : null}
+              {r.status === "confirmed" && r.start_on >= today ? <button className="ml-auto text-xs text-rose-600 underline" onClick={() => void api(`/api/leave/requests?id=${r.id}`, { method: "DELETE" }).then(load)}>취소</button> : null}
             </li>
           ))}
         </ul>
@@ -171,9 +172,9 @@ export default function ApplyPage() {
                 <b>{w.work_on}</b>
                 <span className="text-xs text-slate-600">{w.project ? `[${w.project}] ` : ""}{w.reason}</span>
                 <span className="rounded bg-slate-100 px-2 py-0.5 text-xs">{WSTATUS[w.status] ?? w.status}</span>
-                <span className="text-[11px] text-slate-400">SV {w.sv_approved_at ? "✓" : "—"} · 조직장 {w.leader_approved_at ? "✓" : "—"}</span>
+                <span className="text-[11px] text-slate-400">SV·CD·조직장은 알림만 받습니다</span>
                 {w.status === "done" ? <span className="text-xs text-emerald-700">{w.hours}시간 → 리프레시 {fmtDays(w.refresh_days)}일 (소멸 {w.expires_on})</span> : null}
-                {w.status === "requested" || w.status === "approved" ? <button className="ml-auto text-xs text-rose-600 underline" onClick={() => void act(w.id, "cancel")}>취소</button> : null}
+                {(w.status === "requested" || w.status === "approved") && w.work_on >= today ? <button className="ml-auto text-xs text-rose-600 underline" onClick={() => void act(w.id, "cancel")}>취소</button> : null}
               </div>
               {w.status === "approved" ? (
                 <div className="mt-2 flex flex-wrap gap-2">
@@ -197,9 +198,8 @@ export default function ApplyPage() {
                 <span className="text-xs text-slate-600">{w.reason}</span>
                 <span className="text-[11px] text-slate-400">SV {w.sv_approved_at ? "✓" : "—"} · 조직장 {w.leader_approved_at ? "✓" : "—"}</span>
                 <span className="ml-auto flex gap-2">
-                  {!w.sv_approved_at ? <button className="rounded bg-purple-600 px-2 py-1 text-xs text-white" onClick={() => void act(w.id, "approve_sv")}>SV 승인</button> : null}
-                  {!w.leader_approved_at ? <button className="rounded bg-purple-600 px-2 py-1 text-xs text-white" onClick={() => void act(w.id, "approve_leader")}>조직장 승인</button> : null}
-                  <button className="rounded border border-rose-300 px-2 py-1 text-xs text-rose-600" onClick={() => void act(w.id, "reject")}>거절</button>
+                  <button className="rounded bg-purple-600 px-2 py-1 text-xs text-white" onClick={() => void act(w.id, "approve")}>승인</button>
+                  <button className="rounded border border-rose-300 px-2 py-1 text-xs text-rose-600" onClick={() => void act(w.id, "reject")}>반려</button>
                 </span>
               </li>
             ))}

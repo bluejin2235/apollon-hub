@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireLeaveUser } from "@/lib/leave/access";
+import { isLeaveCeo, requireLeaveUser } from "@/lib/leave/access";
 import { getCalendarSink } from "@/lib/leave/notion-sink";
 import { kstToday, loadLedger } from "@/lib/leave/ledger-db";
 import { congratsPlan } from "@/lib/leave/congrats";
@@ -163,11 +163,18 @@ export async function DELETE(request: NextRequest) {
   if ("error" in gate) return gate.error;
   const id = request.nextUrl.searchParams.get("id") ?? "";
   if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: "id 형식" }, { status: 400 });
-  const { data, error } = await gate.admin
+  // 수정 규칙 (블루진 12-10): 오늘 포함 미래 날짜는 본인이 취소, 지난 날짜는 대표만
+  const ceo = await isLeaveCeo(gate.admin, gate.user);
+  if (!ceo) {
+    const { data: cur } = await gate.admin.from("leave_requests").select("start_on").eq("id", id).maybeSingle();
+    if (cur && String(cur.start_on) < kstToday()) return NextResponse.json({ error: "지난 날짜는 수정할 수 없습니다. 대표에게 요청해 주세요." }, { status: 403 });
+  }
+  let q = gate.admin
     .from("leave_requests")
     .update({ status: "cancelled" })
-    .eq("id", id)
-    .or(`user_id.eq.${gate.user.id},registered_by.eq.${gate.user.id}`)
+    .eq("id", id);
+  if (!ceo) q = q.or(`user_id.eq.${gate.user.id},registered_by.eq.${gate.user.id}`);
+  const { data, error } = await q
     .eq("status", "confirmed")
     .select("notion_page_id");
   if (error) return NextResponse.json({ error: "취소하지 못했습니다" }, { status: 500 });
