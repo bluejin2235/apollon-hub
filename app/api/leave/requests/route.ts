@@ -134,30 +134,30 @@ export async function POST(request: NextRequest) {
 
   // 1년 미만 입사자: 입사일 기준 매달 1일씩 생긴 만큼만 쓴다. 아직 안 생긴 연차는 미리 당겨 쓸 수 없고 마이너스도 안 된다 (취업규칙 대조 결정 5).
   const deducts = type === "annual" || type === "half_am" || type === "half_pm";
+  let firstYear = false; // 입사 1년 미만
+  let firstYearHire: string | null = null;
   if (deducts) {
     const { data: st } = await gate.admin.from("leave_staff").select("hire_date").eq("user_id", targetId).maybeSingle();
     const hire = st?.hire_date ? String(st.hire_date) : null;
-    const accrued = hire ? accruedMonthly(hire, startOn) : null;
-    if (accrued !== null) {
-      const { data: used } = await gate.admin
-        .from("leave_requests").select("days").eq("user_id", targetId).eq("status", "confirmed").in("leave_type", ["annual", "half_am", "half_pm"]);
-      const usedDays = (used ?? []).reduce((a, x) => a + Number(x.days ?? 0), 0);
-      if (usedDays + days > accrued) {
-        return NextResponse.json({ error: `입사 1년 미만은 입사일 기준 매달 1일씩 생긴 연차만 쓸 수 있습니다 (${startOn} 기준 생긴 ${accrued.toFixed(2)}일, 사용 ${usedDays.toFixed(2)}일). 아직 안 생긴 연차는 미리 쓸 수 없습니다.`, code: "not_accrued" }, { status: 400 });
-      }
+    firstYear = !!hire && accruedMonthly(hire, startOn) !== null;
+    firstYearHire = firstYear ? hire : null;
+    if (hire && firstYear) {
+      const bad = await accrualViolation(gate.admin, targetId, hire, { date: startOn, endOn, days });
+      if (bad) return NextResponse.json({ error: `입사 1년 미만은 입사일 기준 매달 1일씩 생긴 연차만 쓸 수 있습니다 (${bad.date} 기준 생긴 ${bad.accrued.toFixed(2)}일, 그날까지 사용 ${bad.used.toFixed(2)}일). 아직 안 생긴 연차는 미리 쓸 수 없습니다.`, code: "not_accrued" }, { status: 400 });
     }
   }
 
-  // 마이너스: 급여에서 공제됨을 확인(동의)해야 신청된다. 동의 시각을 남긴다 (취업규칙 대조 결정 6).
+  // 마이너스: 사용일 기준으로 이 신청 때문에 마이너스가 늘어나는지 본다 (만료되는 리프레시·미래 예약 반영). 늘어나면 급여 공제 동의가 있어야 신청된다 (취업규칙 대조 결정 6).
   let warnNegative = false;
   if (deducts) {
-    let ledger: Awaited<ReturnType<typeof loadLedger>>;
     try {
-      ledger = await loadLedger(gate.admin, targetId, kstToday());
+      const before = await loadLedger(gate.admin, targetId, kstToday());
+      const after = await loadLedger(gate.admin, targetId, kstToday(), { extraUses: [{ id: "new", date: startOn, days }] });
+      warnNegative = (after?.debt ?? 0) > (before?.debt ?? 0);
     } catch {
       return NextResponse.json({ error: "연차 잔여를 확인하지 못했습니다. 잠시 뒤 다시 시도해 주세요." }, { status: 500 }); // 조회 실패는 동의 검사를 통과시키지 않는다
     }
-    warnNegative = (ledger ? ledger.totalRemaining : 0) - days < 0; // 장부가 비어 있으면 남은 연차 0일로 본다
+    if (warnNegative && firstYear) return NextResponse.json({ error: "입사 1년 미만은 마이너스 연차를 신청할 수 없습니다.", code: "not_accrued" }, { status: 400 });
     if (warnNegative && targetId !== gate.user.id) return NextResponse.json({ error: "마이너스 연차는 급여 공제 동의가 필요해 본인이 직접 신청해야 합니다." }, { status: 403 });
   }
   if (warnNegative && body.negativeConsent !== true) {
@@ -179,10 +179,16 @@ export async function POST(request: NextRequest) {
       ...(needsApproval ? { status: "requested" } : {}),
       ...(warnNegative ? { negative_consent_at: new Date().toISOString() } : {})
     })
-    .select("id")
+    .select("id, created_at")
     .single();
   if (error?.code === "23505") return NextResponse.json({ error: "같은 날짜에 이미 신청한 휴가가 있습니다." }, { status: 409 });
   if (error || !row) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
+  // 같은 사람이 동시에 신청했을 때를 막는다: 저장한 뒤 다시 한 번 합계를 보고, 넘으면 방금 건을 거둔다
+  if (firstYearHire && (await accrualViolation(gate.admin, targetId, firstYearHire, null, { createdAt: String(row.created_at), id: String(row.id) }))) {
+    const { error: undoErr } = await gate.admin.from("leave_requests").update({ status: "cancelled" }).eq("id", row.id);
+    if (undoErr) return NextResponse.json({ error: "신청을 확인하지 못했습니다. 내 내역에서 확인해 주세요." }, { status: 500 });
+    return NextResponse.json({ error: "같은 때에 다른 신청이 먼저 들어와 생긴 연차를 넘게 되어 신청을 거두었습니다. 다시 확인해 주세요.", code: "not_accrued" }, { status: 409 });
+  }
 
   if (needsApproval) {
     // 대표 승인 전에는 확정이 아니다: 노션·확인 메일 없이 대표에게 승인 요청 메일만 (3-1)
@@ -196,6 +202,27 @@ export async function POST(request: NextRequest) {
   return NextResponse.json({ ok: true, id: row.id, days, startOn, endOn, warnNegative, notion, mail: leaveMailLive() ? "sent" : "off" });
 }
 
+/**
+ * 입사 1년 미만: 「그때까지 쓴 합 ≤ 그때까지 생긴 월차」를 날짜순으로 검사한다 (이미 잡힌 미래 예약까지). 넘는 첫 날을 돌려준다.
+ * 여러 날 신청은 첫날에는 1일(반차 0.5)만, 마지막 날에는 전체를 썼다고 본다 (기간 중 월차가 생기는 경우를 허용).
+ * upTo: 동시 신청을 가릴 때 쓴다 — 이 신청보다 먼저 저장된 건(created_at, id 순)만 합한다.
+ */
+async function accrualViolation(admin: SupabaseClient, userId: string, hire: string, extra: { date: string; endOn: string; days: number } | null, upTo?: { createdAt: string; id: string }): Promise<{ date: string; accrued: number; used: number } | null> {
+  const { data } = await admin.from("leave_requests").select("id, start_on, end_on, days, created_at").eq("user_id", userId).eq("status", "confirmed").in("leave_type", ["annual", "half_am", "half_pm"]);
+  let rows = data ?? [];
+  if (upTo) rows = rows.filter((x) => String(x.created_at) < upTo.createdAt || (String(x.created_at) === upTo.createdAt && String(x.id) <= upTo.id));
+  const list = [...rows.map((x) => ({ date: String(x.start_on), endOn: String(x.end_on ?? x.start_on), days: Number(x.days ?? 0) })), ...(extra ? [extra] : [])].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  let used = 0;
+  for (const u of list) {
+    const first = Math.min(u.days, 1);
+    const a1 = accruedMonthly(hire, u.date);
+    if (a1 !== null && used + first > a1 + 1e-9) return { date: u.date, accrued: a1, used: used + first };
+    used += u.days;
+    const a2 = accruedMonthly(hire, u.endOn);
+    if (a2 !== null && used > a2 + 1e-9) return { date: u.endOn, accrued: a2, used };
+  }
+  return null;
+}
 async function createNotionEvent(admin: SupabaseClient, targetId: string, email: string | null | undefined, type: LeaveType, startOn: string, endOn: string, rowId: string): Promise<"created" | "failed"> {
   try {
     const { data: staff } = await admin.from("leave_staff").select("notion_user_id").eq("user_id", targetId).maybeSingle();

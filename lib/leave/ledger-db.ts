@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { buildLedger, type LedgerResult, type LotInput, type UseInput } from "./calc";
+import { buildLedger, firstYearMonths, monthlyAccrualDates, type LedgerResult, type LotInput, type UseInput } from "./calc";
 
 export type LeaveLedger = LedgerResult & { asOf: string; sample: boolean };
 
@@ -30,27 +30,39 @@ export const sickAnnualDays = (leaveType: string, days: Num, annualDays: Num): n
   annualDays !== null && annualDays !== undefined ? n(annualDays) : leaveType === "sick_other" ? n(days) : 0;
 
 /** DB 의 한 직원 기록으로 장부를 만든다. 기록이 하나도 없으면 null. */
-export async function loadLedger(admin: SupabaseClient, userId: string, asOf: string, opts: { cutoff?: boolean } = {}): Promise<LeaveLedger | null> {
+export async function loadLedger(admin: SupabaseClient, userId: string, asOf: string, opts: { cutoff?: boolean; extraUses?: UseInput[] } = {}): Promise<LeaveLedger | null> {
   // opts.cutoff: 기준일 이후의 지급·사용은 장부에서 뺀다 (퇴사 정산·해 말 이월 계산용)
-  const [g, w, r, h] = await Promise.all([
+  // opts.extraUses: 아직 저장 전인 사용을 더해 계산한다 (신청 전에 「이 신청으로 마이너스가 늘어나는가」를 사용일 기준으로 볼 때)
+  const [g, w, r, h, st] = await Promise.all([
     admin.from("leave_grants").select("id, kind, year, days, granted_on, expires_on").eq("user_id", userId),
     admin.from("leave_weekend_work").select("id, work_on, hours, refresh_days, expires_on").eq("user_id", userId).eq("status", "done"),
     admin.from("leave_requests").select("id, leave_type, start_on, days, annual_days").eq("user_id", userId).eq("status", "confirmed"),
-    admin.from("leave_holidays").select("holiday_on, label, days, kind")
+    admin.from("leave_holidays").select("holiday_on, label, days, kind"),
+    admin.from("leave_staff").select("hire_date").eq("user_id", userId).maybeSingle()
   ]);
-  for (const x of [g, w, r, h]) if (x.error) throw new Error(x.error.message);
+  for (const x of [g, w, r, h, st]) if (x.error) throw new Error(x.error.message);
   const grants = g.data ?? [];
-  if (grants.length === 0 && (w.data ?? []).length === 0 && (r.data ?? []).length === 0) return null;
+  if (grants.length === 0 && (w.data ?? []).length === 0 && (r.data ?? []).length === 0 && !(opts.extraUses && opts.extraUses.length > 0)) return null;
+  const hire = st.data?.hire_date ? String(st.data.hire_date) : null;
+  const accr = hire ? monthlyAccrualDates(hire) : [];
 
   const lots: LotInput[] = [
-    ...grants.filter((x) => x.kind !== "carried_debt").map((x) => ({
-      id: `g:${x.id}`,
-      kind: x.kind as "carryover" | "annual",
-      label: x.kind === "carryover" ? `${x.year - 1} 이월` : `${x.year} 올해 할당`,
-      grantedOn: String(x.granted_on),
-      days: n(x.days as Num),
-      expiresOn: x.expires_on ? String(x.expires_on) : null
-    })),
+    ...grants.filter((x) => x.kind !== "carried_debt").flatMap((x): LotInput[] => {
+      const days = n(x.days as Num);
+      // 입사한 해의 첫해 월차는 한꺼번에 1월 1일에 생기지 않고, 입사일과 같은 날이 매달 올 때마다 1일씩 생긴다 (취업규칙 대조 결정 5)
+      if (x.kind === "annual" && hire && x.year === +hire.slice(0, 4) && days <= 11 && Number.isInteger(days)) {
+        return accr.slice(0, days).map((d, i) => ({ id: `g:${x.id}:${i}`, kind: "annual" as const, label: `${x.year} 월차 ${i + 1}`, grantedOn: d, days: 1, expiresOn: x.expires_on ? String(x.expires_on) : null }));
+      }
+      // 입사 다음 해(1월 1일 기준 아직 1년 미만): 그 해에 남은 월차는 매달 1일씩, 15일은 입사 1주년에 생긴다
+      if (x.kind === "annual" && hire && x.year === +hire.slice(0, 4) + 1 && days === 11 - firstYearMonths(hire) + 15) {
+        const done = firstYearMonths(hire);
+        return [
+          ...accr.slice(done, 11).map((d, i) => ({ id: `g:${x.id}:m${i}`, kind: "annual" as const, label: `${x.year} 월차 ${done + i + 1}`, grantedOn: d, days: 1, expiresOn: x.expires_on ? String(x.expires_on) : null })),
+          { id: `g:${x.id}:y`, kind: "annual" as const, label: `${x.year} 입사 1주년 연차`, grantedOn: `${x.year}${hire.slice(4)}`, days: 15, expiresOn: x.expires_on ? String(x.expires_on) : null }
+        ];
+      }
+      return [{ id: `g:${x.id}`, kind: x.kind as "carryover" | "annual", label: x.kind === "carryover" ? `${x.year - 1} 이월` : `${x.year} 올해 할당`, grantedOn: String(x.granted_on), days, expiresOn: x.expires_on ? String(x.expires_on) : null }];
+    }),
     ...(w.data ?? []).map((x) => ({
       id: `w:${x.id}`,
       kind: "refresh" as const,
@@ -76,11 +88,14 @@ export async function loadLedger(admin: SupabaseClient, userId: string, asOf: st
     ...(h.data ?? []).filter((x) => x.kind !== "public").map((x) => ({ id: `h:${x.holiday_on}`, date: String(x.holiday_on), days: n(x.days as Num) }))
   ];
   const cut = !!opts.cutoff;
+  const debtDates = grants.filter((x) => x.kind === "carried_debt").map((x) => String(x.granted_on)).filter((d) => !cut || d <= asOf).sort();
+  const settledBefore = debtDates.length > 0 ? debtDates[debtDates.length - 1] : null; // 이월 마이너스가 있으면 그 날 이전 사용의 마이너스는 이월분이 대신 센다
   return {
     ...buildLedger(
       cut ? lots.filter((l) => l.grantedOn <= asOf) : lots,
-      cut ? uses.filter((u) => u.date <= asOf) : uses,
-      asOf
+      [...(cut ? uses.filter((u) => u.date <= asOf) : uses), ...(opts.extraUses ?? [])],
+      asOf,
+      { debtSettledBefore: settledBefore }
     ),
     asOf,
     sample: false

@@ -97,7 +97,24 @@ const KIND_ORDER: Record<LotKind, number> = { refresh: 0, carryover: 1, annual: 
  * 사용일 기준으로 아직 안 지난 건만 차감하고, 오늘(asOf) 기준으로 지난 건의 남은 일수는 「소멸」로 남긴다.
  * 쓸 수 있는 게 모자라면 마이너스(debt).
  */
-export function buildLedger(lotsIn: LotInput[], usesIn: UseInput[], asOf: string): LedgerResult {
+/** 입사 1년 미만 월차가 생기는 날 11개: 입사일과 같은 날이 매달 온다 (그 달에 없는 날이면 말일) */
+export function monthlyAccrualDates(hireDate: string): string[] {
+  const [hy, hm, hd] = hireDate.split("-").map(Number);
+  const out: string[] = [];
+  for (let k = 1; k <= 11; k++) {
+    const idx = hy * 12 + (hm - 1) + k;
+    const y = Math.floor(idx / 12);
+    const m = (idx % 12) + 1;
+    const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    out.push(`${y}-${String(m).padStart(2, "0")}-${String(Math.min(hd, last)).padStart(2, "0")}`);
+  }
+  return out;
+}
+
+/**
+ * opts.debtSettledBefore: 이 날짜 이전 사용에서 생긴 마이너스는 「이월된 마이너스(carried_debt)」가 대신 차감하므로 여기서는 세지 않는다 (같은 마이너스를 두 번 빼지 않기).
+ */
+export function buildLedger(lotsIn: LotInput[], usesIn: UseInput[], asOf: string, opts: { debtSettledBefore?: string | null } = {}): LedgerResult {
   const lots = lotsIn.map((l) => ({ ...l, remQ: toQ(l.days), usedQ: 0 }));
   const uses = [...usesIn].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id < b.id ? -1 : 1));
   const outUses: LedgerResult["uses"] = [];
@@ -117,7 +134,7 @@ export function buildLedger(lotsIn: LotInput[], usesIn: UseInput[], asOf: string
       needQ -= take;
       from.push({ lotId: l.id, days: fromQ(take) });
     }
-    if (needQ > 0) debtQ += needQ;
+    if (needQ > 0 && !(opts.debtSettledBefore && u.date < opts.debtSettledBefore)) debtQ += needQ;
     outUses.push({ id: u.id, date: u.date, days: u.days, from, debt: fromQ(needQ) });
   }
 
@@ -128,7 +145,8 @@ export function buildLedger(lotsIn: LotInput[], usesIn: UseInput[], asOf: string
     const status: LotView["status"] = isExpired && expiredQ > 0 ? "소멸" : remainingQ === 0 ? "소진" : "사용가능";
     return { id: l.id, kind: l.kind, label: l.label, grantedOn: l.grantedOn, days: l.days, expiresOn: l.expiresOn, used: fromQ(l.usedQ), remaining: fromQ(remainingQ), expired: fromQ(expiredQ), status };
   });
-  const totalRemainingQ = views.reduce((a, v) => a + toQ(v.remaining), 0);
+  // 아직 생기지 않은 건(grantedOn > asOf, 예: 앞으로 생길 월차)은 미리 잡힌 예약 계산에만 쓰고 오늘 잔여에는 넣지 않는다
+  const totalRemainingQ = views.reduce((a, v) => a + (v.grantedOn <= asOf ? toQ(v.remaining) : 0), 0);
   return { lots: views, debt: fromQ(debtQ), totalRemaining: fromQ(totalRemainingQ) - fromQ(debtQ), uses: outUses };
 }
 
