@@ -82,6 +82,7 @@ export default function LeaveLedgerPage() {
         <span className="rounded bg-purple-100 px-2 py-0.5 text-xs text-purple-700">오픈 전 · 대표만 보임</span>
         <Link href="/leave/apply" className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white">신청하기</Link>
         <Link href="/leave/admin" className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700">대표 관리</Link>
+        <Link href="/leave/projects" className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700">프로젝트 리스트</Link>
         <span className="ml-auto text-xs text-slate-500">기준일 {d.asOf}</span>
       </div>
 

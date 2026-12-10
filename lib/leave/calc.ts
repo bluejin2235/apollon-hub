@@ -32,20 +32,25 @@ export function annualAllocation(hireDate: string, year: number): number | null 
 }
 
 /**
- * 1월 1일 기준 근속 1년 미만인 해의 할당. 입사월별 산정표는 블루진이 줄 예정이라, 도착 전까지 법정 기준을 임시값(가정)으로 쓴다.
- * - 입사한 해: 12월 31일까지 채운 개월 수 × 1일 (최대 11일). 입사월별 산정표가 오면 FIRST_YEAR_TABLE 에 월(1~12) → 일수로 넣으면 그것이 우선한다.
- * - 입사 다음 해인데 1월 1일 기준 1년이 안 된 경우: 15일 (1년 근속 시 15일 기준).
+ * 1월 1일 기준 근속 1년 미만인 해의 할당 = 블루진 연차 계산기(연차계산기_ver1.0_240906.xlsx 「연차일수」 시트) 그대로.
+ * - 첫해(월차): 입사일과 같은 날이 매월 오면 1개씩, 최대 11일. 입사한 해에는 12월 31일까지 채운 개월 수.
+ * - 입사 1주년에 15일 발생. 입사 다음 해인데 1월 1일 기준 1년이 안 된 경우: 그 해에 남은 월차(11 − 입사한 해 개월 수) + 15일.
  * - 입사 전 해 → null (아직 입사 안 함).
+ * - 계산기 주석: 전년 8할 미만 출근자 · 연도 중 휴직자 · 1년 미만 근속자는 자동 계산과 다르면 관리자가 직접 입력한다 → 대표 관리 화면의 「올해 할당 직접 입력」(leave_grants 덮어쓰기).
+ * - 입사월별 산정표(블루진이 줄 예정)가 오면 FIRST_YEAR_TABLE 에 월(1~12) → 일수로 넣으면 입사한 해 값은 그것이 우선한다.
  */
 export const FIRST_YEAR_TABLE: Record<number, number> | null = null;
+export function firstYearMonths(hireDate: string): number {
+  const hm = +hireDate.slice(5, 7);
+  return Math.min(11, 12 - hm + (hireDate.slice(8, 10) === "01" ? 1 : 0));
+}
 export function firstYearAllocation(hireDate: string, year: number): number | null {
   const hy = +hireDate.slice(0, 4);
   if (year < hy) return null;
-  if (year > hy) return 15;
   const hm = +hireDate.slice(5, 7);
-  if (FIRST_YEAR_TABLE && FIRST_YEAR_TABLE[hm] !== undefined) return FIRST_YEAR_TABLE[hm];
-  const months = 12 - hm + (hireDate.slice(8, 10) === "01" ? 1 : 0);
-  return Math.min(11, months);
+  const inHireYear = FIRST_YEAR_TABLE && FIRST_YEAR_TABLE[hm] !== undefined ? FIRST_YEAR_TABLE[hm] : firstYearMonths(hireDate);
+  if (year === hy) return inHireYear;
+  return Math.max(0, 11 - inHireYear) + 15;
 }
 
 /* ---------- 리프레시 지급 ---------- */

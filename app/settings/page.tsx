@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, Suspense, useEffect, useMemo, useState } from "react";
+import { FormEvent, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { PortalAuthChecking } from "@/components/portal/portal-auth-checking";
@@ -14,6 +14,7 @@ import { ServiceManagementTab } from "@/components/settings/service-management-t
 import { ServicePermissionsTab } from "@/components/settings/service-permissions-tab";
 import { StatisticsTab } from "@/components/settings/statistics-tab";
 import { TeamMemberEditModal, type TeamMemberRow } from "@/components/settings/team-member-edit-modal";
+import { TeamHireFields } from "@/components/settings/team-hire-fields";
 import { signOutAndRedirectToLogin } from "@/lib/auth/logout";
 import { useRequirePortalSession } from "@/lib/auth/use-require-portal-session";
 import { formatPortalHeaderUserInfo } from "@/lib/portal/profile";
@@ -79,6 +80,7 @@ function SettingsPageInner() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [teamMembers, setTeamMembers] = useState<TeamMemberRow[]>([]);
   const [editMember, setEditMember] = useState<TeamMemberRow | null>(null);
+  const [hires, setHires] = useState<{ user_id: string; hire_date: string | null; leave_date: string | null }[]>([]);
   const [search, setSearch] = useState("");
   const [loadingTeam, setLoadingTeam] = useState(true);
   const [inviteModalOpen, setInviteModalOpen] = useState(false);
@@ -93,6 +95,16 @@ function SettingsPageInner() {
 
   const canManageTeam = profileRole === "슈퍼관리자";
   const canManageServices = profileRole === "슈퍼관리자";
+
+  const loadHires = useCallback(async () => {
+    const res = await fetch("/api/team/hire", { credentials: "same-origin" });
+    if (!res.ok) return;
+    const data = (await res.json()) as { hires?: { user_id: string; hire_date: string | null; leave_date: string | null }[] };
+    setHires(data.hires ?? []);
+  }, []);
+  useEffect(() => {
+    if (canManageTeam && activeTab === "team") void loadHires();
+  }, [canManageTeam, activeTab, loadHires]);
 
   useEffect(() => {
     const tab = searchParams.get("tab");
@@ -635,6 +647,9 @@ function SettingsPageInner() {
                       {member.status}
                     </span>
                   </p>
+                  {canManageTeam ? (
+                    <TeamHireFields userId={member.id} hire={hires.find((h) => h.user_id === member.id)} onSaved={() => void loadHires()} />
+                  ) : null}
                 </div>
 
                 {canManageTeam ? (

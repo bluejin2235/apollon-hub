@@ -37,6 +37,8 @@ export default function LeaveAdminPage() {
   const [settle, setSettle] = useState<Settle | null>(null);
   const [year, setYear] = useState(String(new Date().getFullYear()));
   const [preview, setPreview] = useState<string | null>(null);
+  const [manWho, setManWho] = useState("");
+  const [manDays, setManDays] = useState("");
 
   const load = useCallback(async () => {
     const [h, s, st] = await Promise.all([
@@ -83,6 +85,11 @@ export default function LeaveAdminPage() {
       setPreview(null);
       setMsg(`${year}년 연차를 만들었습니다 (${r.data.created}건). 같은 직원·종류는 한 번만 만들어집니다.`);
     }
+  }
+
+  async function saveManual() {
+    const r = await send("/api/leave/admin/grants", "PUT", { userId: manWho, year: Number(year), days: Number(manDays) });
+    setMsg(r.ok ? `${year}년 올해 할당을 ${manDays}일로 저장했습니다 (직접 입력).` : String(r.data.error ?? "실패"));
   }
 
   return (
@@ -181,7 +188,20 @@ export default function LeaveAdminPage() {
           <button onClick={() => void grants(false)} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white">만들기</button>
         </div>
         {preview ? <pre className="mt-3 whitespace-pre-wrap rounded-lg bg-slate-50 p-3 text-xs text-slate-700">{preview}</pre> : null}
-        <p className="mt-2 text-xs text-slate-400">이월분은 다음 해 6/30에 소멸합니다 (법무 확인 대기 · 가정). 1년 미만 직원은 입사월별 산정표가 오기 전까지 법정 기준(입사한 해: 채운 개월 수, 최대 11일)을 임시로 씁니다.</p>
+        <p className="mt-2 text-xs text-slate-400">이월분은 다음 해 6/30에 소멸합니다 (법무 확인 대기 · 가정). 1년 미만 직원은 입사월별 산정표가 오기 전까지 연차 계산기 규칙(입사한 해: 채운 개월 수, 최대 11일)을 씁니다.</p>
+      </section>
+
+      <section className="rounded-xl border border-slate-200 bg-white p-4">
+        <h2 className="text-sm font-bold">올해 할당 직접 입력</h2>
+        <p className="mt-1 text-xs text-slate-500">전년 8할 미만 출근자 · 연도 중 휴직자 · 1년 미만 근속자처럼 자동 계산과 다를 때 사람별로 일수를 직접 정합니다. 위 「연도」 칸의 해에 저장되고, 이미 만든 올해 할당을 덮어씁니다.</p>
+        <div className="mt-3 flex flex-wrap items-end gap-2">
+          <select className={input} value={manWho} onChange={(e) => setManWho(e.target.value)}>
+            <option value="">직원 고르기</option>
+            {staff.map((s) => <option key={s.id} value={s.id}>{s.name} {s.position}</option>)}
+          </select>
+          <input className={`${input} w-24`} placeholder="일수" value={manDays} onChange={(e) => setManDays(e.target.value)} />
+          <button onClick={() => void saveManual()} disabled={!manWho || manDays === ""} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:bg-slate-300">직접 입력 저장</button>
+        </div>
       </section>
     </div>
   );

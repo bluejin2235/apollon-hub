@@ -55,3 +55,30 @@ export async function POST(request: NextRequest) {
   }
   return NextResponse.json({ ok: true, created: rows.length, skipped });
 }
+
+/**
+ * 올해 할당 직접 입력 (대표). 계산기 주석: 전년 8할 미만 출근자 · 연도 중 휴직자 · 1년 미만 근속자는
+ * 자동 계산과 다르면 관리자가 직접 입력한다. 같은 직원·해의 올해 할당(annual)을 덮어쓴다.
+ */
+export async function PUT(request: NextRequest) {
+  const gate = await requireLeaveCeo(request);
+  if ("error" in gate) return gate.error;
+  let body: Record<string, unknown>;
+  try {
+    body = (await request.json()) as Record<string, unknown>;
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+  }
+  const userId = String(body.userId ?? "");
+  const year = Number(body.year);
+  const days = Number(body.days);
+  if (!/^[0-9a-f-]{36}$/i.test(userId)) return NextResponse.json({ error: "직원 값" }, { status: 400 });
+  if (!Number.isInteger(year) || year < 2020 || year > 2100) return NextResponse.json({ error: "연도" }, { status: 400 });
+  if (!Number.isFinite(days) || days < 0 || days > 40 || Math.round(days * 4) !== days * 4) return NextResponse.json({ error: "일수(0.25 단위, 0~40)" }, { status: 400 });
+  const { error } = await gate.admin.from("leave_grants").upsert(
+    { user_id: userId, kind: "annual", year, days, granted_on: `${year}-01-01`, expires_on: null, note: "대표가 직접 입력" },
+    { onConflict: "user_id,kind,year" }
+  );
+  if (error) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
+  return NextResponse.json({ ok: true });
+}
