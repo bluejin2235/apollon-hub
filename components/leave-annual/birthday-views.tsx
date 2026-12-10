@@ -9,7 +9,8 @@ import { birthdayLabel } from "@/lib/leave/birthday";
 import { dateFull, type AnnualOverview } from "@/lib/leave/annual";
 
 const holidayMap = (d: AnnualOverview): Map<string, string | null> => new Map(d.holidays.map((h) => [h.date, h.label]));
-const Title = ({ h, p }: { h: string; p?: string }) => (
+const STEPS = ["종류", "신청 날짜", "완료"];
+const Title =({ h, p }: { h: string; p?: string }) => (
   <div className="title">
     <div>
       <h1>{h}</h1>
@@ -34,7 +35,7 @@ export function BirthdayRuleView({ data, ruleDate, saving, error, onConfirm, onO
   const bday = data.me.birthday;
   return (
     <>
-      <Steps at={1} />
+      <Steps at={1} names={STEPS} />
       <Title h="생일 반차를 신청하세요" p={bday ? `등록된 생일은 ${birthdayLabel(bday)}입니다. 올해 바로 확정할 수 있는 날짜를 안내합니다.` : "생일이 등록되지 않았습니다. 관리자에게 알려 주세요."} />
       <div className="grid split">
         <section className="card stack">
@@ -127,7 +128,7 @@ export function BirthdayExceptionView({
   const canSend = !!date && date !== ruleDate && reason.trim().length > 0 && !saving;
   return (
     <>
-      <Steps at={1} />
+      <Steps at={1} names={STEPS} />
       <Title h="다른 날짜로 생일 반차를 신청하세요" p="신청할 날짜를 달력에서 고르면 해당 날짜의 오후 반차로 요청합니다." />
       <div className="grid split">
         <section className="card stack">

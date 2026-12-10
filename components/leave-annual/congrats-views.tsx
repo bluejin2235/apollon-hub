@@ -17,13 +17,14 @@ const Title = ({ h, p }: { h: string; p?: string }) => (
   </div>
 );
 const md = (d: string) => `${+d.slice(5, 7)}월 ${+d.slice(8, 10)}일`;
+const STEPS = ["종류", "경조사", "확인"];
 const GROUPS = ["결혼", "칠순", "출산", "사망"];
 
 /* ===== 01 종류·일수표 ===== */
-export function CongratsPickView({ picked, onPick, onNext, onBack }: { picked: CongratsRow | null; onPick: (r: CongratsRow) => void; onNext: () => void; onBack: () => void }) {
+export function CongratsPickView({ picked, onPick, onNext }: { picked: CongratsRow | null; onPick: (r: CongratsRow) => void; onNext: () => void; onBack?: () => void }) {
   return (
     <>
-      <Steps at={0} />
+      <Steps at={0} names={STEPS} />
       <Title h="경조 휴가 종류를 골라 주세요" p="취업규칙 제50조 제2항에 따른 경조 휴가 일수입니다." />
       <div className="notice" style={{ marginBottom: 16 }}>
         <Icon name="info" />
@@ -33,19 +34,35 @@ export function CongratsPickView({ picked, onPick, onNext, onBack }: { picked: C
         </div>
       </div>
       <div className="grid split">
-        <section className="card stack">
-          {GROUPS.map((g) => (
-            <div key={g} className="stack" style={{ gap: 6 }}>
-              <h3>{g}</h3>
-              {CONGRATS_TABLE.filter((r) => r.event === g).map((r) => (
-                <button key={r.kind} type="button" className={`btn ${picked?.kind === r.kind ? "" : "alt"} between`} aria-pressed={picked?.kind === r.kind} onClick={() => onPick(r)} style={{ justifyContent: "space-between", width: "100%" }}>
-                  <span>{r.who}</span>
-                  <strong>{r.days}일</strong>
-                </button>
-              ))}
-            </div>
-          ))}
-          <p className="muted small">1일 휴가는 경조사일이 평일일 때 쓸 수 있습니다.</p>
+        <section className="card grid" aria-label="경조 휴가 일수표">
+          <div className="grid leave-tables">
+            {GROUPS.map((g) => (
+              <table key={g} className="leave-table">
+                <caption>
+                  <h3>{g}</h3>
+                </caption>
+                <thead>
+                  <tr>
+                    <th scope="col">경조 해당자</th>
+                    <th scope="col">일수</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {CONGRATS_TABLE.filter((r) => r.event === g).map((r) => (
+                    <tr key={r.kind}>
+                      <td colSpan={2}>
+                        <button type="button" aria-pressed={picked?.kind === r.kind} onClick={() => onPick(r)}>
+                          <span>{r.who}</span>
+                          <strong>{r.days}일</strong>
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ))}
+          </div>
+          <p className="small muted">1일 휴가는 경조사일이 평일일 때 쓸 수 있습니다.</p>
         </section>
         <aside className="card stack pick-summary">
           <h2>선택한 휴가</h2>
@@ -55,9 +72,6 @@ export function CongratsPickView({ picked, onPick, onNext, onBack }: { picked: C
           <p className="muted small">경조 사유와 종류는 본인과 대표만 볼 수 있으며, 팀 달력에는 표시되지 않습니다.</p>
           <button className="btn full" type="button" disabled={!picked} onClick={onNext}>
             다음
-          </button>
-          <button className="btn alt" type="button" onClick={onBack}>
-            종류 다시 고르기
           </button>
         </aside>
       </div>
@@ -103,7 +117,7 @@ export function CongratsDateView({
   };
   return (
     <>
-      <Steps at={1} />
+      <Steps at={1} names={STEPS} />
       <Title h="경조사일을 골라 주세요" p="경조사일부터 정해진 일수만큼 이어서 사용합니다." />
       <div className="grid split">
         <section className="card stack">
@@ -189,7 +203,7 @@ export function BirthSpouseView({
   const opts = Array.from({ length: Math.max(0, left) }, (_, i) => i + 1);
   return (
     <>
-      <Steps at={1} />
+      <Steps at={1} names={STEPS} />
       <Title h="배우자 출산 휴가를 신청하세요" p="출산일과 시작일을 확인하고 이번에 쓸 일수를 골라 주세요." />
       <div className="grid split">
         <section className="card stack">
@@ -282,6 +296,7 @@ export function CongratsDoneView({ row, startOn, endOn, days, notion, mail }: { 
   ];
   return (
     <div className="stack" style={{ gap: 20 }}>
+      <Steps at={3} names={STEPS} />
       <section className="card stack">
         <span className="badge good" style={{ alignSelf: "flex-start" }}>확정됨</span>
         <h1>경조 휴가가 확정되었어요</h1>

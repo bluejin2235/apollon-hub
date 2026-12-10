@@ -216,6 +216,17 @@
 .lv .blocked-calendar .calhead{margin:0 0 16px}
 .lv .balance-calculation{grid-template-columns:1fr auto 1fr auto 1fr;align-items:center;gap:12px;margin:0}
 .lv .consent-box{width:16px;height:16px;margin:0;flex:none;accent-color:var(--accent,#5942cb)}
+.lv .leave-tables{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;column-gap:20px;row-gap:12px}
+.lv .leave-table{width:100%;border-collapse:separate;border-spacing:0;grid-column:1}
+.lv .leave-table:last-child{grid-column:2;grid-row:1 / span 3}
+.lv .leave-table caption{text-align:left;margin-bottom:4px}
+.lv .leave-table th{padding:3px 10px;font-size:12px;color:var(--muted);background:var(--bg);text-align:left}
+.lv .leave-table th:last-child{text-align:right}
+.lv .leave-table td{padding:0;border-bottom:1px solid var(--line)}
+.lv .leave-table button{display:flex;width:100%;justify-content:space-between;gap:8px;align-items:center;min-height:32px;padding:4px 10px;color:var(--ink);background:var(--paper);border:1px solid transparent;border-radius:8px;text-align:left}
+.lv .leave-table button:hover,.lv .leave-table button[aria-pressed=true]{background:var(--tint);color:var(--accent)}
+.lv .leave-table button[aria-pressed=true]{border-color:var(--accent)}
+.lv .leave-table button strong{white-space:nowrap}
 .lv h2,.lv h3{font-weight:700}.lv dl,.lv dd,.lv ol,.lv ul{margin:0}.lv ol,.lv ul{padding:0}.lv ol.flow,.lv ol.history-list{padding:0}.lv img,.lv svg{max-width:none}
 .lv .btn{background:var(--accent)}.lv .btn.alt{background:var(--paper)}.lv .btn:disabled{background:var(--soft)}.lv .btn.danger{background:var(--warning)}.lv .btn.danger-outline{background:var(--paper)}
 .lv .day{background:var(--paper)}.lv .day.holiday,.lv .day.out{background:var(--bg)}.lv .day.blocked{background:var(--amber)}.lv .day.range{background:var(--tint)}.lv .day.selected{background:var(--accent)}.lv .day.conflict{background:var(--warning)}

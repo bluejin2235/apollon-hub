@@ -31,8 +31,8 @@ const Title = ({ h, p, right }: { h: string; p?: string; right?: ReactNode }) =>
     {right}
   </div>
 );
-export function Steps({ at, minus }: { at: 0 | 1 | 2 | 3; minus?: boolean }) {
-  const names = minus ? ["종류", "날짜", "공제 동의", "확인"] : ["종류", "날짜", "확인"];
+export function Steps({ at, minus, names: custom }: { at: 0 | 1 | 2 | 3; minus?: boolean; names?: string[] }) {
+  const names = custom ?? (minus ? ["종류", "날짜", "공제 동의", "확인"] : ["종류", "날짜", "확인"]);
   return (
     <div className="steps" aria-label="신청 진행">
       {names.map((n, i) => (
