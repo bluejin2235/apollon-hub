@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireLeaveCeo } from "@/lib/leave/access";
 import { getCalendarSink } from "@/lib/leave/notion-sink";
 import { nameMap } from "@/lib/leave/names";
+import { certObjectExists } from "@/lib/leave/cert";
 
 export const runtime = "nodejs";
 const SICK_YEAR_LIMIT = 60; // 비업무 병가 연 통합 60일 (31 인사팀 가정: 넘으면 경고만)
@@ -45,6 +46,7 @@ export async function PATCH(request: NextRequest) {
   if (!r) return NextResponse.json({ error: "병가 신청을 찾지 못했습니다." }, { status: 404 });
 
   if (!r.cert_path) return NextResponse.json({ error: "증명서가 아직 올라오지 않았습니다. 병가가 끝난 뒤 본인이 증명서를 올려야 승인할 수 있습니다.", code: "cert_required" }, { status: 400 });
+  if (!(await certObjectExists(gate.admin, String(r.cert_path)))) return NextResponse.json({ error: "올라온 증명서 파일을 열 수 없습니다. 본인이 다시 올려야 승인할 수 있습니다.", code: "cert_missing" }, { status: 400 });
   const total = Number(r.days);
   const annual = Number(body.annualDays);
   const sick = Number(body.sickDays);

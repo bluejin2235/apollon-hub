@@ -207,3 +207,9 @@ export async function sendWeekendReportResultMail(admin: SupabaseClient, w: Week
   const body = `<p style="font-size:14px;line-height:1.7;margin:0 0 12px;">${escapeHtml(lead)}</p>${weekendRows(w, "", extra).replace(mailRow("신청자", ""), "")}`;
   await sendLeaveMail(to, approved ? "[연차대장] 리프레시 부여 결과" : "[연차대장] 휴일 근무 보고가 반려되었습니다", approved ? "리프레시 부여 결과" : "휴일 근무 보고 반려", fmtMailDate(w.work_on), body, "/leave/annual/history", approved ? "내 내역 보기" : "다시 보고하기");
 }
+
+/** 같은 키의 메일은 한 번만 보낸다. 처음 잡으면 true. 표가 아직 없거나 실패하면 false(보내지 않음). */
+export async function claimMail(admin: SupabaseClient, key: string): Promise<boolean> {
+  const { error } = await admin.from("leave_mail_log").insert({ key });
+  return !error;
+}

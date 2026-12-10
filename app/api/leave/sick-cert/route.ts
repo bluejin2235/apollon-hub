@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { isLeaveCeo, requireLeaveUser } from "@/lib/leave/access";
 import { notifyCeoCertUploaded } from "@/lib/leave/mail";
+import { certObjectExists } from "@/lib/leave/cert";
 
 export const runtime = "nodejs";
 const BUCKET = "leave-sick-cert";
@@ -60,6 +61,7 @@ export async function PATCH(request: NextRequest) {
   const { data: r } = await gate.admin.from("leave_requests").select("id, user_id, leave_type, start_on, end_on, status, sick_approved_at").eq("id", id).maybeSingle();
   if (!r || r.user_id !== gate.user.id || !String(r.leave_type).startsWith("sick") || r.status !== "confirmed") return NextResponse.json({ error: "내 병가 신청을 찾지 못했습니다." }, { status: 404 });
   if (r.sick_approved_at) return NextResponse.json({ error: "대표가 이미 최종 승인한 병가입니다. 바꿀 일이 있으면 대표에게 말해 주세요." }, { status: 409 });
+  if (!(await certObjectExists(gate.admin, path))) return NextResponse.json({ error: "올린 증명서 파일을 찾지 못했습니다. 다시 올려 주세요." }, { status: 400 });
   const { error } = await gate.admin.from("leave_requests").update({ cert_path: path, cert_uploaded_at: new Date().toISOString() }).eq("id", id);
   if (error) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
   await notifyCeoCertUploaded(gate.admin, gate.user.email ?? "", String(r.start_on), String(r.end_on));

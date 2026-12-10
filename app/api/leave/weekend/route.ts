@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { isLeaveCeo, requireLeaveUser } from "@/lib/leave/access";
 import { SV_POSITIONS, isWeekend } from "@/lib/leave/rules";
 import { notifyWeekendRequest } from "@/lib/leave/mail";
+import { kstToday } from "@/lib/leave/ledger-db";
 
 export const runtime = "nodejs";
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -41,6 +42,7 @@ export async function POST(request: NextRequest) {
   if (!reason) return NextResponse.json({ error: "근무 사유를 적어 주세요." }, { status: 400 });
   const project = String(body.project ?? "").trim().slice(0, 80);
   const ceo = await isLeaveCeo(gate.admin, gate.user);
+  if (workOn < kstToday() && !ceo) return NextResponse.json({ error: "지난 날짜는 신청할 수 없습니다. 대표에게 요청해 주세요." }, { status: 400 });
   // 대표 본인의 주말근무는 승인 없이 기록만 한다 (인사팀 기본값). 그 밖에는 프로젝트와 SV(대표·이사·팀장)를 고른다.
   let svId: string | null = null;
   if (!ceo) {

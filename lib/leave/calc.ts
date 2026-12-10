@@ -60,8 +60,14 @@ export function refreshDaysForHours(hours: number): number {
   if (hours >= 4) return 0.75;
   return 0;
 }
-/** 근무 다음 날부터 90일 → 근무일 + 90일까지 쓸 수 있다 */
-export const refreshExpiresOn = (workDate: string): string => addDays(workDate, 90);
+/** 근무일로부터 달력상 3개월 뒤 같은 날까지 쓸 수 있다 (없는 날이면 그 달 말일. 시안 06_휴일근무/08: 12월 13일 → 3월 13일) */
+export const refreshExpiresOn = (workDate: string): string => {
+  const y = +workDate.slice(0, 4), m = +workDate.slice(5, 7), d = +workDate.slice(8, 10);
+  const idx = y * 12 + (m - 1) + 3;
+  const ny = Math.floor(idx / 12), nm = (idx % 12) + 1;
+  const last = new Date(Date.UTC(ny, nm, 0)).getUTCDate();
+  return `${ny}-${String(nm).padStart(2, "0")}-${String(Math.min(d, last)).padStart(2, "0")}`;
+};
 /** 이월분은 다음 해 6월 30일까지 */
 export const carryoverExpiresOn = (carryYear: number): string => `${carryYear}-06-30`;
 

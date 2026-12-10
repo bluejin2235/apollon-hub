@@ -3,7 +3,7 @@ import { isLeaveCeo, requireLeaveUser } from "@/lib/leave/access";
 import { getCalendarSink } from "@/lib/leave/notion-sink";
 import { kstToday } from "@/lib/leave/ledger-db";
 import { completeWeekend } from "@/lib/leave/rules";
-import { sendWeekendDecisionMail, sendWeekendReportResultMail } from "@/lib/leave/mail";
+import { claimMail, sendWeekendDecisionMail, sendWeekendReportResultMail } from "@/lib/leave/mail";
 
 export const runtime = "nodejs";
 type Ctx = { params: Promise<{ id: string }> };
@@ -41,7 +41,7 @@ export async function POST(request: NextRequest, ctx: Ctx) {
     if (!ceo || w.user_id === me) return NextResponse.json({ error: "승인·반려는 대표이사만 할 수 있습니다" }, { status: 403 });
     if (action === "reject") {
       await admin.from("leave_weekend_work").update({ status: "rejected", reject_note: note }).eq("id", id).eq("status", "requested");
-      await sendWeekendDecisionMail(admin, mailRow, false, note).catch(() => undefined);
+      if (await claimMail(admin, `wk:${id}:reject`)) await sendWeekendDecisionMail(admin, mailRow, false, note).catch(() => undefined);
       return NextResponse.json({ ok: true, status: "rejected" });
     }
     const { error } = await admin
@@ -50,7 +50,7 @@ export async function POST(request: NextRequest, ctx: Ctx) {
       .eq("id", id)
       .eq("status", "requested");
     if (error) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
-    await sendWeekendDecisionMail(admin, mailRow, true, null).catch(() => undefined);
+    if (await claimMail(admin, `wk:${id}:approve`)) await sendWeekendDecisionMail(admin, mailRow, true, null).catch(() => undefined);
     return NextResponse.json({ ok: true, status: "approved" });
   }
 
@@ -62,7 +62,7 @@ export async function POST(request: NextRequest, ctx: Ctx) {
     if (action === "reject_report") {
       // 반려: 보고를 비우고 승인됨 상태로 돌려 보내 다시 등록하게 한다
       await admin.from("leave_weekend_work").update({ status: "approved", hours: null, work_note: null, refresh_days: null, expires_on: null, report_reject_note: note }).eq("id", id).eq("status", "reported");
-      await sendWeekendReportResultMail(admin, mailRow, false, note).catch(() => undefined);
+      if (await claimMail(admin, `wk:${id}:rejrep:${Date.now()}`)) await sendWeekendReportResultMail(admin, mailRow, false, note).catch(() => undefined);
       return NextResponse.json({ ok: true, status: "approved" });
     }
     const { data: up } = await admin.from("leave_weekend_work").update({ status: "done" }).eq("id", id).eq("status", "reported").select("id");
@@ -78,7 +78,7 @@ export async function POST(request: NextRequest, ctx: Ctx) {
         notion = "failed";
       }
     }
-    await sendWeekendReportResultMail(admin, { ...mailRow, hours: w.hours as number | null, refresh_days: w.refresh_days as number | null, expires_on: w.expires_on as string | null }, true, null).catch(() => undefined);
+    if (await claimMail(admin, `wk:${id}:done`)) await sendWeekendReportResultMail(admin, { ...mailRow, hours: w.hours as number | null, refresh_days: w.refresh_days as number | null, expires_on: w.expires_on as string | null }, true, null).catch(() => undefined);
     return NextResponse.json({ ok: true, status: "done", refreshDays: w.refresh_days, expiresOn: w.expires_on, notion });
   }
   if (action === "cancel" && isCeo && w.user_id !== me) {

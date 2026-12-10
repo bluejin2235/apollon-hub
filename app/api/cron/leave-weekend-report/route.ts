@@ -2,7 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { NextRequest, NextResponse } from "next/server";
 import { addDays } from "@/lib/leave/calc";
 import { kstToday } from "@/lib/leave/ledger-db";
-import { leaveMailLive, sendWeekendReportRequest } from "@/lib/leave/mail";
+import { claimMail, leaveMailLive, sendWeekendReportRequest } from "@/lib/leave/mail";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -29,6 +29,7 @@ export async function GET(request: NextRequest) {
   let sent = 0;
   for (const w of data ?? []) {
     if (!live) continue;
+    if (!(await claimMail(admin, `wkrep:${w.id}`))) continue;
     const ok = await sendWeekendReportRequest(admin, w as { id: string; user_id: string; work_on: string; project: string | null; sv_id: string | null });
     if (ok) {
       sent++;

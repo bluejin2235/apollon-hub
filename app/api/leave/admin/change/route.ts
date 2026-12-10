@@ -24,8 +24,9 @@ export async function POST(request: NextRequest) {
   const note = String(b.note ?? "").trim().slice(0, 300) || null;
   const { data: cur } = await gate.admin.from("leave_change_requests").select("id, user_id, request_id").eq("id", id).eq("status", "open").maybeSingle();
   if (!cur) return NextResponse.json({ error: "처리할 요청이 없습니다." }, { status: 404 });
-  const { error } = await gate.admin.from("leave_change_requests").update({ status: "done", result, result_note: note, handled_at: new Date().toISOString() }).eq("id", id).eq("status", "open");
+  const { data: done, error } = await gate.admin.from("leave_change_requests").update({ status: "done", result, result_note: note, handled_at: new Date().toISOString() }).eq("id", id).eq("status", "open").select("id");
   if (error) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
+  if (!done || done.length === 0) return NextResponse.json({ ok: true, already: true }); // 이미 처리됨: 결과 메일을 다시 보내지 않는다
   const { data: orig } = await gate.admin.from("leave_requests").select("start_on").eq("id", cur.request_id as string).maybeSingle();
   await sendChangeResultMail(gate.admin, String(cur.user_id), String(orig?.start_on ?? ""), result as "changed" | "cancelled" | "rejected", String(b.newStartOn ?? "") || null, note).catch(() => undefined);
   return NextResponse.json({ ok: true });

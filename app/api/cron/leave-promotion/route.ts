@@ -2,9 +2,9 @@ import { createClient } from "@supabase/supabase-js";
 import { NextRequest, NextResponse } from "next/server";
 import { Resend } from "resend";
 import { buildHubEmailShell, EMAIL_HEADER_DIGEST, EXCLUDED_TEAM_EMAIL, escapeHtml } from "@/lib/mail/hub-email";
-import { addDays } from "@/lib/leave/calc";
 import { kstToday, loadLedger } from "@/lib/leave/ledger-db";
 import { fmtDays } from "@/lib/leave/format";
+import { claimMail } from "@/lib/leave/mail";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -26,6 +26,7 @@ export async function GET(request: NextRequest) {
 
   const today = kstToday();
   const modeParam = request.nextUrl.searchParams.get("mode");
+  const testMode = modeParam === "jan" || modeParam === "jul"; // 시험(?mode=)은 대상만 보여 주고 절대 보내지 않는다
   const mode: "jan" | "jul" | null = modeParam === "jan" || modeParam === "jul" ? modeParam : today.endsWith("-01-01") ? "jan" : today.endsWith("-07-01") ? "jul" : null;
   if (!mode) return NextResponse.json({ ok: true, skipped: "촉진 메일 날짜(1월 1일·7월 1일)가 아닙니다" });
   const kind = mode === "jan" ? "carryover" : "annual";
@@ -48,14 +49,15 @@ export async function GET(request: NextRequest) {
   const live = process.env.LEAVE_MAIL_LIVE === "1";
   const resendApiKey = process.env.RESEND_API_KEY;
   const fromEmail = process.env.RESEND_FROM_EMAIL;
-  if (!live || !resendApiKey || !fromEmail) {
+  if (testMode || !live || !resendApiKey || !fromEmail) {
     return NextResponse.json({ ok: true, mode, live: false, note: "보내지 않음 (LEAVE_MAIL_LIVE=1 이 아니거나 메일 설정이 없음)", targets: targets.map((t) => ({ name: t.name, remaining: fmtDays(t.remaining) })) });
   }
   const resend = new Resend(resendApiKey);
   const base = (process.env.NEXT_PUBLIC_SITE_URL ?? "").replace(/\/$/, "");
-  const deadline = addDays(today, 10);
+  const deadline = `${today.slice(0, 4)}-${mode === "jan" ? "01" : "07"}-11`; // 화면(촉진 화면)의 회신 기한과 같은 날
   let sent = 0;
   for (const t of targets) {
+    if (!(await claimMail(admin, `promo:${today.slice(0, 4)}:${mode}:${t.userId}`))) continue; // 같은 회차는 한 번만
     const what = kind === "carryover" ? "이월 연차" : "올해 연차";
     const html = buildHubEmailShell({
       headerBg: EMAIL_HEADER_DIGEST,

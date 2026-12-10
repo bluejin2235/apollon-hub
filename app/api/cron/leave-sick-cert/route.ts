@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { EXCLUDED_TEAM_EMAIL, escapeHtml } from "@/lib/mail/hub-email";
 import { addDays } from "@/lib/leave/calc";
 import { kstToday } from "@/lib/leave/ledger-db";
-import { leaveMailLive, sendLeaveMail } from "@/lib/leave/mail";
+import { claimMail, leaveMailLive, sendLeaveMail } from "@/lib/leave/mail";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -38,6 +38,7 @@ export async function GET(request: NextRequest) {
     const { data: p } = await admin.from("profiles").select("email, name").eq("id", r.user_id as string).maybeSingle();
     const email = p?.email?.trim().toLowerCase();
     if (!email || email === EXCLUDED_TEAM_EMAIL) continue;
+    if (!(await claimMail(admin, `cert:${r.id}`))) continue;
     const ok = await sendLeaveMail(
       email,
       "[연차대장] 병가 증명서를 올려 주세요",

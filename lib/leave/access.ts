@@ -32,9 +32,9 @@ export async function requireLeaveUser(
 
 /** 대표인지: 직급이 「대표」이거나 기본 미리보기 메일(이택진). 서버 API 에서만 쓴다. */
 export async function isLeaveCeo(admin: SupabaseClient, user: User): Promise<boolean> {
-  const { data } = await admin.from("leave_staff").select("position").eq("user_id", user.id).maybeSingle();
-  if (data) return data.position === "대표"; // 직원 표에 있으면 직책이 기준 (직책이 바뀌면 권한도 바뀜)
-  return !!user.email && LEAVE_DEFAULT_PREVIEW_EMAILS.includes(user.email.trim().toLowerCase()); // 표가 아직 없을 때만 기본 대표 메일
+  // 직원 표에서 직책이 「대표」로 확인될 때만 대표다. 표에 없거나 조회가 실패하면 대표가 아니다 (코덱스 검수 1).
+  const { data, error } = await admin.from("leave_staff").select("position").eq("user_id", user.id).maybeSingle();
+  return !error && !!data && data.position === "대표";
 }
 
 /** 대표 전용 API 문. 일반 문(requireLeaveUser)을 통과한 뒤 대표인지 한 번 더 본다. */

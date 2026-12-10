@@ -92,6 +92,8 @@ export async function POST(request: NextRequest) {
     days = plan.days;
   } else {
     if (!DATE_RE.test(startOn) || !DATE_RE.test(endOn)) return NextResponse.json({ error: "날짜 형식" }, { status: 400 });
+    // 지난 날짜 잠금: 연차·반차·생일 반차 신규 신청은 오늘 포함 미래만 (지난 날짜는 대표에게 요청). 병가는 끝난 뒤 사후 신청이 가능하다.
+    if (!type.startsWith("sick") && startOn < kstToday() && !(await isLeaveCeo(gate.admin, gate.user))) return NextResponse.json({ error: "지난 날짜는 신청할 수 없습니다. 대표에게 요청해 주세요." }, { status: 400 });
     if (type.startsWith("sick")) {
       reason = String(body.reason ?? "").trim().slice(0, 500);
       if (!reason) return NextResponse.json({ error: "병가 사유를 적어 주세요 (본인과 대표만 봅니다)." }, { status: 400 });
@@ -149,8 +151,14 @@ export async function POST(request: NextRequest) {
   // 마이너스: 급여에서 공제됨을 확인(동의)해야 신청된다. 동의 시각을 남긴다 (취업규칙 대조 결정 6).
   let warnNegative = false;
   if (deducts) {
-    const ledger = await loadLedger(gate.admin, targetId, kstToday()).catch(() => null);
-    warnNegative = !!ledger && ledger.totalRemaining - days < 0;
+    let ledger: Awaited<ReturnType<typeof loadLedger>>;
+    try {
+      ledger = await loadLedger(gate.admin, targetId, kstToday());
+    } catch {
+      return NextResponse.json({ error: "연차 잔여를 확인하지 못했습니다. 잠시 뒤 다시 시도해 주세요." }, { status: 500 }); // 조회 실패는 동의 검사를 통과시키지 않는다
+    }
+    warnNegative = (ledger ? ledger.totalRemaining : 0) - days < 0; // 장부가 비어 있으면 남은 연차 0일로 본다
+    if (warnNegative && targetId !== gate.user.id && !(await isLeaveCeo(gate.admin, gate.user))) return NextResponse.json({ error: "마이너스 연차는 급여 공제 동의가 필요해 본인이 직접 신청해야 합니다." }, { status: 403 });
   }
   if (warnNegative && body.negativeConsent !== true) {
     return NextResponse.json({ error: "마이너스 일수는 급여에서 공제합니다. 확인(동의)하면 신청할 수 있습니다.", code: "negative_consent_required" }, { status: 400 });
