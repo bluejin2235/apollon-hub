@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { EXCLUDED_TEAM_EMAIL, escapeHtml } from "@/lib/mail/hub-email";
 import { addDays } from "@/lib/leave/calc";
 import { kstToday } from "@/lib/leave/ledger-db";
-import { claimMail, leaveMailLive, sendLeaveMail } from "@/lib/leave/mail";
+import { claimMail, leaveMailLive, releaseMail, sendLeaveMail } from "@/lib/leave/mail";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -49,6 +49,7 @@ export async function GET(request: NextRequest) {
       "증명서 올리기"
     );
     if (ok) sent++;
+    else await releaseMail(admin, `cert:${r.id}`);
   }
   return NextResponse.json({ ok: true, live, targets: (data ?? []).length, sent });
 }

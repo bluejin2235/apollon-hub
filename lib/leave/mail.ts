@@ -209,6 +209,11 @@ export async function sendWeekendReportResultMail(admin: SupabaseClient, w: Week
 }
 
 /** 같은 키의 메일은 한 번만 보낸다. 처음 잡으면 true. 표가 아직 없거나 실패하면 false(보내지 않음). */
+/** 발송이 실패했으면 키를 풀어 다음 실행에서 다시 보낼 수 있게 한다. */
+export async function releaseMail(admin: SupabaseClient, key: string): Promise<void> {
+  await admin.from("leave_mail_log").delete().eq("key", key);
+}
+
 export async function claimMail(admin: SupabaseClient, key: string): Promise<boolean> {
   const { error } = await admin.from("leave_mail_log").insert({ key });
   return !error;

@@ -61,8 +61,8 @@ export async function POST(request: NextRequest, ctx: Ctx) {
     if (w.status !== "reported") return NextResponse.json({ error: "승인 대기 중인 보고가 아닙니다" }, { status: 409 });
     if (action === "reject_report") {
       // 반려: 보고를 비우고 승인됨 상태로 돌려 보내 다시 등록하게 한다
-      await admin.from("leave_weekend_work").update({ status: "approved", hours: null, work_note: null, refresh_days: null, expires_on: null, report_reject_note: note }).eq("id", id).eq("status", "reported");
-      if (await claimMail(admin, `wk:${id}:rejrep:${Date.now()}`)) await sendWeekendReportResultMail(admin, mailRow, false, note).catch(() => undefined);
+      const { data: rej } = await admin.from("leave_weekend_work").update({ status: "approved", hours: null, work_note: null, refresh_days: null, expires_on: null, report_reject_note: note }).eq("id", id).eq("status", "reported").select("id");
+      if (rej && rej.length > 0) await sendWeekendReportResultMail(admin, mailRow, false, note).catch(() => undefined);
       return NextResponse.json({ ok: true, status: "approved" });
     }
     const { data: up } = await admin.from("leave_weekend_work").update({ status: "done" }).eq("id", id).eq("status", "reported").select("id");

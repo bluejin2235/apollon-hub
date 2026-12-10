@@ -158,7 +158,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "연차 잔여를 확인하지 못했습니다. 잠시 뒤 다시 시도해 주세요." }, { status: 500 }); // 조회 실패는 동의 검사를 통과시키지 않는다
     }
     warnNegative = (ledger ? ledger.totalRemaining : 0) - days < 0; // 장부가 비어 있으면 남은 연차 0일로 본다
-    if (warnNegative && targetId !== gate.user.id && !(await isLeaveCeo(gate.admin, gate.user))) return NextResponse.json({ error: "마이너스 연차는 급여 공제 동의가 필요해 본인이 직접 신청해야 합니다." }, { status: 403 });
+    if (warnNegative && targetId !== gate.user.id) return NextResponse.json({ error: "마이너스 연차는 급여 공제 동의가 필요해 본인이 직접 신청해야 합니다." }, { status: 403 });
   }
   if (warnNegative && body.negativeConsent !== true) {
     return NextResponse.json({ error: "마이너스 일수는 급여에서 공제합니다. 확인(동의)하면 신청할 수 있습니다.", code: "negative_consent_required" }, { status: 400 });

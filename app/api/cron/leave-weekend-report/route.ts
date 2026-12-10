@@ -2,7 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { NextRequest, NextResponse } from "next/server";
 import { addDays } from "@/lib/leave/calc";
 import { kstToday } from "@/lib/leave/ledger-db";
-import { claimMail, leaveMailLive, sendWeekendReportRequest } from "@/lib/leave/mail";
+import { claimMail, leaveMailLive, releaseMail, sendWeekendReportRequest } from "@/lib/leave/mail";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -34,6 +34,8 @@ export async function GET(request: NextRequest) {
     if (ok) {
       sent++;
       await admin.from("leave_weekend_work").update({ report_reminded_at: new Date().toISOString() }).eq("id", w.id as string);
+    } else {
+      await releaseMail(admin, `wkrep:${w.id}`);
     }
   }
   return NextResponse.json({ ok: true, live, targets: (data ?? []).length, sent });
