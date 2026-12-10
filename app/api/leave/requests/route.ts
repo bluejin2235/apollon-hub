@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { isLeaveCeo, requireLeaveUser } from "@/lib/leave/access";
 import { getCalendarSink } from "@/lib/leave/notion-sink";
 import { kstToday, loadLedger } from "@/lib/leave/ledger-db";
+import { accruedMonthly } from "@/lib/leave/calc";
 import { congratsPlan } from "@/lib/leave/congrats";
 import { LEAVE_TYPES, LEAVE_TYPE_LABEL, requestDays, type LeaveType } from "@/lib/leave/rules";
 
@@ -109,11 +110,30 @@ export async function POST(request: NextRequest) {
     .limit(1);
   if (dup && dup.length > 0) return NextResponse.json({ error: "같은 날짜에 이미 신청한 휴가가 있습니다." }, { status: 409 });
 
-  // 마이너스 경고: 막지 않고 알려 준다 (대표 알림은 이어서 연결)
+  // 1년 미만 입사자: 입사일 기준 매달 1일씩 생긴 만큼만 쓴다. 아직 안 생긴 연차는 미리 당겨 쓸 수 없고 마이너스도 안 된다 (취업규칙 대조 결정 5).
+  const deducts = type === "annual" || type === "half_am" || type === "half_pm";
+  if (deducts) {
+    const { data: st } = await gate.admin.from("leave_staff").select("hire_date").eq("user_id", targetId).maybeSingle();
+    const hire = st?.hire_date ? String(st.hire_date) : null;
+    const accrued = hire ? accruedMonthly(hire, startOn) : null;
+    if (accrued !== null) {
+      const { data: used } = await gate.admin
+        .from("leave_requests").select("days").eq("user_id", targetId).eq("status", "confirmed").in("leave_type", ["annual", "half_am", "half_pm"]);
+      const usedDays = (used ?? []).reduce((a, x) => a + Number(x.days ?? 0), 0);
+      if (usedDays + days > accrued) {
+        return NextResponse.json({ error: `입사 1년 미만은 입사일 기준 매달 1일씩 생긴 연차만 쓸 수 있습니다 (${startOn} 기준 생긴 ${accrued.toFixed(2)}일, 사용 ${usedDays.toFixed(2)}일). 아직 안 생긴 연차는 미리 쓸 수 없습니다.`, code: "not_accrued" }, { status: 400 });
+      }
+    }
+  }
+
+  // 마이너스: 급여에서 공제됨을 확인(동의)해야 신청된다. 동의 시각을 남긴다 (취업규칙 대조 결정 6).
   let warnNegative = false;
   if (type === "annual" || type.startsWith("half") || type === "birthday_half") {
     const ledger = await loadLedger(gate.admin, targetId, kstToday()).catch(() => null);
     warnNegative = !!ledger && ledger.totalRemaining - days < 0;
+  }
+  if (warnNegative && body.negativeConsent !== true) {
+    return NextResponse.json({ error: "마이너스 일수는 급여에서 공제합니다. 확인(동의)하면 신청할 수 있습니다.", code: "negative_consent_required" }, { status: 400 });
   }
 
   const { data: row, error } = await gate.admin
@@ -127,7 +147,8 @@ export async function POST(request: NextRequest) {
       reason,
       congrats_kind: congratsKind,
       event_on: eventOn,
-      registered_by: targetId === gate.user.id ? null : gate.user.id
+      registered_by: targetId === gate.user.id ? null : gate.user.id,
+      ...(warnNegative ? { negative_consent_at: new Date().toISOString() } : {})
     })
     .select("id")
     .single();

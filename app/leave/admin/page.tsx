@@ -116,18 +116,17 @@ export default function LeaveAdminPage() {
                 <span className="ml-auto flex items-center gap-1">
                   연차<input className={`${input} w-16`} value={v.a} onChange={(e) => setSplit({ ...split, [x.id]: { ...v, a: e.target.value } })} />
                   병가<input className={`${input} w-16`} value={v.s} onChange={(e) => setSplit({ ...split, [x.id]: { ...v, s: e.target.value } })} />
-                  급여<input className={`${input} w-16`} placeholder={x.leave_type === "sick_work" ? "0.7" : "0.5"} value={v.r} onChange={(e) => setSplit({ ...split, [x.id]: { ...v, r: e.target.value } })} />
                   <button onClick={() => void saveSplit(x)} className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white">저장</button>
                 </span>
                 <span className="w-full text-xs text-slate-400">
-                  {x.annual_days === null ? "아직 안 나눔 — 그 외 병가는 임시로 전부 연차로 계산, 업무 관련은 연차 0일" : `현재: 연차 ${fmtDays(x.annual_days)} + 병가 ${fmtDays(x.sick_days)} (급여 ${Math.round(Number(x.sick_pay_ratio ?? 0) * 100)}%)`}
+                  {x.annual_days === null ? "아직 안 나눔 — 그 외 병가는 임시로 전부 연차로 계산, 업무 관련은 연차 0일" : `현재: 연차 ${fmtDays(x.annual_days)} + 병가 ${fmtDays(x.sick_days)}`}
                   {x.leave_type === "sick_other" ? ` · 올해 비업무 병가 합 ${x.yearSickDays}일 / 한도 ${limit}일` : ""}
                 </span>
               </li>
             );
           })}
         </ul>
-        <p className="mt-2 text-xs text-slate-400">급여는 허브가 계산만 보여 주고, 반영은 대표가 사람에게 지시합니다. 노션 통합 캘린더에는 나눈 대로 「연차 n일 + 병가 m일」로 표시됩니다.</p>
+        <p className="mt-2 text-xs text-slate-400">병가는 취업규칙 52조대로 무급이 원칙이며, 급여 반영은 대표가 사람에게 지시합니다. 노션 통합 캘린더에는 나눈 대로 「연차 n일 + 병가 m일」로 표시됩니다.</p>
       </section>
 
       <section className="rounded-xl border border-slate-200 bg-white p-4">

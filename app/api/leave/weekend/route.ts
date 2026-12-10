@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
   const svCandidates = (cand.data ?? []).map((c) => ({ id: c.user_id as string, name: nameOf.get(c.user_id as string) ?? "", position: c.position as string }));
   const mine = await gate.admin.from("leave_weekend_work").select(COLS).eq("user_id", gate.user.id).order("work_on", { ascending: false }).limit(100);
   const forApproval = (await isLeaveCeo(gate.admin, gate.user))
-    ? await gate.admin.from("leave_weekend_work").select(COLS).eq("status", "requested").neq("user_id", gate.user.id).order("work_on").limit(100)
+    ? await gate.admin.from("leave_weekend_work").select(COLS).in("status", ["requested", "reported"]).neq("user_id", gate.user.id).order("work_on").limit(100)
     : { data: [] as unknown[] };
   return NextResponse.json({ mine: mine.data ?? [], forApproval: forApproval.data ?? [], svCandidates });
 }
@@ -58,7 +58,7 @@ export async function POST(request: NextRequest) {
     .select("id")
     .eq("user_id", gate.user.id)
     .eq("work_on", workOn)
-    .in("status", ["requested", "approved", "done"])
+    .in("status", ["requested", "approved", "reported", "done"])
     .limit(1);
   if (dup && dup.length > 0) return NextResponse.json({ error: "같은 날 이미 신청했습니다." }, { status: 409 });
   const { data, error } = await gate.admin

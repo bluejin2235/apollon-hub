@@ -67,7 +67,7 @@ export function canApproveSeat(seat: Seat, applicantId: string, approverId: stri
   return approverIsCeo; // 자리 본인이 신청자이거나 비어 있음 → 대표가 대신
 }
 
-export type WeekendStatus = "requested" | "approved" | "done" | "rejected" | "cancelled";
+export type WeekendStatus = "requested" | "approved" | "reported" | "done" | "rejected" | "cancelled";
 export const bothApproved = (w: { sv_approved_at: string | null; leader_approved_at: string | null }): boolean => !!w.sv_approved_at && !!w.leader_approved_at;
 
 /** 근무 뒤 기록 → 지급일수·소멸일 */

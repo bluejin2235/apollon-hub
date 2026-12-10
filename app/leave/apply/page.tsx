@@ -16,7 +16,7 @@ type Weekend = {
   sv_approved_at: string | null; leader_approved_at: string | null; hours: number | null; refresh_days: number | null; expires_on: string | null;
 };
 
-const WSTATUS: Record<string, string> = { requested: "승인 대기", approved: "승인됨 (근무 후 기록)", done: "기록 완료", rejected: "거절", cancelled: "취소" };
+const WSTATUS: Record<string, string> = { requested: "승인 대기", approved: "승인됨 (근무 후 보고 등록)", reported: "보고 등록됨 (대표 승인 대기)", done: "리프레시 지급", rejected: "반려", cancelled: "취소" };
 const input = "rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500";
 
 async function api<T>(url: string, init?: RequestInit): Promise<{ ok: boolean; data: T }> {
@@ -34,6 +34,8 @@ export default function ApplyPage() {
   const [type, setType] = useState<LeaveType>("annual");
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
+  const [needConsent, setNeedConsent] = useState(false); // 마이너스 신청: 급여 공제 동의
+  const [consent, setConsent] = useState(false);
   const [wOn, setWOn] = useState("");
   const [wReason, setWReason] = useState("");
   const [wProject, setWProject] = useState("");
@@ -63,7 +65,9 @@ export default function ApplyPage() {
   useEffect(() => { void load(); }, [load]);
 
   async function submitLeave() {
-    const r = await post("/api/leave/requests", { leaveType: type, startOn: start, endOn: type.startsWith("half") || type === "birthday_half" ? start : end || start });
+    const r = await post("/api/leave/requests", { leaveType: type, startOn: start, endOn: type.startsWith("half") || type === "birthday_half" ? start : end || start, negativeConsent: consent });
+    if (!r.ok && r.data.code === "negative_consent_required") { setNeedConsent(true); setConsent(false); }
+    if (r.ok) { setNeedConsent(false); setConsent(false); }
     setMsg(r.ok ? `신청 완료 (${fmtDays(r.data.days as number)}일)${r.data.warnNegative ? " — 잔여연차가 모자라 마이너스가 됩니다 (대표에게 알림)" : ""}${r.data.notion === "failed" ? " · 노션 일정은 아직 못 만들었습니다" : ""}` : String(r.data.error ?? "실패"));
     if (r.ok) void load();
   }
@@ -99,15 +103,21 @@ export default function ApplyPage() {
           </select>
           <input type="date" className={input} value={start} onChange={(e) => setStart(e.target.value)} />
           {!type.startsWith("half") && type !== "birthday_half" ? <><span className="text-xs text-slate-400">~</span><input type="date" className={input} value={end} onChange={(e) => setEnd(e.target.value)} /></> : null}
-          <button onClick={() => void submitLeave()} disabled={!start} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:bg-slate-300">신청</button>
+          <button onClick={() => void submitLeave()} disabled={!start || (needConsent && !consent)} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:bg-slate-300">신청</button>
         </div>
+        {needConsent ? (
+          <label className="mt-3 flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">
+            <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5" />
+            <span>마이너스 일수는 급여에서 공제합니다. 공제되는 것을 확인했습니다. (확인해야 신청 버튼이 켜집니다)</span>
+          </label>
+        ) : null}
         <ul className="mt-3 divide-y divide-slate-100 text-sm">
           {reqs.map((r) => (
             <li key={r.id} className="flex items-center gap-3 py-2">
               <span className="w-24 text-xs">{LEAVE_TYPE_LABEL[r.leave_type]}</span>
               <span className="text-xs text-slate-600">{r.start_on}{r.end_on !== r.start_on ? ` ~ ${r.end_on}` : ""}</span>
               <b>{fmtDays(r.days)}일</b>
-              {r.leave_type.startsWith("sick") ? <span className="text-xs text-slate-500">{r.annual_days === null ? "대표가 나누는 중" : `연차 ${fmtDays(r.annual_days)} + 병가 ${fmtDays(r.sick_days)} (급여 ${Math.round(Number(r.sick_pay_ratio ?? 0) * 100)}%)`}{r.reason ? ` · ${r.reason}` : ""}</span> : null}
+              {r.leave_type.startsWith("sick") ? <span className="text-xs text-slate-500">{r.annual_days === null ? "대표가 나누는 중" : `연차 ${fmtDays(r.annual_days)} + 병가 ${fmtDays(r.sick_days)}`}{r.reason ? ` · ${r.reason}` : ""}</span> : null}
               <span className="text-xs text-slate-400">{r.status === "cancelled" ? "취소됨" : ""}</span>
               {r.status === "confirmed" && r.start_on >= today ? <button className="ml-auto text-xs text-rose-600 underline" onClick={() => void api(`/api/leave/requests?id=${r.id}`, { method: "DELETE" }).then(load)}>취소</button> : null}
             </li>
@@ -139,7 +149,13 @@ export default function ApplyPage() {
 
       <section className="rounded-xl border border-slate-200 bg-white p-4">
         <h2 className="text-sm font-bold">병가 등록 (사유는 본인과 대표만 봅니다 · 연차/병가 나눔은 대표가 정합니다)</h2>
-        <p className="mt-1 text-xs text-slate-500">감기·일반 질병은 연차를 씁니다. 업무 관련 병·부상 또는 수술·1주 이상 입원(진단서)은 병가로 신청하면 대표가 확인합니다.</p>
+        <div className="mt-2 rounded-lg bg-slate-50 p-3 text-xs leading-relaxed text-slate-700">
+          <p className="font-semibold">취업규칙 제52조 (병가)</p>
+          <p>1. 회사는 사원이 업무 외 질병/부상 등으로 병가를 신청하는 경우에는 연간 60일을 초과하지 않는 범위 내에서 병가를 허가할 수 있다. 이 경우 병가기간은 무급이 원칙이나 근로자의 복리후생 증진 차원에서 업무외 질병 혹은 부상이라 하더라도 “수술”(단순미용목적의 수술은 제외) 혹은 1 주일 이상의 장기입원이 필요한 경우에는 근로자가 해당 진단서를 첨부하여 제출하는 경우 회사가 판단하여 병가휴가로 처리할 수 있다.</p>
+          <p>2. 질병 혹은 부상의 업무연관성은 사회관념상 통용되는 상식적인 수준에서 판단하며 이와 관련하여 근로자와 회사간의 이견이 있을 경우 질병 혹은 부상의 업무관련성에 대하여 근로자가 적극적으로 입증하여야 한다.</p>
+          <p>3. 상해나 질병 등으로 1주 이상 계속 결근 시에는 검진의사의 진단서를 첨부하여야 한다.</p>
+          <p>4. 사원이 병가를 신청하는 경우 연차휴가를 먼저 소진한 후 사용하는 것을 원칙으로 한다.</p>
+        </div>
         <div className="mt-3 flex flex-wrap items-end gap-2">
           <select className={input} value={sType} onChange={(e) => setSType(e.target.value as LeaveType)}>
             <option value="sick_other">{LEAVE_TYPE_LABEL.sick_other}</option>
@@ -154,7 +170,8 @@ export default function ApplyPage() {
       </section>
 
       <section className="rounded-xl border border-slate-200 bg-white p-4">
-        <h2 className="text-sm font-bold">주말근무 (SV + 조직장 둘 다 승인 → 근무 후 시간·내용 기록 → 리프레시 지급)</h2>
+        <h2 className="text-sm font-bold">휴일 근무 (사전 신청 → 대표 승인 → 근무 → 보고 등록 → 대표 승인 → 리프레시 지급)</h2>
+        <p className="mt-1 text-xs leading-relaxed text-slate-600">취업규칙 제35조 2항: 휴일근무는 인정된 근무시간의 1.5배를 리프레시 휴가로 부여한다. 즉, 주말/휴일 근무시간은 휴식시간(식사시간 포함)을 제외하고 4시간이상 근무 시 0.75일, 8시간이상 근무 시 1.5일의 휴가와 그에 준한 임금으로 지급한다.</p>
         <div className="mt-3 flex flex-wrap items-end gap-2">
           <input type="date" className={input} value={wOn} onChange={(e) => setWOn(e.target.value)} />
           <input className={`${input} w-40`} placeholder="프로젝트" value={wProject} onChange={(e) => setWProject(e.target.value)} />
@@ -172,7 +189,6 @@ export default function ApplyPage() {
                 <b>{w.work_on}</b>
                 <span className="text-xs text-slate-600">{w.project ? `[${w.project}] ` : ""}{w.reason}</span>
                 <span className="rounded bg-slate-100 px-2 py-0.5 text-xs">{WSTATUS[w.status] ?? w.status}</span>
-                <span className="text-[11px] text-slate-400">SV·CD·조직장은 알림만 받습니다</span>
                 {w.status === "done" ? <span className="text-xs text-emerald-700">{w.hours}시간 → 리프레시 {fmtDays(w.refresh_days)}일 (소멸 {w.expires_on})</span> : null}
                 {(w.status === "requested" || w.status === "approved") && w.work_on >= today ? <button className="ml-auto text-xs text-rose-600 underline" onClick={() => void act(w.id, "cancel")}>취소</button> : null}
               </div>
@@ -180,7 +196,7 @@ export default function ApplyPage() {
                 <div className="mt-2 flex flex-wrap gap-2">
                   <input className={`${input} w-28`} placeholder="시간(휴식 제외)" value={rec[w.id]?.hours ?? ""} onChange={(e) => setRec({ ...rec, [w.id]: { hours: e.target.value, note: rec[w.id]?.note ?? "" } })} />
                   <input className={`${input} min-w-[14rem] flex-1`} placeholder="근무 내용" value={rec[w.id]?.note ?? ""} onChange={(e) => setRec({ ...rec, [w.id]: { hours: rec[w.id]?.hours ?? "", note: e.target.value } })} />
-                  <button className="rounded-lg bg-blue-600 px-3 py-2 text-sm font-semibold text-white" onClick={() => void act(w.id, "complete", { hours: Number(rec[w.id]?.hours), note: rec[w.id]?.note })}>기록</button>
+                  <button className="rounded-lg bg-blue-600 px-3 py-2 text-sm font-semibold text-white" onClick={() => void act(w.id, "complete", { hours: Number(rec[w.id]?.hours), note: rec[w.id]?.note })}>보고 등록</button>
                 </div>
               ) : null}
             </li>
@@ -196,10 +212,11 @@ export default function ApplyPage() {
               <li key={w.id} className="flex flex-wrap items-center gap-3 py-2">
                 <b>{w.work_on}</b>
                 <span className="text-xs text-slate-600">{w.reason}</span>
-                <span className="text-[11px] text-slate-400">SV {w.sv_approved_at ? "✓" : "—"} · 조직장 {w.leader_approved_at ? "✓" : "—"}</span>
+                {w.status === "reported" ? <span className="text-xs text-emerald-700">{w.hours}시간 → 리프레시 {fmtDays(w.refresh_days)}일 (취업규칙 35조 2항 자동)</span> : null}
+                <span className="text-[11px] text-slate-400">SV·CD·조직장은 알림만 받습니다</span>
                 <span className="ml-auto flex gap-2">
-                  <button className="rounded bg-purple-600 px-2 py-1 text-xs text-white" onClick={() => void act(w.id, "approve")}>승인</button>
-                  <button className="rounded border border-rose-300 px-2 py-1 text-xs text-rose-600" onClick={() => void act(w.id, "reject")}>반려</button>
+                  <button className="rounded bg-purple-600 px-2 py-1 text-xs text-white" onClick={() => void act(w.id, w.status === "reported" ? "approve_report" : "approve")}>{w.status === "reported" ? "보고 승인" : "승인"}</button>
+                  <button className="rounded border border-rose-300 px-2 py-1 text-xs text-rose-600" onClick={() => void act(w.id, w.status === "reported" ? "reject_report" : "reject")}>반려</button>
                 </span>
               </li>
             ))}

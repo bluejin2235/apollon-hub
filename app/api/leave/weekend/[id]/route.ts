@@ -50,6 +50,30 @@ export async function POST(request: NextRequest, ctx: Ctx) {
   }
 
   const isCeo = await isLeaveCeo(admin, gate.user);
+  if (action === "approve_report" || action === "reject_report") {
+    // 휴일 근무 보고: 대표는 승인·반려만 한다. 리프레시 일수는 취업규칙 35조 2항 자동 계산값(보고 때 이미 저장).
+    if (!isCeo || w.user_id === me) return NextResponse.json({ error: "보고 승인·반려는 대표이사만 할 수 있습니다" }, { status: 403 });
+    if (w.status !== "reported") return NextResponse.json({ error: "승인 대기 중인 보고가 아닙니다" }, { status: 409 });
+    if (action === "reject_report") {
+      // 반려: 보고를 비우고 승인됨 상태로 돌려 보내 다시 등록하게 한다
+      await admin.from("leave_weekend_work").update({ status: "approved", hours: null, work_note: null, refresh_days: null, expires_on: null }).eq("id", id).eq("status", "reported");
+      return NextResponse.json({ ok: true, status: "approved" });
+    }
+    const { data: up } = await admin.from("leave_weekend_work").update({ status: "done" }).eq("id", id).eq("status", "reported").select("id");
+    if (!up || up.length === 0) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
+    let notion: "created" | "skipped" | "failed" = "skipped";
+    if (Number(w.refresh_days ?? 0) > 0) {
+      try {
+        const { data: prof } = await admin.from("profiles").select("name").eq("id", w.user_id as string).maybeSingle();
+        const page = await getCalendarSink().create({ title: `${String(prof?.name ?? "")} 휴일 근무`, start: String(w.work_on), leaveType: "weekend_work" });
+        await admin.from("leave_weekend_work").update({ notion_page_id: page.pageId }).eq("id", id);
+        notion = "created";
+      } catch {
+        notion = "failed";
+      }
+    }
+    return NextResponse.json({ ok: true, status: "done", refreshDays: w.refresh_days, expiresOn: w.expires_on, notion });
+  }
   if (action === "cancel" && isCeo && w.user_id !== me) {
     // 대표는 지난 기록도 고친다
     await admin.from("leave_weekend_work").update({ status: "cancelled" }).eq("id", id).in("status", ["requested", "approved"]);
@@ -74,23 +98,13 @@ export async function POST(request: NextRequest, ctx: Ctx) {
     if (!r) return NextResponse.json({ error: "근무 시간이 올바르지 않습니다 (휴식 제외, 0~24)" }, { status: 400 });
     const { data: up, error } = await admin
       .from("leave_weekend_work")
-      .update({ status: "done", hours, work_note: note, refresh_days: r.refreshDays, expires_on: r.expiresOn })
+      .update({ status: "reported", hours, work_note: note, refresh_days: r.refreshDays, expires_on: r.expiresOn })
       .eq("id", id)
       .eq("status", "approved")
       .select("id");
     if (error || !up || up.length === 0) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
-    let notion: "created" | "skipped" | "failed" = "skipped";
-    if (r.refreshDays > 0) {
-      try {
-        const name = String(gate.user.user_metadata?.name ?? gate.user.email?.split("@")[0] ?? "");
-        const page = await getCalendarSink().create({ title: `${name} 주말근무`, start: String(w.work_on), leaveType: "weekend_work" });
-        await admin.from("leave_weekend_work").update({ notion_page_id: page.pageId }).eq("id", id);
-        notion = "created";
-      } catch {
-        notion = "failed";
-      }
-    }
-    return NextResponse.json({ ok: true, status: "done", refreshDays: r.refreshDays, expiresOn: r.expiresOn, notion });
+    // 리프레시 일수는 취업규칙 35조 2항으로 자동 계산(대표는 일수를 정하지 않는다). 지급은 대표가 보고를 승인한 뒤.
+    return NextResponse.json({ ok: true, status: "reported", refreshDays: r.refreshDays, expiresOn: r.expiresOn });
   }
   return NextResponse.json({ error: "action 이 올바르지 않습니다" }, { status: 400 });
 }

@@ -125,3 +125,17 @@ export function buildLedger(lotsIn: LotInput[], usesIn: UseInput[], asOf: string
   const totalRemainingQ = views.reduce((a, v) => a + toQ(v.remaining), 0);
   return { lots: views, debt: fromQ(debtQ), totalRemaining: fromQ(totalRemainingQ) - fromQ(debtQ), uses: outUses };
 }
+
+/**
+ * 1년 미만 입사자의 월차: 입사일 기준 매달 같은 날 1일씩 생긴다(최대 11). onDate 기준 지금까지 생긴 개수.
+ * 입사 1년이 지났으면 null (연도 부여 규칙으로 넘어감). 아직 안 생긴 연차는 미리 당겨 쓸 수 없다(마이너스도 불가).
+ */
+export function accruedMonthly(hireDate: string, onDate: string): number | null {
+  const anniversary = `${Number(hireDate.slice(0, 4)) + 1}${hireDate.slice(4)}`;
+  if (onDate >= anniversary) return null;
+  const [hy, hm, hd] = hireDate.split("-").map(Number);
+  const [oy, om, od] = onDate.split("-").map(Number);
+  let months = (oy - hy) * 12 + (om - hm);
+  if (od < hd) months -= 1;
+  return Math.max(0, Math.min(11, months));
+}
