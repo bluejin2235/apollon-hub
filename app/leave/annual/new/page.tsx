@@ -7,11 +7,13 @@ import { useAnnual, useCrumb } from "@/components/leave-annual/base";
 import { BlockedView, ConfirmView, ConflictView, DateView, DoneView, KindView, MinusView } from "@/components/leave-annual/views";
 import { BirthdayDoneView, BirthdayExceptionView, BirthdayRuleView } from "@/components/leave-annual/birthday-views";
 import { birthdayRuleDate } from "@/lib/leave/birthday";
+import { BirthSpouseView, CongratsDateView, CongratsDoneView, CongratsPickView } from "@/components/leave-annual/congrats-views";
+import { BIRTH_DEADLINE_DAYS, congratsPlan, type CongratsRow } from "@/lib/leave/congrats";
 import { addDays, accruedMonthly } from "@/lib/leave/calc";
 import { calcRequest, findOverlap, isOffDay, type AnnualKind, type MyLeave } from "@/lib/leave/annual";
 
-type Step = "kind" | "date" | "blocked" | "conflict" | "minus" | "confirm" | "done" | "bday" | "bexc" | "bdone";
-const CRUMB: Record<Step, string> = { kind: "종류 고르기", date: "연차·반차 입력", blocked: "아직 안 생긴 연차", conflict: "겹치는 휴가", minus: "마이너스 연차", confirm: "확인", done: "완료", bday: "생일 반차", bexc: "생일 반차 예외 신청", bdone: "생일 반차 신청 결과" };
+type Step = "kind" | "date" | "blocked" | "conflict" | "minus" | "confirm" | "done" | "bday" | "bexc" | "bdone" | "cpick" | "cdate" | "cbirth" | "cdone";
+const CRUMB: Record<Step, string> = { kind: "종류 고르기", date: "연차·반차 입력", blocked: "아직 안 생긴 연차", conflict: "겹치는 휴가", minus: "마이너스 연차", confirm: "확인", done: "완료", bday: "생일 반차", bexc: "생일 반차 예외 신청", bdone: "생일 반차 신청 결과", cpick: "경조 휴가 신청", cdate: "경조사일 확인", cbirth: "배우자 출산 휴가", cdone: "경조 휴가 신청 결과" };
 
 function Wizard() {
   const { data, reload } = useAnnual();
@@ -30,6 +32,13 @@ function Wizard() {
   const [bDate, setBDate] = useState<string | null>(null);
   const [bReason, setBReason] = useState("");
   const [bResult, setBResult] = useState<{ date: string; reason: string; pending: boolean; mail: "sent" | "off" } | null>(null);
+  const [cRow, setCRow] = useState<CongratsRow | null>(null);
+  const [cEvent, setCEvent] = useState<string | null>(null);
+  const [cBirthEvent, setCBirthEvent] = useState("");
+  const [cBirthStart, setCBirthStart] = useState("");
+  const [cWant, setCWant] = useState(1);
+  const [birthUsed, setBirthUsed] = useState<{ count: number; days: number }>({ count: 0, days: 0 });
+  const [cResult, setCResult] = useState<{ row: CongratsRow; startOn: string; endOn: string; days: number; notion: "created" | "failed"; mail: "sent" | "off" } | null>(null);
   useCrumb(CRUMB[step]);
 
   const holidays = useMemo(() => new Set((data?.holidays ?? []).map((h) => h.date)), [data]);
@@ -173,7 +182,67 @@ function Wizard() {
     return <BirthdayExceptionView data={data} ym={cur} onMonth={(y, m) => setYm([y, m])} ruleDate={ruleDate} date={bDate} onPick={setBDate} isOff={isOff} reason={bReason} onReason={setBReason} saving={saving} error={error} onSend={() => bDate && void sendBirthday(bDate, bReason.trim())} onBack={() => { setError(null); setStep("bday"); }} />;
   }
   if (step === "bdone" && bResult) return <BirthdayDoneView date={bResult.date} reason={bResult.reason} pending={bResult.pending} mail={bResult.mail} />;
-  if (step === "kind") return <KindView onPick={pickKind} onBirthday={() => { setError(null); setStep("bday"); }} editing={!!editId} />;
+  // 경조 휴가 (순서도 4): 연차 차감 없음, 대표 승인 없이 바로 확정. 일수·기간은 규칙표(lib/leave/congrats)가 정한다.
+  const cPlan = cRow && cRow.kind !== "birth_spouse" && cEvent ? congratsPlan({ kind: cRow.kind, eventOn: cEvent, holidays }) : null;
+  const cBirthPlan = cRow?.kind === "birth_spouse" && cBirthEvent && cBirthStart ? congratsPlan({ kind: "birth_spouse", eventOn: cBirthEvent, startOn: cBirthStart, wantDays: cWant, holidays, birth: birthUsed }) : null;
+  async function sendCongrats(row: CongratsRow, eventOn: string, startOn?: string, wantDays?: number) {
+    setSaving(true);
+    setError(null);
+    const res = await fetch("/api/leave/requests", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ leaveType: "congrats", congratsKind: row.kind, eventOn, ...(startOn ? { startOn } : {}), ...(wantDays ? { wantDays } : {}) })
+    });
+    const d = (await res.json().catch(() => ({}))) as { error?: string; days?: number; startOn?: string; endOn?: string; notion?: "created" | "failed"; mail?: "sent" | "off" };
+    setSaving(false);
+    if (!res.ok) return setError(d.error ?? "신청하지 못했습니다");
+    setCResult({ row, startOn: String(d.startOn), endOn: String(d.endOn), days: Number(d.days ?? row.days), notion: d.notion ?? "created", mail: d.mail ?? "off" });
+    setStep("cdone");
+  }
+  async function loadBirthUsed(ev: string) {
+    const res = await fetch("/api/leave/requests", { credentials: "same-origin" });
+    const d = (await res.json().catch(() => ({}))) as { requests?: { congrats_kind: string | null; event_on: string | null; days: number; status: string }[] };
+    const used = (d.requests ?? []).filter((r) => r.congrats_kind === "birth_spouse" && r.status === "confirmed" && r.event_on === ev);
+    setBirthUsed({ count: used.length, days: used.reduce((a, r) => a + Number(r.days), 0) });
+  }
+  const cRange = (() => {
+    if (!cPlan || !cPlan.ok) return { weekend: 0, holiday: 0 };
+    let weekend = 0;
+    let holiday = 0;
+    for (let d = cPlan.startOn; d <= cPlan.endOn; d = addDays(d, 1)) {
+      const w = new Date(`${d}T00:00:00Z`).getUTCDay();
+      if (w === 0 || w === 6) weekend++;
+      else if (holidays.has(d)) holiday++;
+    }
+    return { weekend, holiday };
+  })();
+  if (step === "cpick") return <CongratsPickView picked={cRow} onPick={(r) => { setCRow(r); setError(null); }} onNext={() => { setCEvent(null); setCBirthEvent(""); setCBirthStart(""); setCWant(1); setBirthUsed({ count: 0, days: 0 }); setYm(null); setStep(cRow?.kind === "birth_spouse" ? "cbirth" : "cdate"); }} onBack={() => setStep("kind")} />;
+  if (step === "cdate" && cRow) {
+    return <CongratsDateView data={data} row={cRow} ym={cur} onMonth={(y, m) => setYm([y, m])} eventOn={cEvent} onPick={(d) => { setCEvent(d); setError(null); }} startOn={cPlan && cPlan.ok ? cPlan.startOn : null} endOn={cPlan && cPlan.ok ? cPlan.endOn : null} weekendDays={cRange.weekend} holidayDays={cRange.holiday} error={error ?? (cPlan && !cPlan.ok ? cPlan.error : null)} saving={saving} onSend={() => cEvent && void sendCongrats(cRow, cEvent)} onBack={() => setStep("cpick")} />;
+  }
+  if (step === "cbirth" && cRow) {
+    return (
+      <BirthSpouseView
+        eventOn={cBirthEvent}
+        onEvent={(v) => { setCBirthEvent(v); setCBirthStart(v); setError(null); if (v) void loadBirthUsed(v); }}
+        startOn={cBirthStart}
+        onStart={(v) => { setCBirthStart(v); setError(null); }}
+        want={cWant}
+        onWant={setCWant}
+        usedDays={birthUsed.days}
+        usedCount={birthUsed.count}
+        endOn={cBirthPlan && cBirthPlan.ok ? cBirthPlan.endOn : null}
+        deadline={cBirthEvent ? addDays(cBirthEvent, BIRTH_DEADLINE_DAYS) : null}
+        error={error ?? (cBirthPlan && !cBirthPlan.ok ? cBirthPlan.error : null)}
+        saving={saving}
+        onSend={() => void sendCongrats(cRow, cBirthEvent, cBirthStart, cWant)}
+        onBack={() => setStep("cpick")}
+      />
+    );
+  }
+  if (step === "cdone" && cResult) return <CongratsDoneView row={cResult.row} startOn={cResult.startOn} endOn={cResult.endOn} days={cResult.days} notion={cResult.notion} mail={cResult.mail} />;
+  if (step === "kind") return <KindView onPick={pickKind} onBirthday={() => { setError(null); setStep("bday"); }} onCongrats={() => { setError(null); setCRow(null); setStep("cpick"); }} editing={!!editId} />;
   if (step === "blocked" && hire) {
     const acc = accruedAt(asOf) ?? 0;
     return <BlockedView data={data} left={Math.max(0, acc - usedAcc)} used={usedAcc} accrued={acc} blockedDate={blockedDate} ym={cur} onMonth={(y, m) => setYm([y, m])} onBack={() => setStep("kind")} />;

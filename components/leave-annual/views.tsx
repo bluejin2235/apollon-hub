@@ -249,7 +249,7 @@ const ART: Record<AnnualKind, ReactNode> = {
   )
 };
 const KIND_DESC: Record<AnnualKind, string> = { annual: "근무일 하루를 쉬어요.", half_am: "오전 근무 시간에 쉬어요.", half_pm: "오후 근무 시간에 쉬어요." };
-export function KindView({ onPick, onBirthday, editing }: { onPick: (k: AnnualKind) => void; onBirthday?: () => void; editing: boolean }) {
+export function KindView({ onPick, onBirthday, onCongrats, editing }: { onPick: (k: AnnualKind) => void; onBirthday?: () => void; onCongrats?: () => void; editing: boolean }) {
   return (
     <>
       <Steps at={0} />
@@ -283,6 +283,24 @@ export function KindView({ onPick, onBirthday, editing }: { onPick: (k: AnnualKi
             <div>
               <h2>생일 반차</h2>
               <p className="muted">생일에 쓰는 별도 반차예요.</p>
+            </div>
+            <div className="between">
+              <strong className="accent">차감 없음</strong>
+              <Icon name="right" />
+            </div>
+          </button>
+        ) : null}
+        {onCongrats && !editing ? (
+          <button type="button" className="card choice" onClick={onCongrats}>
+            <span className="choice-art">
+              <svg className="illustration" viewBox="0 0 160 96" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M62 70c-8-10-8-22 0-28 6 6 6 18 0 28ZM98 70c8-10 8-22 0-28-6 6-6 18 0 28Z" />
+                <path d="M62 70h36M80 36v-8m-6 4 6-4 6 4" />
+              </svg>
+            </span>
+            <div>
+              <h2>경조 휴가</h2>
+              <p className="muted">결혼·출산·사망 등 경조사에 써요.</p>
             </div>
             <div className="between">
               <strong className="accent">차감 없음</strong>
