@@ -19,12 +19,15 @@ export type MyLeave = {
   /** 지난 휴가에 「대표에게 요청」을 보낸 뒤 아직 처리되지 않았으면 true */
   changeRequested: boolean;
 };
+/** 대표 승인 대기·반려된 생일 반차 예외 신청 (순서도 3-1) */
+export type PendingLeave = { id: string; type: LeaveType; startOn: string; endOn: string; days: number; reason: string | null; status: "requested" | "rejected"; note: string | null };
 export type TeamEvent = { date: string; userId: string; name: string; kind: "whole" | "morning" | "afternoon" };
 export type HolidayRow = { date: string; label: string | null; kind: string };
 
 export type AnnualOverview = {
   asOf: string;
-  me: { name: string; dept: string | null; position: string | null; hireDate: string | null };
+  me: { name: string; dept: string | null; position: string | null; hireDate: string | null; birthday: string | null };
+  pending: PendingLeave[];
   balance: {
     remaining: number;
     grant: number;

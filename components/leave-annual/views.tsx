@@ -249,7 +249,7 @@ const ART: Record<AnnualKind, ReactNode> = {
   )
 };
 const KIND_DESC: Record<AnnualKind, string> = { annual: "근무일 하루를 쉬어요.", half_am: "오전 근무 시간에 쉬어요.", half_pm: "오후 근무 시간에 쉬어요." };
-export function KindView({ onPick, editing }: { onPick: (k: AnnualKind) => void; editing: boolean }) {
+export function KindView({ onPick, onBirthday, editing }: { onPick: (k: AnnualKind) => void; onBirthday?: () => void; editing: boolean }) {
   return (
     <>
       <Steps at={0} />
@@ -272,6 +272,24 @@ export function KindView({ onPick, editing }: { onPick: (k: AnnualKind) => void;
             </div>
           </button>
         ))}
+        {onBirthday && !editing ? (
+          <button type="button" className="card choice" onClick={onBirthday}>
+            <span className="choice-art">
+              <svg className="illustration" viewBox="0 0 160 96" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M50 74h60M56 74V52h48v22M56 62h48M66 52V40m14 12V36m14 16V40" />
+                <path d="M66 34v-5m14 1v-8m14 12v-5" />
+              </svg>
+            </span>
+            <div>
+              <h2>생일 반차</h2>
+              <p className="muted">생일에 쓰는 별도 반차예요.</p>
+            </div>
+            <div className="between">
+              <strong className="accent">차감 없음</strong>
+              <Icon name="right" />
+            </div>
+          </button>
+        ) : null}
       </div>
     </>
   );
@@ -831,6 +849,26 @@ export function HistoryView({ data, tab, onTab, toast, onCancel, onRequest, sent
             <p className="toast" role="status">
               {toast}
             </p>
+          ) : null}
+          {data.pending.length > 0 ? (
+            <ol className="history-list">
+              {data.pending.map((m) => (
+                <li key={m.id} className="history-entry">
+                  <DateBlock d={m.startOn} />
+                  <article className="history-event">
+                    <div>
+                      <div className="row">
+                        <h2>{KIND_TEXT[m.type]}</h2>
+                        <span className={m.status === "requested" ? "badge tint" : "badge warn"}>{m.status === "requested" ? "대표 승인 대기" : "반려됨"}</span>
+                      </div>
+                      <p>{rangeFull(m.startOn, m.endOn)}</p>
+                      <strong>{fmt(m.days)}</strong>
+                      {m.status === "rejected" && m.note ? <p className="muted small">반려 사유: {m.note}</p> : null}
+                    </div>
+                  </article>
+                </li>
+              ))}
+            </ol>
           ) : null}
           {future.length === 0 ? (
             <p className="card muted">예정된 휴가가 없습니다.</p>

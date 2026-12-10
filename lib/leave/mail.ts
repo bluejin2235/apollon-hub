@@ -62,6 +62,43 @@ export async function sendLeaveConfirmedMail(
   if (p.minusDays && p.minusDays > 0) await notifyCeoMinus(admin, name, period, p.minusDays);
 }
 
+async function ceoEmail(admin: SupabaseClient): Promise<string> {
+  const { data: ceo } = await admin.from("leave_staff").select("user_id").eq("position", "대표").limit(1).maybeSingle();
+  let to = LEAVE_DEFAULT_PREVIEW_EMAILS[0] ?? "";
+  if (ceo?.user_id) {
+    const { data: p } = await admin.from("profiles").select("email").eq("id", ceo.user_id as string).maybeSingle();
+    if (p?.email) to = String(p.email);
+  }
+  return to;
+}
+
+/** 생일 반차 예외 신청이 오면 대표에게 승인·반려를 요청한다 (순서도 3-1). */
+export async function notifyCeoBirthdayRequest(admin: SupabaseClient, ownerId: string, startOn: string, reason: string): Promise<void> {
+  if (!leaveMailLive()) return;
+  const { data: prof } = await admin.from("profiles").select("name").eq("id", ownerId).maybeSingle();
+  await sendLeaveMail(
+    await ceoEmail(admin),
+    "[연차대장] 생일 반차 예외 신청이 있습니다",
+    "생일 반차 예외 신청",
+    `${escapeHtml(String(prof?.name ?? ""))}님이 ${escapeHtml(fmtMailDate(startOn))} 오후 생일 반차를 신청했습니다`,
+    `<p style="font-size:14px;line-height:1.7;color:#5A5353;margin:0;">사유: ${escapeHtml(reason)}</p>`,
+    "/leave/admin",
+    "승인하러 가기"
+  );
+}
+
+/** 대표가 생일 반차 예외를 승인·반려하면 본인에게 알린다 (순서도 3-1). */
+export async function sendBirthdayDecisionMail(admin: SupabaseClient, userId: string, startOn: string, approved: boolean, note: string | null): Promise<void> {
+  if (!leaveMailLive()) return;
+  const { data: prof } = await admin.from("profiles").select("name, email").eq("id", userId).maybeSingle();
+  const to = String(prof?.email ?? "");
+  const day = fmtMailDate(startOn);
+  const body =
+    `<p style="font-size:14px;line-height:1.7;margin:0 0 12px;">${escapeHtml(String(prof?.name ?? ""))}님, 안녕하세요.<br>${escapeHtml(day)} 오후 생일 반차 신청이 ${approved ? "승인되어 확정되었습니다." : "반려되었습니다."}</p>` +
+    (approved ? `<p style="font-size:14px;line-height:1.7;margin:0;">휴가 일정은 노션 통합 캘린더에 등록되었습니다.</p>` : note ? `<p style="font-size:14px;line-height:1.7;margin:0;">사유: ${escapeHtml(note)}</p>` : "");
+  await sendLeaveMail(to, approved ? "[연차대장] 생일 반차가 승인되었습니다" : "[연차대장] 생일 반차가 반려되었습니다", approved ? "생일 반차 승인" : "생일 반차 반려", day, body, "/leave/annual/history", "내 휴가 내역 보기");
+}
+
 /** 마이너스 연차 신청이 확정되면 대표에게 알린다 (순서도 2). */
 async function notifyCeoMinus(admin: SupabaseClient, ownerName: string, period: string, minusDays: number): Promise<void> {
   const { data: ceo } = await admin.from("leave_staff").select("user_id").eq("position", "대표").limit(1).maybeSingle();

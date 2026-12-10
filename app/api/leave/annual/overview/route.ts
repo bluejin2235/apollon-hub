@@ -4,7 +4,7 @@ import { kstToday, loadLedger, sampleLedger } from "@/lib/leave/ledger-db";
 import { nameMap } from "@/lib/leave/names";
 import { addDays } from "@/lib/leave/calc";
 import { isWeekend, type LeaveType } from "@/lib/leave/rules";
-import { LIST_TYPES, type AnnualOverview, type MyLeave, type TeamEvent } from "@/lib/leave/annual";
+import { LIST_TYPES, type AnnualOverview, type MyLeave, type PendingLeave, type TeamEvent } from "@/lib/leave/annual";
 
 export const runtime = "nodejs";
 
@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
   const year = asOf.slice(0, 4);
 
   const [staffQ, profQ, mineQ, teamQ, holQ] = await Promise.all([
-    admin.from("leave_staff").select("hire_date, dept, position").eq("user_id", user.id).maybeSingle(),
+    admin.from("leave_staff").select("hire_date, dept, position, birthday_month, birthday_day").eq("user_id", user.id).maybeSingle(),
     admin.from("profiles").select("name").eq("id", user.id).maybeSingle(),
     admin.from("leave_requests").select("id, leave_type, start_on, end_on, days").eq("user_id", user.id).eq("status", "confirmed").in("leave_type", LIST_TYPES).order("start_on", { ascending: true }),
     admin.from("leave_requests").select("user_id, leave_type, start_on, end_on").eq("status", "confirmed").in("leave_type", LIST_TYPES).gte("end_on", addDays(asOf, -62)).lte("start_on", addDays(asOf, 400)),
@@ -25,6 +25,23 @@ export async function GET(request: NextRequest) {
   ]);
   if (mineQ.error || teamQ.error || holQ.error) return NextResponse.json({ error: "load failed" }, { status: 500 });
 
+  const pendQ = await admin
+    .from("leave_requests")
+    .select("id, leave_type, start_on, end_on, days, reason, status, decision_note")
+    .eq("user_id", user.id)
+    .in("status", ["requested", "rejected"])
+    .in("leave_type", LIST_TYPES)
+    .order("start_on", { ascending: true });
+  const pending: PendingLeave[] = (pendQ.data ?? []).map((r) => ({
+    id: String(r.id),
+    type: r.leave_type as LeaveType,
+    startOn: String(r.start_on),
+    endOn: String(r.end_on),
+    days: Number(r.days),
+    reason: (r.reason as string | null) ?? null,
+    status: r.status as "requested" | "rejected",
+    note: (r.decision_note as string | null) ?? null
+  }));
   const mineRows = mineQ.data ?? [];
   const ids = mineRows.map((r) => String(r.id));
   const openQ = ids.length ? await admin.from("leave_change_requests").select("request_id").eq("status", "open").in("request_id", ids) : { data: [] as { request_id: string }[] };
@@ -82,8 +99,10 @@ export async function GET(request: NextRequest) {
       name: String(profQ.data?.name ?? user.email?.split("@")[0] ?? ""),
       dept: (staffQ.data?.dept as string | null) ?? null,
       position: (staffQ.data?.position as string | null) ?? null,
-      hireDate: staffQ.data?.hire_date ? String(staffQ.data.hire_date) : null
+      hireDate: staffQ.data?.hire_date ? String(staffQ.data.hire_date) : null,
+      birthday: staffQ.data?.birthday_month && staffQ.data?.birthday_day ? `${String(staffQ.data.birthday_month).padStart(2, "0")}-${String(staffQ.data.birthday_day).padStart(2, "0")}` : null
     },
+    pending,
     balance: {
       remaining: ledger?.totalRemaining ?? 0,
       grant: grantLots.reduce((a, l) => a + l.days, 0),

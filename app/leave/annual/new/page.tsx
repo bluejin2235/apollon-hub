@@ -5,11 +5,13 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useAnnual, useCrumb } from "@/components/leave-annual/base";
 import { BlockedView, ConfirmView, ConflictView, DateView, DoneView, KindView, MinusView } from "@/components/leave-annual/views";
+import { BirthdayDoneView, BirthdayExceptionView, BirthdayRuleView } from "@/components/leave-annual/birthday-views";
+import { birthdayRuleDate } from "@/lib/leave/birthday";
 import { addDays, accruedMonthly } from "@/lib/leave/calc";
 import { calcRequest, findOverlap, isOffDay, type AnnualKind, type MyLeave } from "@/lib/leave/annual";
 
-type Step = "kind" | "date" | "blocked" | "conflict" | "minus" | "confirm" | "done";
-const CRUMB: Record<Step, string> = { kind: "종류 고르기", date: "연차·반차 입력", blocked: "아직 안 생긴 연차", conflict: "겹치는 휴가", minus: "마이너스 연차", confirm: "확인", done: "완료" };
+type Step = "kind" | "date" | "blocked" | "conflict" | "minus" | "confirm" | "done" | "bday" | "bexc" | "bdone";
+const CRUMB: Record<Step, string> = { kind: "종류 고르기", date: "연차·반차 입력", blocked: "아직 안 생긴 연차", conflict: "겹치는 휴가", minus: "마이너스 연차", confirm: "확인", done: "완료", bday: "생일 반차", bexc: "생일 반차 예외 신청", bdone: "생일 반차 신청 결과" };
 
 function Wizard() {
   const { data, reload } = useAnnual();
@@ -25,6 +27,9 @@ function Wizard() {
   const [result, setResult] = useState<{ id: string; cost: number; before: number; notion: "created" | "failed"; mail: "sent" | "off" } | null>(null);
   const [loadedEdit, setLoadedEdit] = useState(false);
   const [agreed, setAgreed] = useState(false);
+  const [bDate, setBDate] = useState<string | null>(null);
+  const [bReason, setBReason] = useState("");
+  const [bResult, setBResult] = useState<{ date: string; reason: string; pending: boolean; mail: "sent" | "off" } | null>(null);
   useCrumb(CRUMB[step]);
 
   const holidays = useMemo(() => new Set((data?.holidays ?? []).map((h) => h.date)), [data]);
@@ -137,7 +142,38 @@ function Wizard() {
     return addDays(asOf, 1);
   })();
 
-  if (step === "kind") return <KindView onPick={pickKind} editing={!!editId} />;
+  // 생일 반차 (순서도 3·3-1): 규칙 날짜는 바로 확정, 다른 날짜는 대표 승인 요청
+  const bday = data.me.birthday;
+  const ruleDate = (() => {
+    if (!bday) return null;
+    const y = +asOf.slice(0, 4);
+    const m = +bday.slice(0, 2);
+    const dd = +bday.slice(3, 5);
+    const thisYear = birthdayRuleDate(y, m, dd, holidays);
+    return thisYear >= asOf ? thisYear : birthdayRuleDate(y + 1, m, dd, holidays);
+  })();
+  async function sendBirthday(date: string, reason: string) {
+    setSaving(true);
+    setError(null);
+    const res = await fetch("/api/leave/requests", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ leaveType: "birthday_half", startOn: date, endOn: date, ...(reason ? { reason } : {}) })
+    });
+    const d = (await res.json().catch(() => ({}))) as { error?: string; pending?: boolean; mail?: "sent" | "off" };
+    setSaving(false);
+    if (!res.ok) return setError(d.error ?? "신청하지 못했습니다");
+    await reload();
+    setBResult({ date, reason, pending: !!d.pending, mail: d.mail ?? "off" });
+    setStep("bdone");
+  }
+  if (step === "bday") return <BirthdayRuleView data={data} ruleDate={ruleDate} saving={saving} error={error} onConfirm={() => ruleDate && void sendBirthday(ruleDate, "")} onOther={() => { setError(null); setBDate(null); setBReason(""); setYm(null); setStep("bexc"); }} onBack={() => setStep("kind")} />;
+  if (step === "bexc") {
+    return <BirthdayExceptionView data={data} ym={cur} onMonth={(y, m) => setYm([y, m])} ruleDate={ruleDate} date={bDate} onPick={setBDate} isOff={isOff} reason={bReason} onReason={setBReason} saving={saving} error={error} onSend={() => bDate && void sendBirthday(bDate, bReason.trim())} onBack={() => { setError(null); setStep("bday"); }} />;
+  }
+  if (step === "bdone" && bResult) return <BirthdayDoneView date={bResult.date} reason={bResult.reason} pending={bResult.pending} mail={bResult.mail} />;
+  if (step === "kind") return <KindView onPick={pickKind} onBirthday={() => { setError(null); setStep("bday"); }} editing={!!editId} />;
   if (step === "blocked" && hire) {
     const acc = accruedAt(asOf) ?? 0;
     return <BlockedView data={data} left={Math.max(0, acc - usedAcc)} used={usedAcc} accrued={acc} blockedDate={blockedDate} ym={cur} onMonth={(y, m) => setYm([y, m])} onBack={() => setStep("kind")} />;
