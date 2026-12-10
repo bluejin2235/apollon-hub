@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { fmtDays } from "@/lib/leave/format";
 
-type Holiday = { holiday_on: string; label: string; days: number };
+type Holiday = { holiday_on: string; label: string; days: number; kind: "public" | "company" };
 type Sick = {
   id: string; user_id: string; name: string; leave_type: string; start_on: string; end_on: string; days: number;
   annual_days: number | null; sick_days: number | null; sick_pay_ratio: number | null; reason: string | null; yearSickDays: number;
@@ -29,6 +29,7 @@ export default function LeaveAdminPage() {
   const [hOn, setHOn] = useState("");
   const [hLabel, setHLabel] = useState("");
   const [hDays, setHDays] = useState("1");
+  const [hKind, setHKind] = useState<"public" | "company">("public");
   const [sick, setSick] = useState<Sick[]>([]);
   const [limit, setLimit] = useState(60);
   const [split, setSplit] = useState<Record<string, { a: string; s: string; r: string }>>({});
@@ -58,8 +59,8 @@ export default function LeaveAdminPage() {
   if (denied) return <p className="text-sm text-slate-500">대표만 볼 수 있는 화면입니다.</p>;
 
   async function addHoliday() {
-    const r = await send("/api/leave/admin/holidays", "POST", { holidayOn: hOn, label: hLabel, days: Number(hDays) });
-    setMsg(r.ok ? "전사연휴를 등록했습니다. 전원 연차에서 자동으로 빠집니다." : String(r.data.error ?? "실패"));
+    const r = await send("/api/leave/admin/holidays", "POST", { holidayOn: hOn, label: hLabel, days: hKind === "public" ? 1 : Number(hDays), kind: hKind });
+    setMsg(r.ok ? (hKind === "public" ? "법정 공휴일을 등록했습니다. 그날은 연차로 세지 않습니다." : "전사연휴를 등록했습니다. 전원 연차에서 자동으로 빠집니다.") : String(r.data.error ?? "실패"));
     if (r.ok) { setHOn(""); setHLabel(""); void load(); }
   }
   async function saveSplit(x: Sick) {
@@ -130,11 +131,19 @@ export default function LeaveAdminPage() {
       </section>
 
       <section className="rounded-xl border border-slate-200 bg-white p-4">
-        <h2 className="text-sm font-bold">전사연휴 (시무식에서 정해 등록 → 전원 연차에서 자동 차감)</h2>
+        <h2 className="text-sm font-bold">휴일 관리 (법정 공휴일·대체공휴일 / 전사연휴)</h2>
+        {(() => {
+          const ny = String(new Date().getFullYear() + 1);
+          return holidays.some((h) => h.kind === "public" && h.holiday_on.startsWith(ny)) ? null : <p className="mt-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-800">{ny}년 법정 공휴일이 아직 등록되지 않았습니다. 우주항공청 월력요항(보통 6월 말 발표)을 보고 아래에서 등록하세요.</p>;
+        })()}
         <div className="mt-3 flex flex-wrap items-end gap-2">
+          <select className={input} value={hKind} onChange={(e) => setHKind(e.target.value as "public" | "company")}>
+            <option value="public">법정 공휴일·대체공휴일</option>
+            <option value="company">전사연휴 (연차 자동 차감)</option>
+          </select>
           <input type="date" className={input} value={hOn} onChange={(e) => setHOn(e.target.value)} />
           <input className={`${input} w-48`} placeholder="이름 (예: 설 연휴)" value={hLabel} onChange={(e) => setHLabel(e.target.value)} />
-          <select className={input} value={hDays} onChange={(e) => setHDays(e.target.value)}>
+          <select className={input} value={hDays} disabled={hKind === "public"} onChange={(e) => setHDays(e.target.value)}>
             <option value="1">1일</option>
             <option value="0.5">0.5일</option>
           </select>
@@ -145,12 +154,12 @@ export default function LeaveAdminPage() {
             <li key={h.holiday_on} className="flex items-center gap-3 py-2">
               <span className="text-xs text-slate-600">{h.holiday_on}</span>
               <b>{h.label}</b>
-              <span className="text-xs text-slate-500">{fmtDays(h.days)}일</span>
+              <span className="text-xs text-slate-500">{h.kind === "public" ? "법정·대체 (차감 없음)" : `전사연휴 ${fmtDays(h.days)}일 차감`}</span>
               <button className="ml-auto text-xs text-rose-600 underline" onClick={() => void send(`/api/leave/admin/holidays?on=${h.holiday_on}`, "DELETE", {}).then(load)}>삭제</button>
             </li>
           ))}
         </ul>
-        <p className="mt-2 text-xs text-slate-400">주말과 겹친 날은 평일 차감이 없으므로 평일에 해당하는 날만 등록하세요.</p>
+        <p className="mt-2 text-xs text-slate-400">전사연휴는 주말과 겹친 날은 차감이 없으므로 평일에 해당하는 날만 등록하세요. 법정 공휴일은 주말과 겹쳐도 그대로 등록해도 됩니다(출처: 우주항공청 월력요항).</p>
       </section>
 
       <section className="rounded-xl border border-slate-200 bg-white p-4">

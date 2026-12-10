@@ -36,7 +36,7 @@ export async function loadLedger(admin: SupabaseClient, userId: string, asOf: st
     admin.from("leave_grants").select("id, kind, year, days, granted_on, expires_on").eq("user_id", userId),
     admin.from("leave_weekend_work").select("id, work_on, hours, refresh_days, expires_on").eq("user_id", userId).eq("status", "done"),
     admin.from("leave_requests").select("id, leave_type, start_on, days, annual_days").eq("user_id", userId).eq("status", "confirmed"),
-    admin.from("leave_holidays").select("holiday_on, label, days")
+    admin.from("leave_holidays").select("holiday_on, label, days, kind")
   ]);
   for (const x of [g, w, r, h]) if (x.error) throw new Error(x.error.message);
   const grants = g.data ?? [];
@@ -71,8 +71,8 @@ export async function loadLedger(admin: SupabaseClient, userId: string, asOf: st
       .filter((u) => u.days > 0),
     // 지난해에서 넘어온 마이너스: 해 첫날 올해 할당에서 차감하고, 모자라면 마이너스로 남는다
     ...grants.filter((x) => x.kind === "carried_debt").map((x) => ({ id: `d:${x.id}`, date: String(x.granted_on), days: n(x.days as Num) })),
-    // 전사연휴는 전원 연차에서 자동 차감
-    ...(h.data ?? []).map((x) => ({ id: `h:${x.holiday_on}`, date: String(x.holiday_on), days: n(x.days as Num) }))
+    // 전사연휴(company)만 전원 연차에서 자동 차감. 법정 공휴일(public)은 그날을 안 세므로 차감 없음
+    ...(h.data ?? []).filter((x) => x.kind !== "public").map((x) => ({ id: `h:${x.holiday_on}`, date: String(x.holiday_on), days: n(x.days as Num) }))
   ];
   const cut = !!opts.cutoff;
   return {
