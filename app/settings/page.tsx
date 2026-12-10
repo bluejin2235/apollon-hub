@@ -80,7 +80,7 @@ function SettingsPageInner() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [teamMembers, setTeamMembers] = useState<TeamMemberRow[]>([]);
   const [editMember, setEditMember] = useState<TeamMemberRow | null>(null);
-  const [hires, setHires] = useState<{ user_id: string; hire_date: string | null; leave_date: string | null }[]>([]);
+  const [hires, setHires] = useState<{ user_id: string; hire_date: string | null; leave_date: string | null; birthday_month: number | null; birthday_day: number | null }[]>([]);
   const [search, setSearch] = useState("");
   const [loadingTeam, setLoadingTeam] = useState(true);
   const [inviteModalOpen, setInviteModalOpen] = useState(false);
@@ -99,7 +99,7 @@ function SettingsPageInner() {
   const loadHires = useCallback(async () => {
     const res = await fetch("/api/team/hire", { credentials: "same-origin" });
     if (!res.ok) return;
-    const data = (await res.json()) as { hires?: { user_id: string; hire_date: string | null; leave_date: string | null }[] };
+    const data = (await res.json()) as { hires?: { user_id: string; hire_date: string | null; leave_date: string | null; birthday_month: number | null; birthday_day: number | null }[] };
     setHires(data.hires ?? []);
   }, []);
   useEffect(() => {
