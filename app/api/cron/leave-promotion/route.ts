@@ -63,7 +63,7 @@ export async function GET(request: NextRequest) {
       title: `${what} 사용 시기를 알려 주세요`,
       subtitle: `${t.name} 님, 사용하지 않은 ${what}가 ${fmtDays(t.remaining)}일 남았습니다`,
       bodyHtml: `<p style="font-size:14px;line-height:1.7;color:#5A5353;margin:0 0 12px;">취업규칙 제48조 제1항에 따라 ${escapeHtml(what)} 사용을 권유드립니다. 남은 ${escapeHtml(fmtDays(t.remaining))}일의 사용 시기를 정해 <b>${escapeHtml(deadline)}까지</b> 회사에 알려 주세요.${kind === "carryover" ? " 이월 연차는 올해 6월 30일에 소멸합니다." : ""}</p>`,
-      cta: { href: `${base}/leave/apply`, label: "사용 시기 알리기" }
+      cta: { href: `${base}/leave/annual/promotion?mode=${mode}`, label: "사용 시기 알리기" }
     });
     const { error: mailErr } = await resend.emails.send({ from: fromEmail, to: t.email, subject: `[연차 사용 촉진] ${what} ${fmtDays(t.remaining)}일 남았습니다`, html });
     if (!mailErr) sent++;
