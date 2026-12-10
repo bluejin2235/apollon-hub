@@ -2,16 +2,12 @@
 
 import Link from "next/link";
 import { Fragment, use } from "react";
-import { Badge, Channel, formatDate, Mark, Missing, SampleBadge, Title, VALUE_KINDS } from "./base";
+import { Badge, Channel, formatDate, Mark, Missing, SampleBadge, Title, ProjectTabs, PROJECT_METRIC_TABS, VALUE_KINDS } from "./base";
 import { ProjectData, type Detail } from "./project-data";
 import { usePulse } from "@/lib/online-pulse/client";
 import { projectPath, tagName } from "@/lib/online-pulse/tags";
 
-const TABS = [
-  ["summary", "요약"], ["interest", "관심"], ["reviews", "후기"], ["reactions", "반응"]
-] as const;
-
-type Screen = (typeof TABS)[number][0] | "empty";
+type Screen = (typeof PROJECT_METRIC_TABS)[number][0] | "empty";
 type Query = Record<string, string | string[] | undefined>;
 type Day = { date: string; value: number | undefined };
 const shortDate = new Intl.DateTimeFormat("ko-KR", { month: "long", day: "numeric", timeZone: "Asia/Seoul" });
@@ -37,7 +33,7 @@ function Chart({ days, title }: { days: Day[]; title: string }) {
   return <svg className="pulse-chart" viewBox="0 0 820 220" role="img" aria-label={title}>
     {[20, 92, 164].map((line, index) => <Fragment key={line}>
       <path d={`M60 ${line}H788`} stroke="var(--line)" />
-      {max != null && <text x="48" y={line + 4} textAnchor="end">{number(max * (1 - index / 2))}</text>}
+      {max != null && <text className="pulse-axis-value" x="48" y={line + 4} textAnchor="end">{number(max * (1 - index / 2))}</text>}
     </Fragment>)}
     {days.map(({ date, value }, index) => {
       const previous = days[index - 1]?.value;
@@ -49,7 +45,7 @@ function Chart({ days, title }: { days: Day[]; title: string }) {
           {previous != null && <line x1={x(index - 1)} y1={y(previous)} x2={x(index)} y2={y(value)} />}
           <circle cx={x(index)} cy={y(value)} r="4"><title>{number(value)}</title></circle>
         </g>}
-        <text x={x(index)} y="190" textAnchor="middle">{shortDate.format(new Date(date))}</text>
+        <text className={index === days.length - 1 ? "pulse-axis-end" : index % 2 === 1 ? "pulse-axis-intermediate" : undefined} x={x(index)} y="190" textAnchor="middle">{shortDate.format(new Date(date))}</text>
         {value === undefined && <text x={x(index)} y="207" textAnchor="middle">빈칸</text>}
       </Fragment>;
     })}
@@ -131,7 +127,7 @@ function Metrics({ detail, screen, query }: { detail: Detail; screen: Screen; qu
   const gap = likes.find(({ value }) => value === undefined);
   const chosenGap = likes.find(({ date, value }) => date === query["누락"] && value === undefined) ?? gap;
   const gapLabel = chosenGap ? shortDate.format(new Date(chosenGap.date)) + " 수집 안 됨" : "수집 안 됨";
-  const title = screen === "empty" ? "수집 누락" : screen === "summary" ? "태그 요약" : TABS.find(([id]) => id === screen)?.[1] ?? "";
+  const title = screen === "empty" ? "수집 누락" : screen === "summary" ? "태그 요약" : PROJECT_METRIC_TABS.find(([id]) => id === screen)?.[1] ?? "";
   const firstCollection = project.enabledTags?.includes(tag) && !series.some(({ points }) => points.length);
   const showScreen = screen === "summary" || (screen === "reactions" ? show(1) || show(2) : show(0));
 
@@ -153,8 +149,11 @@ function Metrics({ detail, screen, query }: { detail: Detail; screen: Screen; qu
     ...weekly.map(({ id, value }) => ({ id, label: "상위 게시물 표본", kind: 2, value, unit: "건" }))
   ] as const;
 
+  const tabs = <ProjectTabs screen={screen} href={href} gap={chosenGap?.date} />;
+
   if (screen === "empty") return <>
     <Title title={title} description={<>{project.name} · 구글+유튜브 · {chosenGap ? formatDate(chosenGap.date) : <Missing />}</>} />
+    {tabs}
     <div className="notice warn compact-notice"><strong>{gapLabel}</strong><SampleBadge source={source} /></div>
     <div className="actions pulse-space"><Link className="btn alt" href={href("reactions")}>반응으로 돌아가기</Link>{role === "admin" && <Link className="btn" href="/online-pulse/admin">수집 기록 보기</Link>}</div>
     <section className="card stack accrual pulse-accrual"><h2>최근 수집 흐름</h2>
@@ -173,7 +172,7 @@ function Metrics({ detail, screen, query }: { detail: Detail; screen: Screen; qu
       {end ? <Badge>{formatDate(dates[0])} ~ {formatDate(end)}</Badge> : <Missing />}
       <Badge>{kind ?? "모든 값 종류"}</Badge><SampleBadge source={source} />
     </div>
-    <nav className="history-tabs" aria-label="태그 지표">{TABS.map(([id, label]) => <Link key={id} href={href(id)} aria-current={screen === id ? "page" : undefined}>{label}</Link>)}</nav>
+    {tabs}
     {firstCollection ? <div className="notice warn"><div><strong>첫 정기 수집 대기</strong><p>#{tag}의 첫 정기 수집이 끝나면 값이 표시됩니다.</p></div></div> : !showScreen ? <div className="notice"><div><strong>선택한 값 종류의 지표가 이 화면에 없습니다.</strong><p><Link className="text-link" href={href("summary")}>태그 요약 보기</Link></p></div></div> :
       <div className="stack" id="tag-values">
         {screen === "summary" && <>

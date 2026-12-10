@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { use, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { Badge, formatDate, Missing, SampleBadge, Title, VALUE_KINDS } from "@/components/online-pulse-ui/base";
+import { Badge, formatDate, Missing, SampleBadge, Title, ProjectTabs, VALUE_KINDS } from "@/components/online-pulse-ui/base";
 import { ProjectData, useTagRequests, type Detail } from "@/components/online-pulse-ui/project-data";
 import { pulseJson, usePulse } from "@/lib/online-pulse/client";
 import { projectPath, projectTags, tagPath, type TagRequest } from "@/lib/online-pulse/tags";
@@ -68,18 +68,23 @@ function ProjectView({ data, query }: { data: Detail; query: Query }) {
   const [end, setEnd] = useState(typeof query["끝"] === "string" && dates.includes(query["끝"]) ? query["끝"] : "");
   const open = formatDate(project.openDate);
   const refreshed = formatDate(project.generatedAt ?? uploadedAt, "time");
-  function showSummary(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  function viewHref(page: string) {
     const params = new URLSearchParams();
     if (tag && tags.includes(tag)) params.set("태그", tag);
     if (kind) params.set("값", kind);
     if (end) params.set("끝", end);
-    router.push(root + "/summary" + (params.size ? "?" + params : ""));
+    return root + (page ? "/" + page : "") + (params.size ? "?" + params : "");
+  }
+
+  function showSummary(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    router.push(viewHref("summary"));
   }
 
   return (
     <>
       <Title title={project.name} description={<>{open ? `오픈 ${open}` : <Missing />} · {project.status} <SampleBadge source={source} /></>} />
+      <ProjectTabs screen="tags" href={viewHref} />
       <form className="stack" onSubmit={showSummary}>
         <fieldset className="tag-picker">
           <legend>태그</legend>

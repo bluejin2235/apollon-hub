@@ -61,6 +61,7 @@ export async function POST(request: NextRequest) {
 
   if (body.kind === "change_end") {
     const projectId = String(body.projectId ?? "").trim();
+    if (list.source !== "live") return NextResponse.json({ error: "예시(견본) 데이터에서는 요청을 저장하지 않습니다." }, { status: 409 });
     const project = list.data.projects.find((p) => p.id === projectId);
     if (!project) return NextResponse.json({ error: "없는 프로젝트입니다." }, { status: 404 });
     if (project.readOnly || project.status === "참고") {

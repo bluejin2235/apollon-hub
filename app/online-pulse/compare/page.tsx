@@ -24,7 +24,7 @@ function Chart({ labels, series, title }: { labels: string[]; series: (number | 
   return <svg className="pulse-chart" viewBox="0 0 720 201" role="img" aria-label={title}>
     {[20, 92, 164].map((line, index) => <Fragment key={line}>
       <path d={`M60 ${line}H684`} stroke="var(--line)" />
-      <text x="48" y={line + 4} textAnchor="end">{number(top * (1 - index / 2))}</text>
+      <text className="pulse-axis-value" x="48" y={line + 4} textAnchor="end">{number(top * (1 - index / 2))}</text>
     </Fragment>)}
     {series.map((points, seriesIndex) => (
       <g className={seriesIndex === 0 ? "pulse-series" : "pulse-series secondary"} key={seriesIndex}>
@@ -37,7 +37,7 @@ function Chart({ labels, series, title }: { labels: string[]; series: (number | 
         })}
       </g>
     ))}
-    {labels.map((label, index) => <text key={label} x={x(index)} y="190" textAnchor="middle">{label}</text>)}
+    {labels.map((label, index) => <text key={label} className={index === labels.length - 1 ? "pulse-axis-end" : labels.length > 3 && index % 2 === 1 ? "pulse-axis-intermediate" : undefined} x={x(index)} y="190" textAnchor="middle">{label}</text>)}
   </svg>;
 }
 

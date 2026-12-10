@@ -71,7 +71,7 @@ function Wizard({ onClose, onDone }: { onClose: () => void; onDone: () => void }
   const labels = ["기본", "태그", "채널 · 사람", "확인"];
 
   return (
-    <div className="rounded-xl border-2 border-blue-200 bg-white p-4">
+    <div className="pulse-wizard rounded-xl border-2 border-blue-200 bg-white p-4">
       <div className="flex items-center justify-between">
         <h3 className="text-base font-bold text-slate-900">새 프로젝트 만들기</h3>
         <button onClick={onClose} className="text-xs text-slate-500 hover:underline">닫기</button>
@@ -91,7 +91,7 @@ function Wizard({ onClose, onDone }: { onClose: () => void; onDone: () => void }
               <label className="text-xs font-semibold text-slate-600">프로젝트 이름</label>
               <input className={input} value={name} onChange={(e) => setName(e.target.value)} placeholder="예: 군원로 라이트쇼" />
             </div>
-            <div className="grid gap-3 sm:grid-cols-3">
+            <div className="pulse-wizard-dates grid gap-3 sm:grid-cols-3">
               {([["오픈일", openDate, setOpenDate], ["수집 시작", start, setStart], ["수집 끝 (끝나면 자동 종료)", end, setEnd]] as const).map(([l, v, set]) => (
                 <div key={l}>
                   <label className="text-xs font-semibold text-slate-600">{l}</label>
@@ -153,7 +153,7 @@ function Wizard({ onClose, onDone }: { onClose: () => void; onDone: () => void }
       </div>
 
       {err ? <p className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{err}</p> : null}
-      <div className="mt-4 flex gap-2">
+      <div className="pulse-wizard-actions mt-4 flex gap-2">
         {step > 1 ? (
           <button onClick={() => setStep(step - 1)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm text-slate-600">이전</button>
         ) : null}

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Fragment } from "react";
+import { MobileSubNav, type SubNavItem } from "@/components/portal/MobileSubNav";
 import type { ReactNode } from "react";
 import type { PulseDataSource, PulseRole } from "@/lib/online-pulse/types";
 
@@ -86,6 +87,25 @@ export function Title({ title, description, action }: { title: string; descripti
   );
 }
 
+export const PROJECT_METRIC_TABS = [
+  ["summary", "요약"], ["interest", "관심"], ["reviews", "후기"], ["reactions", "반응"]
+] as const;
+
+export function ProjectTabs({ screen, href, gap }: {
+  screen: (typeof PROJECT_METRIC_TABS)[number][0] | "empty" | "tags";
+  href: (page: string, day?: string) => string;
+  gap?: string;
+}) {
+  const mobileOnly = screen === "empty" || screen === "tags";
+  return (
+    <nav className={mobileOnly ? "history-tabs pulse-project-tabs pulse-mobile-tabs" : "history-tabs pulse-project-tabs"} aria-label="태그 지표">
+      {PROJECT_METRIC_TABS.map(([id, label]) => <Link key={id} href={href(id)} aria-current={screen === id ? "page" : undefined}>{label}</Link>)}
+      <Link className="pulse-mobile-tab" href={href("empty", gap)} aria-current={screen === "empty" ? "page" : undefined}>빈칸</Link>
+      <Link className="pulse-mobile-tab" href={href("")} aria-current={screen === "tags" ? "page" : undefined}>태그</Link>
+    </nav>
+  );
+}
+
 const ROOT = "/online-pulse";
 const PROJECT_TITLES: Record<string, string> = {
   new: "태그 추가",
@@ -115,38 +135,54 @@ const ADMIN_NAV = [
 
 export function Shell({ pathname, role, today, children }: { pathname: string; role: PulseRole; today?: string; children: ReactNode }) {
   const active = NAV.find((item) => pathname === item.href || (item.href !== ROOT && pathname.startsWith(item.href + "/")));
+  const nav = NAV.filter((item) => item.icon !== "admin" || role === "admin");
+  const mobileItems: SubNavItem[] = nav.map((item) => ({
+    href: item.icon === "admin" ? item.href + "/status" : item.href,
+    label: item.label,
+    icon: <Icon name={item.icon} />,
+    isActive: () => active === item
+  }));
+  const adminLinks = active?.icon === "admin" && role === "admin" ? ADMIN_NAV.map(([id, label]) => {
+    const href = active.href + "/" + id;
+    return <Link key={id} href={href} className={pathname === href ? "active" : undefined}
+      aria-current={pathname === href ? "page" : undefined}>{label}</Link>;
+  }) : null;
   const segments = pathname.split("/");
   const projectTitle = active?.icon === "projects" && segments.length > 4 ? PROJECT_TITLES[segments.at(-1) ?? ""] : undefined;
   const title = pathname === `${ROOT}/projects` ? "프로젝트 목록" : projectTitle ?? (active?.icon === "admin" ? ADMIN_NAV.find(([id]) => id === segments[3])?.[1] : undefined) ?? active?.label;
   return (
-    <div className="shell">
-      <aside className="side">
-        <Link className="brand" href={ROOT}><Mark name="logo" /><strong>아폴론이머시브웍스</strong></Link>
-        <p className="navlabel small muted">측2</p>
-        <nav className="nav" aria-label="측2 메뉴">
-          {NAV.filter((item) => item.icon !== "admin" || role === "admin").map((item) => (
-            <Fragment key={item.href}>
-              <Link href={item.icon === "admin" ? item.href + "/status" : item.href} className={item === active ? "active" : undefined}
-                aria-current={item === active && item.icon !== "admin" ? "page" : undefined}>
-                <Icon name={item.icon} />{item.label}
-              </Link>
-              {item === active && item.icon === "admin" && <div className="pulse-sub">{ADMIN_NAV.map(([id, label]) => {
-                const href = item.href + "/" + id;
-                return <Link key={id} href={href} className={pathname === href ? "active" : undefined}
-                  aria-current={pathname === href ? "page" : undefined}>{label}</Link>;
-              })}</div>}
-            </Fragment>
-          ))}
-        </nav>
-        <div className="profile"><strong>{role === "admin" ? "운영 담당" : "열람자"}</strong></div>
-      </aside>
-      <div>
-        <header className="top">
-          <div><span className="muted">측2</span><b>{title}</b></div>
-          <div className="row"><span className="row muted small"><Icon name="calendar" />{formatDate(today, "calendar")}</span></div>
-        </header>
-        <main className="content">{children}</main>
+    <>
+      <div className="pv">
+        <div className="shell">
+          <aside className="side">
+            <Link className="brand" href={ROOT}><Mark name="logo" /><strong>아폴론이머시브웍스</strong></Link>
+            <p className="navlabel small muted">측2</p>
+            <nav className="nav" aria-label="측2 메뉴">
+              {nav.map((item) => (
+                <Fragment key={item.href}>
+                  <Link href={item.icon === "admin" ? item.href + "/status" : item.href} className={item === active ? "active" : undefined}
+                    aria-current={item === active && item.icon !== "admin" ? "page" : undefined}>
+                    <Icon name={item.icon} />{item.label}
+                  </Link>
+                  {item === active && adminLinks && <div className="pulse-sub">{adminLinks}</div>}
+                </Fragment>
+              ))}
+            </nav>
+            <div className="profile"><strong>{role === "admin" ? "운영 담당" : "열람자"}</strong></div>
+          </aside>
+          <div>
+            <header className="top">
+              <div><span className="muted">측2</span><b>{title}</b></div>
+              <div className="row"><span className="row muted small"><Icon name="calendar" />{formatDate(today, "calendar")}</span></div>
+            </header>
+            <main className="content">
+              {adminLinks && <nav className="pulse-mobile-admin history-tabs" aria-label={active?.label}>{adminLinks}</nav>}
+              {children}
+            </main>
+          </div>
+        </div>
       </div>
-    </div>
+      <MobileSubNav items={mobileItems} />
+    </>
   );
 }
