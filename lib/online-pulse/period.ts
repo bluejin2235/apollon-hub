@@ -26,13 +26,12 @@ function metricTerms(project: PulseProjectDetail, metric: string, tag: string) {
 
 export function metricPoints(project: PulseProjectDetail, channel: string, metric: string, term = "", onlyToday = false) {
   const today = todayInSeoul();
-  const failedDays = collectionFailureDays(project, collectionSource(channel, metric), metric, term);
-  const daily = isDailyMetric(metric);
+  // 수집기는 성공값을 시계열에 보존하고 재수집 실패는 별도 이력으로 보낸다.
   return new Map((project.series ?? [])
     .filter((entry) => entry.channel === channel && entry.metric === metric && tagName(entry.term ?? "") === term)
     .flatMap(({ points }) => points)
     .filter(({ date, value }) => validDay(date) && (onlyToday ? date === today : date < today) &&
-      !(daily ? failedDays.has(date) : failedDays.get(date)?.inferred === false) && validMetricValue(value))
+      validMetricValue(value))
     .map(({ date, value }) => [date, value]));
 }
 

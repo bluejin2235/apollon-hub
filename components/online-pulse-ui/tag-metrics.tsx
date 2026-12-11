@@ -158,7 +158,7 @@ function Metrics({ detail, screen, query }: { detail: Detail; screen: Screen; qu
   const weeklyGap = chosenGap?.row.metric === "weekly_top_posts";
   const weeklyPoint = weeklyGap && nearby ? latestPeriodPoint(nearby, dates) : undefined;
   const failure = chosenGap && collectionFailureDays(project, chosenGap.row.key).get(chosenGap.date);
-  const hasRequestedValue = weeklyGap ? !failure && weeklyPoint?.value !== undefined : !!chosenGap && !!nearby?.has(chosenGap.date);
+  const hasRequestedValue = weeklyGap ? weeklyPoint?.value !== undefined : !!chosenGap && !!nearby?.has(chosenGap.date);
   const shownChannels = screen === "reactions" ? ["youtube", "instagram", "facebook", "tiktok"] :
     screen === "interest" ? ["naver"] : screen === "reviews" ? ["blog"] : tracked.map(({ key }) => key);
   const inferred = shownChannels.some((channel) => {
@@ -200,13 +200,13 @@ function Metrics({ detail, screen, query }: { detail: Detail; screen: Screen; qu
   if (screen === "empty") return <>
     <Title title={title} description={project.name} />
     {tabs}
-    {inferred && !failure?.inferred && <p className="muted">자료일 추정 · 실제 자료일이 없는 실패 기록은 실행일 전날을 기준으로 빈칸을 표시합니다.</p>}
+    {inferred && !failure?.inferred && <p className="muted">자료일 추정 · 자료일이 없는 실패 기록은 실행일 전날로 표시합니다.</p>}
     <div className={hasValues && !gap ? "notice" : "notice warn"}><strong>{!hasValues ? "선택 기간에 확인할 수집 자료가 없습니다." : gap ? "선택 기간에 비어 있는 값이 있습니다." : "채널별 자료 상태를 아래에서 확인합니다."}</strong></div>
     <div className="actions pulse-space"><Link className="btn alt" href={href(returnToReactions ? "reactions" : "summary")}>{returnToReactions ? "반응" : "요약"}으로 돌아가기</Link>{role === "admin" && <Link className="btn" href={"/online-pulse/admin/status" + (chosenGap ? "?" + new URLSearchParams({ 채널: chosenGap.row.key }) : "")}>수집 기록 보기</Link>}</div>
     {chosenGap && <section className="card stack pulse-space"><h2>{gapLabel}</h2>
       {failure && <p>수집 안 됨 · {failure.status || "상세 사유 없음"}{failure.inferred ? " · 자료일 추정" : ""}</p>}
       {!failure && !weeklyGap && <p>{hasRequestedValue ? "이 날짜의 자료가 있습니다." : "수집 실패 사유가 기록되지 않았습니다."}</p>}
-      {weeklyGap ? !failure && <p>선택 기간 최신 주간 표본 · {weeklyPoint?.date && formatDate(weeklyPoint.date) + " · "}<Value value={weeklyPoint?.value} unit="건" /></p> : <div className="pulse-days">{[-2, -1, 0, 1, 2].map((offset) => {
+      {weeklyGap ? (!failure || hasRequestedValue) && <p>선택 기간 최신 주간 표본 · {weeklyPoint?.date && formatDate(weeklyPoint.date) + " · "}<Value value={weeklyPoint?.value} unit="건" /></p> : <div className="pulse-days">{[-2, -1, 0, 1, 2].map((offset) => {
         const day = addDays(chosenGap.date, offset);
         return <div key={day}><span>{formatDate(day)}</span><strong><Value value={nearby?.get(day)} unit={chosenGap.row.key === "naver" ? "점" : chosenGap.row.key === "youtube" ? "개" : "건"} /></strong></div>;
       })}</div>}
@@ -240,7 +240,7 @@ function Metrics({ detail, screen, query }: { detail: Detail; screen: Screen; qu
       <Badge>{kind ?? "모든 값 종류"}</Badge><SampleBadge source={source} />
     </div>
     {tabs}
-    {inferred && <p className="muted">자료일 추정 · 실제 자료일이 없는 실패 기록은 실행일 전날을 기준으로 빈칸을 표시합니다.</p>}
+    {inferred && <p className="muted">자료일 추정 · 자료일이 없는 실패 기록은 실행일 전날로 표시합니다.</p>}
     {firstCollection && provisional === undefined ? <div className="notice warn"><div><strong>{enabling ? "켜는 중 · 첫 정기 수집 대기" : "첫 정기 수집 대기"}</strong><p>#{tag}의 첫 정기 수집이 끝나면 값이 표시됩니다.</p></div></div> : !showScreen ? <div className="notice"><div><strong>선택한 값 종류의 지표가 이 화면에 없습니다.</strong><p><Link className="text-link" href={href("summary")}>태그 요약 보기</Link></p></div></div> :
       <div className="stack" id="tag-values">
         {screen === "summary" && <>
