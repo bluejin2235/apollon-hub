@@ -263,3 +263,6 @@
 .lv .lg-refresh-cards{display:none}
 .lv .lg-history-links{margin-top:16px;flex-wrap:wrap;align-items:center;column-gap:16px}
 .lv .lg-history-links a{display:inline-flex;align-items:center;min-height:44px}
+
+/* 팀 달력: 여러 날 휴가 막대 */
+.lv .overview .day{overflow:visible}.lv .bar{align-self:stretch;display:flex;align-items:center;gap:4px;height:20px;margin:0 -6px;padding:0 6px;font-size:11px;line-height:20px;white-space:nowrap;overflow:hidden;color:var(--accent);background:var(--tint);position:relative;z-index:1}.lv .bar.spacer{background:transparent}.lv .bar.first{margin-left:0;border-radius:4px 0 0 4px}.lv .bar.last{margin-right:0;border-radius:0 4px 4px 0}.lv .bar.first.last{border-radius:4px}.lv .bar.afternoon{color:var(--warning);background:var(--amber)}.lv .bar.birthday,.lv .event.birthday{color:#b4235a;background:#fdeef4}.lv .bar.birthday .dot,.lv .event.birthday .dot{background:#b4235a}.lv .bar.morning{color:var(--accent);background:var(--tint)}

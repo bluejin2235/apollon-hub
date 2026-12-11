@@ -22,6 +22,7 @@ export type MyLeave = {
 /** 대표 승인 대기·반려된 생일 반차 예외 신청 (순서도 3-1) */
 export type PendingLeave = { id: string; type: LeaveType; startOn: string; endOn: string; days: number; reason: string | null; status: "requested" | "rejected"; note: string | null };
 export type TeamEvent = { date: string; userId: string; name: string; kind: "whole" | "morning" | "afternoon" };
+export type TeamBirthday = { userId: string; name: string; month: number; day: number };
 export type HolidayRow = { date: string; label: string | null; kind: string };
 
 export type AnnualOverview = {
@@ -44,6 +45,7 @@ export type AnnualOverview = {
   usage: { month: number; used: number; planned: number }[];
   mine: MyLeave[];
   team: TeamEvent[];
+  birthdays?: TeamBirthday[]; // 재직자 생일(월·일). 달력에 해마다 표시
   holidays: HolidayRow[];
 };
 

@@ -61,40 +61,102 @@ const Facts = ({ rows }: { rows: [string, ReactNode][] }) => (
 /* ===== 01 오버뷰 ===== */
 const CHIP: Record<TeamEvent["kind"], [string, string]> = { whole: ["whole", "연차"], morning: ["morning", "오전"], afternoon: ["afternoon", "오후"] };
 const FULL: Record<TeamEvent["kind"], string> = { whole: "연차", morning: "오전 반차", afternoon: "오후 반차" };
-function Chip({ e }: { e: TeamEvent }) {
-  const [cls, txt] = CHIP[e.kind];
-  return (
-    <span className={`event ${cls}`} title={`${e.name} ${FULL[e.kind]}`}>
-      <i className="dot" aria-hidden="true" />
-      {givenName(e.name)} {txt}
-    </span>
-  );
-}
-export function OverviewView({ data, ym, onMonth }: { data: AnnualOverview; ym: [number, number]; onMonth: (y: number, m: number) => void }) {
+type CalItem = { key: string; start: string; end: string; lane: number; cls: string; label: string; title: string };
+/** 팀 일정(날짜별)과 생일을 막대 목록으로 묶는다. 같은 사람의 연차는 주말·공휴일만 사이에 끼면 한 막대. 겹치면 줄을 나눈다. */
+function buildCalItems(data: AnnualOverview, ym: [number, number], hol: Map<string, string | null>): { list: CalItem[] } {
+  const raw: Omit<CalItem, "lane">[] = [];
+  const byUser = new Map<string, TeamEvent[]>();
+  for (const e of data.team) {
+    if (e.kind === "whole") byUser.set(e.userId, [...(byUser.get(e.userId) ?? []), e]);
+    else {
+      const [cls, txt] = CHIP[e.kind];
+      raw.push({ key: `${e.userId}${e.date}${e.kind}`, start: e.date, end: e.date, cls, label: `${givenName(e.name)} ${txt}`, title: `${e.name} ${FULL[e.kind]}` });
+    }
+  }
+  const offDay = (d: string) => dowOf(d) === 0 || dowOf(d) === 6 || hol.has(d);
+  for (const [uid, evs] of byUser) {
+    const days = evs.map((e) => e.date).sort();
+    let s = days[0];
+    let prev = days[0];
+    const flush = (a: string, b: string) => {
+      const nm = evs[0].name;
+      raw.push({ key: `${uid}${a}whole`, start: a, end: b, cls: "whole", label: `${givenName(nm)} 연차`, title: `${nm} 연차 ${a === b ? a.slice(5) : `${a.slice(5)} ~ ${b.slice(5)}`}` });
+    };
+    for (const d of days.slice(1)) {
+      let gapOk = true;
+      for (let x = addDays(prev, 1); x < d; x = addDays(x, 1)) if (!offDay(x)) gapOk = false;
+      if (!gapOk) {
+        flush(s, prev);
+        s = d;
+      }
+      prev = d;
+    }
+    flush(s, prev);
+  }
+  for (const b of data.birthdays ?? []) {
+    for (const y of [ym[0] - 1, ym[0], ym[0] + 1]) {
+      const d = `${y}-${String(b.month).padStart(2, "0")}-${String(b.day).padStart(2, "0")}`;
+      raw.push({ key: `${b.userId}${d}bd`, start: d, end: d, cls: "birthday", label: `${givenName(b.name)} 생일`, title: `${b.name} 생일` });
+    }
+  }
+  raw.sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : a.end < b.end ? 1 : a.end > b.end ? -1 : 0));
+  const laneEnd: string[] = [];
+  const list: CalItem[] = raw.map((it) => {
+    let lane = laneEnd.findIndex((e) => e < it.start);
+    if (lane < 0) lane = laneEnd.length;
+    laneEnd[lane] = it.end;
+    return { ...it, lane };
+  });
+  return { list };
+}export function OverviewView({ data, ym, onMonth }: { data: AnnualOverview; ym: [number, number]; onMonth: (y: number, m: number) => void }) {
   const b = data.balance;
   const upcoming = data.mine.find((m) => m.startOn >= data.asOf) ?? null;
-  const byDate = new Map<string, TeamEvent[]>();
-  for (const e of data.team) byDate.set(e.date, [...(byDate.get(e.date) ?? []), e]);
   const hire = data.me.hireDate;
   const acc = hire ? accrualDates(hire, data.asOf) : null;
   const first = !!hire && !!acc && addDays(hire, 365) > data.asOf;
   const accAll = hire ? accrualDates(hire, "9999-12-31").done : [];
   const maxMonth = Math.max(1, ...data.usage.map((u) => u.used + u.planned));
   const plannedMonth = data.usage.find((u) => u.planned > 0);
+  // 팀 달력: 여러 날 휴가는 한 줄로 이어진 막대 하나. 주말·공휴일이 끼어도 이어 보이고 일수 계산은 그대로.
+  const hol = holidayMap(data);
+  const items = buildCalItems(data, ym, hol);
   const cell = (c: { date: string }): CellView => {
-    const ev = byDate.get(c.date) ?? [];
+    const here = items.list.filter((it) => it.start <= c.date && c.date <= it.end);
+    const lanes0 = [0, 1].map((ln) => here.find((it) => it.lane === ln));
+    const lanes = lanes0.slice(0, lanes0[1] ? 2 : lanes0[0] ? 1 : 0);
+    const hidden = here.filter((it) => it.lane >= 2);
+    const monday = dowOf(c.date) === 1;
+    const sunday = dowOf(c.date) === 0;
     return {
       content: (
         <>
-          {ev.slice(0, 2).map((e) => (
-            <Chip key={e.userId + e.kind} e={e} />
-          ))}
-          {ev.length > 2 ? (
+          {lanes.map((it, ln) =>
+            it ? (
+              <span
+                key={it.key}
+                className={`bar ${it.cls}${c.date === it.start ? " first" : ""}${c.date === it.end ? " last" : ""}${sunday ? " wkend" : ""}`}
+                title={it.title}
+              >
+                {c.date === it.start || monday ? (
+                  <>
+                    <i className="dot" aria-hidden="true" />
+                    {it.label}
+                  </>
+                ) : null}
+              </span>
+            ) : (
+              <span key={`sp${ln}`} className="bar spacer" aria-hidden="true" />
+            )
+          )}
+          {hidden.length > 0 ? (
             <details className="more-events">
-              <summary>+{ev.length - 2}</summary>
+              <summary>+{hidden.length}</summary>
               <div>
-                {ev.slice(2).map((e) => (
-                  <Chip key={e.userId + e.kind} e={e} />
+                {hidden.map((it) => (
+                  <span key={it.key} className={`event ${it.cls}`} title={it.title}>
+                    <i className="dot" aria-hidden="true" />
+                    {it.label}
+                  </span>
                 ))}
               </div>
             </details>
@@ -102,8 +164,7 @@ export function OverviewView({ data, ym, onMonth }: { data: AnnualOverview; ym: 
         </>
       )
     };
-  };
-  return (
+  };  return (
     <div className="overview">
       <Title
         h="오버뷰"

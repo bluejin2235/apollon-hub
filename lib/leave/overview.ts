@@ -61,6 +61,12 @@ export async function buildAnnualOverview(admin: SupabaseClient, userId: string,
     }
   }
 
+  // 생일: 직원 정보(leave_staff)의 월·일을 해마다 달력에 표시. 재직자만.
+  const bdQ = await admin.from("leave_staff").select("user_id, birthday_month, birthday_day").is("leave_date", null).not("birthday_month", "is", null);
+  const bdRows = bdQ.data ?? [];
+  const bdNames = await nameMap(admin, bdRows.map((r) => String(r.user_id)));
+  const birthdays = bdRows.map((r) => ({ userId: String(r.user_id), name: bdNames.get(String(r.user_id)) ?? "", month: Number(r.birthday_month), day: Number(r.birthday_day) }));
+
   // 내 잔여 (기록이 없는 로컬에서는 예시, 운영에서는 0)
   let ledger = await loadLedger(admin, userId, asOf).catch(() => null);
   let sample = false;
@@ -113,6 +119,7 @@ export async function buildAnnualOverview(admin: SupabaseClient, userId: string,
     usage: Array.from(usage.entries()).sort((a, b) => a[0] - b[0]).map(([month, v]) => ({ month, ...v })),
     mine,
     team,
+    birthdays,
     holidays: (holQ.data ?? []).map((h) => ({ date: String(h.holiday_on), label: (h.label as string | null) ?? null, kind: String(h.kind ?? "company") }))
   };
   return body;
