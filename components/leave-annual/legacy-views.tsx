@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { LegacyRefreshRow, LegacyResponse, LegacyYear } from "@/lib/leave/legacy";
+import type { LegacyDaily, LegacyRefreshRow, LegacyResponse, LegacyYear } from "@/lib/leave/legacy";
 
 export function useLegacyRecords(userId = "") {
   const [result, setResult] = useState<{ userId: string; data: LegacyResponse | null }>();
@@ -80,6 +80,50 @@ function RefreshRecords({ rows }: { rows: LegacyRefreshRow[] }) {
   );
 }
 
+const dailyLabels = ["종류", "날짜", "일수", "제목(플로우 원문)", "확인 필요"];
+const dailyKinds: Record<string, string> = { annual: "연차", half_am: "오전 반차", half_pm: "오후 반차", half: "반차", birthday_half: "생일 반차", congrats: "경조", sick: "병가", menstrual: "생리휴가", refresh_use: "리프레시 사용", health_check: "건강검진", company_holiday: "전사 휴일", other: "기타" };
+
+function DailyRecords({ rows }: { rows: LegacyDaily[] }) {
+  const records = rows.map((row) => [
+    dailyKinds[row.kind] ?? row.kind,
+    row.startOn === row.endOn ? row.startOn : `${row.startOn} ~ ${row.endOn}`,
+    row.kind === "company_holiday" ? amount(row.holidayDays) : amount(row.days),
+    row.title || "-",
+    row.needsCheck ? row.note || "확인 필요" : "-"
+  ]);
+
+  return (
+    <section className="lg-stack">
+      <h2>날짜별 기록</h2>
+      <p className="notice">플로우(옛 캘린더)에서 옮긴 날짜별 기록입니다. 일수는 주말·공휴일·전사 휴일을 뺀 값입니다.</p>
+      <div className="card lg-refresh-table">
+        <table aria-label="날짜별 기록">
+          <thead>
+            <tr>{dailyLabels.map((label) => <th key={label} scope="col">{label}</th>)}</tr>
+          </thead>
+          <tbody>
+            {records.map((values, index) => (
+              <tr key={index}>{values.map((value, column) => <td key={dailyLabels[column]}>{value}</td>)}</tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="lg-refresh-cards">
+        {records.map((values, index) => (
+          <dl className="card lg-refresh-card" key={index}>
+            {values.map((value, column) => (
+              <div key={dailyLabels[column]}>
+                <dt className="small muted">{dailyLabels[column]}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function YearRecord({ year }: { year: LegacyYear }) {
   const summary: [string, number | null][] = [
     ["이월", year.carryIn],
@@ -94,7 +138,7 @@ function YearRecord({ year }: { year: LegacyYear }) {
   return (
     <>
       {year.source === "legacy" && (
-        <p className="notice">이전 연차대장(엑셀)에서 옮겨 온 지난 기록입니다. 지금 잔여 계산에는 들어가지 않습니다.</p>
+        <p className="notice">이전 연차대장(엑셀·플로우)에서 옮겨 온 지난 기록입니다. 지금 잔여 계산에는 들어가지 않습니다.</p>
       )}
       <dl className="lg-summary" aria-label="연차 요약">
         {summary.map(([label, value]) => (
@@ -121,6 +165,7 @@ function YearRecord({ year }: { year: LegacyYear }) {
         </dl>
       </section>
       {year.memo && <p className="notice lg-memo">{year.memo}</p>}
+      {year.daily.length > 0 && <DailyRecords rows={year.daily} />}
       {year.refreshRows.length > 0 && <RefreshRecords rows={year.refreshRows} />}
     </>
   );

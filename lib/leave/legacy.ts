@@ -15,7 +15,20 @@ export type LegacyRefreshRow = {
   memo: string | null;
 };
 
+export type LegacyDaily = {
+  kind: string; // annual · half_am · half_pm · half · birthday_half · congrats · sick · menstrual · refresh_use · health_check · company_holiday · other
+  title: string | null;
+  startOn: string;
+  endOn: string;
+  days: number;
+  holidayDays: number | null;
+  needsCheck: boolean;
+  note: string | null;
+};
+
 export type LegacyYear = {
+  dailyOnly?: boolean; // 엑셀 연도 요약은 없고 플로우 날짜별 기록만 있는 해
+  daily: LegacyDaily[];
   year: number;
   source: "legacy" | "current";
   carryIn: number | null;
@@ -41,10 +54,12 @@ export type LegacyResponse = {
 const n = (v: unknown): number | null => (v === null || v === undefined || v === "" ? null : Number.isFinite(Number(v)) ? Number(v) : null);
 
 export async function loadLegacyYears(admin: SupabaseClient, userId: string): Promise<LegacyYear[]> {
-  const [uq, rq] = await Promise.all([
+  const [uq, rq, dq] = await Promise.all([
     admin.from("leave_legacy_usage").select("year, carry_in, grant_days, extra_days, company_holiday, refresh, monthly, remaining, memo").eq("user_id", userId).order("year", { ascending: false }),
-    admin.from("leave_legacy_refresh").select("year, project, work_note, work_on, hours, refresh_days, valid_from, valid_to, place, memo").eq("user_id", userId).order("work_on", { ascending: true, nullsFirst: true })
+    admin.from("leave_legacy_refresh").select("year, project, work_note, work_on, hours, refresh_days, valid_from, valid_to, place, memo").eq("user_id", userId).order("work_on", { ascending: true, nullsFirst: true }),
+    admin.from("leave_legacy_daily").select("user_id, person_name, kind, title, start_on, end_on, days, holiday_days, needs_check, check_note").or(`user_id.eq.${userId},kind.eq.company_holiday`).order("start_on", { ascending: true })
   ]);
+  if (dq.error) throw dq.error;
   if (uq.error) throw uq.error;
   if (rq.error) throw rq.error;
   const rows = new Map<number, LegacyRefreshRow[]>();
@@ -64,7 +79,23 @@ export async function loadLegacyYears(admin: SupabaseClient, userId: string): Pr
     });
     rows.set(y, list);
   }
-  return (uq.data ?? []).map((u) => {
+  const daily = new Map<number, LegacyDaily[]>();
+  for (const d of dq.data ?? []) {
+    const y = Number(String(d.start_on).slice(0, 4));
+    const list = daily.get(y) ?? [];
+    list.push({
+      kind: String(d.kind),
+      title: (d.title as string | null) ?? null,
+      startOn: String(d.start_on),
+      endOn: String(d.end_on),
+      days: Number(d.days),
+      holidayDays: n(d.holiday_days),
+      needsCheck: !!d.needs_check,
+      note: (d.check_note as string | null) ?? null
+    });
+    daily.set(y, list);
+  }
+  const base: LegacyYear[] = (uq.data ?? []).map((u) => {
     const monthly = Array.from({ length: 12 }, (_, i) => n((u.monthly as unknown[] | null)?.[i]) ?? 0);
     return {
       year: Number(u.year),
@@ -78,9 +109,16 @@ export async function loadLegacyYears(admin: SupabaseClient, userId: string): Pr
       used: monthly.reduce((a, b) => a + b, 0),
       remaining: n(u.remaining),
       memo: (u.memo as string | null) ?? null,
-      refreshRows: rows.get(Number(u.year)) ?? []
+      refreshRows: rows.get(Number(u.year)) ?? [],
+      daily: daily.get(Number(u.year)) ?? []
     };
   });
+  const have = new Set(base.map((y) => y.year));
+  for (const [year, list] of daily) {
+    if (have.has(year) || !list.some((d) => d.kind !== "company_holiday")) continue;
+    base.push({ year, source: "legacy", dailyOnly: true, carryIn: null, grant: null, extra: null, companyHoliday: null, refresh: null, monthly: Array.from({ length: 12 }, () => 0), used: 0, remaining: null, memo: "이 해는 엑셀 요약이 없고 플로우 캘린더의 날짜별 기록만 있습니다.", refreshRows: [], daily: list });
+  }
+  return base.sort((a, b) => b.year - a.year);
 }
 /** 지난 연도 화면 자료 (API 와 미리보기가 같이 쓴다). 직원이 아니면 null. */
 export async function buildLegacyResponse(admin: SupabaseClient, target: string, ceo: boolean): Promise<LegacyResponse | null> {
@@ -123,7 +161,8 @@ export async function buildLegacyResponse(admin: SupabaseClient, target: string,
       used: monthly.reduce((a, b) => a + b, 0),
       remaining: ledger.totalRemaining,
       memo: null,
-      refreshRows: []
+      refreshRows: [],
+      daily: []
     });
   }
   return { person, years, ...(ceo ? { people: all } : {}) };
