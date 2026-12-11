@@ -4,6 +4,7 @@ import Link from "next/link";
 import { downloadReport } from "@/components/online-pulse-ui/report-image";
 import { useRef, useState } from "react";
 import { Badge, Channel, formatDate, Missing, SampleBadge, Title, ValueLegend, VALUE_KINDS } from "@/components/online-pulse-ui/base";
+import { collectionChannels } from "@/components/online-pulse-ui/collection-status";
 import { ProjectData, type Detail } from "@/components/online-pulse-ui/project-data";
 import { usePulse } from "@/lib/online-pulse/client";
 import { average, collectionFailureDays, dailyTotals, methodVersion, periodOptions, projectMetricPoints, selectedInterest, selectedInterestExplanation, weekEnding } from "@/lib/online-pulse/period";
@@ -38,8 +39,10 @@ function Report({ detail, selector }: { detail: Detail; selector: React.ReactNod
   const end = dates.includes(selectedEnd) ? selectedEnd : dates[0];
   const days = end ? weekEnding(end) : [];
   const period = end ? `${formatDate(days[0])} ~ ${formatDate(end)}` : null;
-  const confirmedFailures = collectionFailureDays(project, "youtube");
-  const missed = days.filter((date) => confirmedFailures.has(date));
+  const missed = collectionChannels.flatMap(([channel, label]) => {
+    const failures = collectionFailureDays(project, channel);
+    return days.filter((date) => failures.has(date)).map((date) => ({ channel, label, date }));
+  });
   const waiting = !missed.length && !!tag && project.enabledTags?.includes(tag) && !channels.some(({ points }) => points.size) &&
     !projectMetricPoints(project, "naver", "daily_blog_results", tag).size &&
     !projectMetricPoints(project, "naver", "weekly_search_interest", tag).size;
@@ -93,8 +96,15 @@ function Report({ detail, selector }: { detail: Detail; selector: React.ReactNod
             <div className="row"><Badge tone={kind === 0 ? "tint" : kind === 2 ? "weekly" : undefined}>{VALUE_KINDS[kind]}</Badge><strong className="num">{formatValue(value, unit)}</strong></div>
           </div>;
         })}</div>
-        {project.channels.includes("youtube") && missed.length > 0 && <div className="notice warn compact-notice"><strong>유튜브 수집 안 됨</strong>
-          <span>{missed.map((date) => formatDate(date)).join(", ")}</span>
+        {missed.length > 0 && <div className="notice warn compact-notice"><strong>수집 안 됨</strong>
+          <div className="pulse-wrap">{missed.map(({ channel, label, date }) => {
+            const query = new URLSearchParams(summary);
+            query.set("채널", channel);
+            query.set("누락", date);
+            return <Link key={channel + date} className="text-link" href={projectPath(project.id) + "/empty?" + query}>
+              {label} · {formatDate(date)}
+            </Link>;
+          })}</div>
         </div>}
       </div>
       <div id="report-wait" hidden={!waiting}><div className="notice warn"><div><strong>첫 정기 수집 대기</strong>

@@ -56,6 +56,7 @@ function Invite({ onInvited }: { onInvited: () => void }) {
   }
   return <section className="card stack"><h2>사람 초대</h2>
     <p>허브 멤버 계정을 만들고 프로젝트를 배정할 수 있습니다.</p>
+    <p><Link className="text-link" href="/settings?tab=team">초대 기록은 허브 사용자 목록에서 확인</Link></p>
     <form className="stack" onSubmit={submit}>
       <label className="stack">이름<input className="field" name="name" required maxLength={80} /></label>
       <label className="stack">회사 메일<input className="field" name="email" type="email" required maxLength={150} /></label>

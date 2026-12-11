@@ -10,8 +10,12 @@ export const seoulDay = (timestamp: number) => new Date(timestamp + 9 * 3600000)
 export const todayInSeoul = () => seoulDay(Date.now());
 export const weekEnding = (end: string) => Array.from({ length: 7 }, (_, index) => addDays(end, index - 6));
 
-const dailyCollectionMetrics = new Set(["daily_search_interest", "daily_blog_results", "daily_likes", "ig_posts_merged", "news_total"]);
+const dailyCollectionMetrics = new Set(["ig_posts_merged", "ig_likes_merged", "ig_comments_merged", "news_total"]);
 const dailyCollectionChannels = new Set(["naver", "blog", "news", "youtube", "instagram"]);
+
+const isDailyMetric = (metric: string) => metric.startsWith("daily_") || dailyCollectionMetrics.has(metric);
+const collectionSource = (channel: string, metric: string) => metric === "daily_blog_results" ? "blog" : channel;
+const validMetricValue = (value: number) => Number.isFinite(value) && value >= 0;
 
 function metricTerms(project: PulseProjectDetail, metric: string, tag: string) {
   if (tag) return [tag];
@@ -22,13 +26,12 @@ function metricTerms(project: PulseProjectDetail, metric: string, tag: string) {
 
 export function metricPoints(project: PulseProjectDetail, channel: string, metric: string, term = "", onlyToday = false) {
   const today = todayInSeoul();
-  const source = metric === "daily_blog_results" ? "blog" : channel;
-  const failedDays = dailyCollectionMetrics.has(metric) ? collectionFailureDays(project, source) : undefined;
+  const failedDays = isDailyMetric(metric) ? collectionFailureDays(project, collectionSource(channel, metric)) : undefined;
   return new Map((project.series ?? [])
     .filter((entry) => entry.channel === channel && entry.metric === metric && tagName(entry.term ?? "") === term)
     .flatMap(({ points }) => points)
     .filter(({ date, value }) => validDay(date) && (onlyToday ? date === today : date < today) &&
-      !failedDays?.has(date) && Number.isFinite(value) && value >= 0)
+      !failedDays?.has(date) && validMetricValue(value))
     .map(({ date, value }) => [date, value]));
 }
 
@@ -46,8 +49,8 @@ export function collectionDataDay(project: PulseProjectDetail, channel: string, 
   const time = Date.parse(timestamp);
   if (!Number.isFinite(time)) return undefined;
   const explicitDay = project.recentFailures?.find((failure) => failure.channel === channel &&
-    validDay(failure.dataDate) && Date.parse(failure.date ?? project.lastFailedAt ?? "") === time)?.dataDate ??
-    project.collection?.find((state) => state.channel === channel && validDay(state.lastFailureDataDate) &&
+    !failure.inferred && validDay(failure.dataDate) && Date.parse(failure.date ?? project.lastFailedAt ?? "") === time)?.dataDate ??
+    project.collection?.find((state) => state.channel === channel && !state.inferred && validDay(state.lastFailureDataDate) &&
       Date.parse(state.lastFailure ?? "") === time)?.lastFailureDataDate;
   if (explicitDay) return explicitDay;
   const day = addDays(seoulDay(time), -1);
@@ -58,29 +61,52 @@ export function collectionDataDay(project: PulseProjectDetail, channel: string, 
 
 export function collectionFailureDays(project: PulseProjectDetail, channel: string) {
   const days = new Set<string>();
-  for (const failure of project.recentFailures ?? []) {
-    if (failure.channel !== channel) continue;
-    const day = collectionDataDay(project, channel, failure.date ?? project.lastFailedAt ?? "", failure.dataDate);
-    if (day) days.add(day);
+  const states = project.collection?.filter((state) => state.channel === channel) ?? [];
+
+  function record(timestamp: string, dataDate?: string, inferred?: boolean) {
+    const day = collectionDataDay(project, channel, timestamp, dataDate);
+    if (!day) return;
+
+    // 구형 기록의 추정일은 이후 채널 성공과 해당 날짜의 값이 모두 있을 때 복구로 본다.
+    const recovered = (inferred || !validDay(dataDate)) &&
+      states.some(({ lastSuccess }) => Date.parse(lastSuccess ?? "") > Date.parse(timestamp)) &&
+      project.series?.some(({ channel: id, metric, points }) => isDailyMetric(metric) &&
+        collectionSource(id, metric) === channel &&
+        points.some(({ date, value }) => date === day && validMetricValue(value)));
+    if (!recovered) days.add(day);
   }
-  for (const state of project.collection ?? []) {
-    if (state.channel !== channel) continue;
-    const day = collectionDataDay(project, channel, state.lastFailure ?? "", state.lastFailureDataDate);
-    if (day) days.add(day);
+
+  for (const failure of project.recentFailures ?? []) {
+    if (failure.channel === channel) record(failure.date ?? project.lastFailedAt ?? "", failure.dataDate, failure.inferred);
+  }
+  for (const state of states) {
+    record(state.lastFailure ?? "", state.lastFailureDataDate, state.inferred);
   }
   return days;
 }
 
 export function periodOptions(project: PulseProjectDetail, tag: string) {
   const today = todayInSeoul();
-  const dates = (project.series ?? [])
-    .filter(({ term, metric }) => metricTerms(project, metric, tag).includes(tagName(term ?? "")))
-    .flatMap(({ metric, points }) => points.flatMap(({ date }) =>
-      validDay(date) ? [metric === "weekly_search_interest" ? addDays(date, 6) : date] : []));
-  if (project.channels.includes("youtube")) dates.push(...collectionFailureDays(project, "youtube"));
+  const dates = new Set<string>();
+  const seen = new Set<string>();
+  for (const { channel, metric } of project.series ?? []) {
+    const key = channel + "/" + metric;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    for (const date of projectMetricPoints(project, channel, metric, tag).keys()) {
+      dates.add(metric === "weekly_search_interest" ? addDays(date, 6) : date);
+    }
+  }
+  const failedChannels = new Set([
+    ...(project.recentFailures ?? []).map(({ channel }) => channel),
+    ...(project.collection ?? []).map(({ channel }) => channel)
+  ]);
+  for (const channel of failedChannels) {
+    for (const day of collectionFailureDays(project, channel)) dates.add(day);
+  }
   const collecting = project.status === "수집 중" || project.status === "곧 종료";
-  if (collecting) dates.push(addDays(today, -1));
-  return [...new Set(dates.filter((date) => date < today))].sort().reverse();
+  if (collecting) dates.add(addDays(today, -1));
+  return [...dates].filter((date) => date < today).sort().reverse();
 }
 
 export function selectedInterest(project: PulseProjectDetail, tag: string, end?: string) {
