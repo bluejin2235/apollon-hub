@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { Fragment, use, useState } from "react";
 import { Badge, Channel, formatDate, Missing, SampleBadge, Title, ValueLegend, VALUE_KINDS } from "@/components/online-pulse-ui/base";
+import { ChartValues } from "@/components/online-pulse-ui/chart-values";
 import { ProjectData, type Detail } from "@/components/online-pulse-ui/project-data";
 import { usePulse } from "@/lib/online-pulse/client";
-import { addDays, baselineWeek, interestExplanation, metricPoints, projectMetricPoints, tagInterest, todayInSeoul, validDay } from "@/lib/online-pulse/period";
+import { addDays, average, metricPoints, periodOptions, projectMetricPoints, selectedInterest, selectedInterestExplanation, todayInSeoul, validDay, weekEnding } from "@/lib/online-pulse/period";
 import { tagName } from "@/lib/online-pulse/tags";
 
 const number = (value: number) => value.toLocaleString("ko-KR", { maximumFractionDigits: 2 });
@@ -47,13 +48,16 @@ function Comparison({ detail, curve, words, initialWord }: { detail: Detail; cur
   const baselineWord = selectedWord || project.monthlyReport?.baselineWord || words[0] || "";
   const interest = projectMetricPoints(project, "naver", "daily_search_interest", "");
   const baseline = baselineWord ? metricPoints(project, "naver", "daily_baseline_interest", tagName(baselineWord)) : new Map<string, number>();
-  const { dates, value: baselineAverage } = baselineWeek(project, baselineWord);
-  const end = dates.at(-1);
+  const optionsForPeriod = periodOptions(project, "");
+  const [selectedEnd, setSelectedEnd] = useState("");
+  const end = optionsForPeriod.includes(selectedEnd) ? selectedEnd : optionsForPeriod[0];
+  const dates = end ? weekEnding(end) : [];
   const projectValues = dates.map((date) => interest.get(date));
   const baselineValues = dates.map((date) => baseline.get(date));
   const open = validDay(project.openDate) ? project.openDate : undefined;
   const today = todayInSeoul();
-  const calculation = tagInterest(project, "");
+  const baselineAverage = average(baselineValues);
+  const calculation = selectedInterest(project, "", end);
   const ratio = calculation.value;
   const weeks = [4, 12, 52];
   const curveByWeek = new Map((project.loveCurve ?? []).filter(({ percent }) => Number.isFinite(percent) && percent >= 0)
@@ -73,19 +77,26 @@ function Comparison({ detail, curve, words, initialWord }: { detail: Detail; cur
       {options.map((word) => <option key={word}>{word}</option>)}
     </select></label>}
     <div id="interest" className="stack compare-panel" hidden={curve}>
-      <p className="muted">최근 7일 · {end ? `${formatDate(dates[0])} ~ ${formatDate(end)}` : <Missing />}</p>
+      <label className="stack">기간 · 끝 날짜까지 7일 <select className="field" value={end ?? ""} disabled={!end} onChange={(event) => setSelectedEnd(event.target.value)}>
+        {optionsForPeriod.map((date) => <option key={date} value={date}>{formatDate(addDays(date, -6))} ~ {formatDate(date)}</option>)}
+      </select></label>
+      <p className="muted">선택 7일 · {end ? `${formatDate(dates[0])} ~ ${formatDate(end)}` : <Missing />}</p>
       <div className="grid pulse-two">
         <section className="card stack"><div className="row"><Channel id="naver" /><Badge tone="tint">{VALUE_KINDS[0]}</Badge></div>
-          <h2>{project.name}</h2><div><strong className="big accent">{ratio === undefined ? "" : number(ratio) + "배"}</strong>{ratio === undefined && <Missing />}</div>
-          <p>{interestExplanation(calculation)}</p>
+          <h2>선택 7일 검색 관심 배수</h2><div><strong className="big accent">{ratio === undefined ? "" : number(ratio) + "배"}</strong>{ratio === undefined && <Missing />}</div>
+          <p>{selectedInterestExplanation(calculation)}</p>
         </section>
         <section className="card stack"><div className="row"><Channel id="naver" /><Badge tone="tint">{VALUE_KINDS[0]}</Badge></div>
           <h2>{baselineWord || "기준어"}</h2><div><strong className="big accent"><Value value={baselineAverage} unit="점" /></strong></div>
-          <p>기준어의 최근 7일 검색 관심 일평균</p>
+          <p>기준어의 선택 7일 검색 관심 일평균</p>
         </section>
       </div>
       <section className="card stack"><h2>네이버 일별 검색 관심</h2>
         <Chart labels={dates.map((date) => shortDate.format(new Date(date)))} series={[projectValues, baselineValues]} title="프로젝트와 기준어의 일별 검색 관심" />
+        {!!dates.length && <ChartValues labels={dates.map((date) => formatDate(date))} series={[
+          { name: project.name, unit: "점", values: projectValues },
+          { name: baselineWord || "기준어", unit: "점", values: baselineValues }
+        ]} />}
         <div className="pulse-wrap"><span className="row"><i className="pulse-key" />{project.name}</span><span className="row"><i className="pulse-key secondary" />{baselineWord || "기준어"}</span>{missing && <Missing />}</div>
         {missing && <div className="pulse-days">{dates.map((date, index) => projectValues[index] === undefined || baselineValues[index] === undefined ? (
           <div key={date}><span>{shortDate.format(new Date(date))}</span>{projectValues[index] === undefined && <span>{project.name} <Missing /></span>}
@@ -97,6 +108,7 @@ function Comparison({ detail, curve, words, initialWord }: { detail: Detail; cur
       <div className="between"><h2>{project.name} 사랑 곡선</h2><Badge tone="tint">{VALUE_KINDS[0]}</Badge></div>
       <p>오픈 4주 뒤의 네이버 검색 관심을 100으로 두고 이후에 남은 비율을 봅니다.</p>
       <Chart labels={weeks.map((week) => `오픈 ${week}주`)} series={[milestones.map(({ value }) => value)]} title="오픈 이후 네이버 검색 관심이 남은 비율" />
+      <ChartValues labels={milestones.map(({ week, date }) => `오픈 ${week}주${date ? " · " + formatDate(date) : ""}`)} series={[{ name: project.name, unit: "%", values: milestones.map(({ value }) => value) }]} />
       <div className="row"><i className="pulse-key" />{project.name} · 오픈 4주 뒤 기준</div>
       <dl className="facts">{milestones.map(({ week, date, value }) => <div key={week}><dt>{week}주 뒤 {date && `· ${formatDate(date)}`}</dt><dd><Value value={value} unit="" /></dd></div>)}</dl>
     </section></div>

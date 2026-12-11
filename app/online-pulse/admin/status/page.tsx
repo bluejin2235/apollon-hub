@@ -5,23 +5,24 @@ import { use } from "react";
 import { AdminData } from "@/components/online-pulse-ui/admin-data";
 import { Badge, formatDate, Missing, Title } from "@/components/online-pulse-ui/base";
 import { CollectionChannel, collectionChannels, missingCollectionHref, weeklyChannel } from "@/components/online-pulse-ui/collection-status";
-import { seoulDay } from "@/lib/online-pulse/period";
 import type { PulseProjectDetail } from "@/lib/online-pulse/types";
 
 function history(projects: PulseProjectDetail[], filter?: string) {
   return projects.flatMap((project) => {
-    const events = new Map<string, { date: string; channel: string; failed: boolean; reason?: string }>();
-    function record(date: string | null | undefined, channel: string, failed: boolean, reason?: string) {
+    const events = new Map<string, { date: string; channel: string; failed: boolean; reason?: string; dataDate?: string; inferred?: boolean }>();
+    function record(date: string | null | undefined, channel: string, failed: boolean, reason?: string, dataDate?: string, inferred?: boolean) {
       if (!date || !Number.isFinite(Date.parse(date)) || (filter && filter !== channel)) return;
-      const key = JSON.stringify([channel, seoulDay(Date.parse(date)), failed]);
+      const key = JSON.stringify([channel, Date.parse(date), failed]);
       const previous = events.get(key);
-      events.set(key, { date: previous && Date.parse(previous.date) > Date.parse(date) ? previous.date : date, channel, failed, reason: reason ?? previous?.reason });
+      events.set(key, { date, channel, failed, reason: reason ?? previous?.reason,
+        dataDate: dataDate && (!inferred || !previous?.dataDate) ? dataDate : previous?.dataDate,
+        inferred: dataDate && (!inferred || !previous?.dataDate) ? inferred : previous?.inferred });
     }
     for (const row of project.collection ?? []) {
       record(row.lastSuccess, row.channel, false);
-      record(row.lastFailure, row.channel, true);
+      record(row.lastFailure, row.channel, true, undefined, row.lastFailureDataDate, row.inferred);
     }
-    for (const failure of project.recentFailures ?? []) record(failure.date ?? project.lastFailedAt, failure.channel, true, failure.status);
+    for (const failure of project.recentFailures ?? []) record(failure.date ?? project.lastFailedAt, failure.channel, true, failure.status, failure.dataDate, failure.inferred);
     return [...events.values()].map((event) => ({ ...event, project }));
   }).sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
 }
@@ -39,11 +40,11 @@ export default function StatusPage({ searchParams }: { searchParams: Promise<Rec
         <p className="muted">다음 정기 수집 · <Missing /> 회사 수집기의 예약 시각이 전달되지 않았습니다.</p>
         <div className="grid split pulse-space"><section className="stack"><h2>{query["누락"] === "1" ? "수집 누락 기록" : "수집 기록"}{channel && " · " + channel[1]}</h2>
           {channel && <Link className="text-link" href="/online-pulse/admin/status">전체 채널 보기</Link>}
-          {events.length ? <ol className="history-list">{events.map(({ date, channel, failed, reason, project }) => <li className="history-entry" key={JSON.stringify([project.id, date, channel, failed])}>
+          {events.length ? <ol className="history-list">{events.map(({ date, channel, failed, reason, project, dataDate, inferred }) => <li className="history-entry" key={JSON.stringify([project.id, date, channel, failed])}>
             <div className="history-date"><strong>{formatDate(date)}</strong></div>
             <div className="history-event"><div><h3>{project.name} · {collectionChannels.find(([id]) => id === channel)?.[1] ?? "채널"}</h3>
               <p>{formatDate(date, "time")} · {failed ? reason && !/[a-z]/i.test(reason) ? reason : "상세 실패 사유 없음" : weeklyChannel(channel) ? "주간 표본 확인" : "자료 갱신"}</p>
-              {failed && <Link className="text-link" href={missingCollectionHref(project.id, channel, date)}>해당 날짜 빈 값 보기</Link>}</div>
+              {failed && <p>자료일{inferred && dataDate ? " 추정" : ""} · {dataDate ? <Link className="text-link" href={missingCollectionHref(project.id, channel, dataDate)}>{formatDate(dataDate)} 자료 보기</Link> : "확인할 수 없습니다."}</p>}</div>
               <Badge tone={failed ? "warn" : "good"}>{failed ? "수집 안 됨" : "완료"}</Badge></div>
           </li>)}</ol> : <p><Missing /> 수집 기록이 없습니다.</p>}
         </section><section className="card stack"><h2>채널별 수집 주기</h2>

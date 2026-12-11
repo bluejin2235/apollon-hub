@@ -134,8 +134,9 @@ const ADMIN_NAV = [
 ] as const;
 
 export function Shell({ pathname, role, today, children }: { pathname: string; role: PulseRole; today?: string; children: ReactNode }) {
-  const active = NAV.find((item) => pathname === item.href || (item.href !== ROOT && pathname.startsWith(item.href + "/")));
-  const nav = NAV.filter((item) => item.icon !== "admin" || role === "admin");
+  const nav: { href: string; label: string; icon: (typeof NAV)[number]["icon"] }[] = NAV.filter((item) => item.icon !== "admin" || role === "admin");
+  if (role !== "admin") nav.push({ href: "/online-pulse/admin/report", label: "리포트", icon: "projects" });
+  const active = nav.find((item) => pathname === item.href || (item.href !== ROOT && pathname.startsWith(item.href + "/")));
   const mobileItems: SubNavItem[] = nav.map((item) => ({
     href: item.icon === "admin" ? item.href + "/status" : item.href,
     label: item.label,

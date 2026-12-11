@@ -9,6 +9,8 @@ export type CollectionState = {
   channel: string;
   lastSuccess: string | null;
   lastFailure: string | null;
+  lastFailureDataDate?: string;
+  inferred?: boolean;
   latest: "success" | "failure";
 };
 
@@ -38,6 +40,7 @@ export type PulseProjectsFile = {
   card: { runningProjects: number; endingSoon: number; topRatio: number | null };
   projects: PulseProjectSummary[];
   baselineWords?: string[];
+  reportAccessReady?: boolean;
   baselineCards?: Record<string, { projectId?: string; dates: string[]; value?: number }>;
 };
 
@@ -64,7 +67,7 @@ export type PulseProjectDetail = PulseProjectSummary & {
   series?: PulseSeries[];
   hotPosts?: PulseHotPost[];
   language?: { value: null; note?: string };
-  recentFailures?: { channel: string; status: string; date?: string }[];
+  recentFailures?: { channel: string; status: string; date?: string; dataDate?: string; inferred?: boolean }[];
   notes?: string[];
   referenceNote?: string;
   monthlyReport?: {

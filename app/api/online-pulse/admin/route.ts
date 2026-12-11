@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { requirePulseUser } from "@/lib/online-pulse/auth";
 import { legacyCollection, loadOutbox, loadProjectDetails, loadProjectsFile } from "@/lib/online-pulse/store";
 
+import { collectionDataDay } from "@/lib/online-pulse/period";
+
 export const runtime = "nodejs";
 
 /** 관리 화면 데이터: 관리자만 (서버에서 검사) */
@@ -23,11 +25,23 @@ export async function GET(request: NextRequest) {
     ]);
     const projects = list.data.projects.map((project) => {
       const detail = details.get(project.id);
-      return detail ? {
+      if (!detail) return project;
+      const collection = project.collection?.length ? project.collection : legacyCollection(detail);
+      const recentFailures = detail.recentFailures?.map((failure) => ({
+        ...failure,
+        dataDate: collectionDataDay(detail, failure.channel, failure.date ?? detail.lastFailedAt ?? "", failure.dataDate),
+        inferred: failure.dataDate === undefined
+      }));
+      return {
         ...project,
-        collection: project.collection?.length ? project.collection : legacyCollection(detail),
-        recentFailures: detail.recentFailures
-      } : project;
+        collection: collection.map((state) => ({
+          ...state,
+          lastFailureDataDate: state.lastFailure
+            ? collectionDataDay(detail, state.channel, state.lastFailure, state.lastFailureDataDate) : undefined,
+          inferred: state.lastFailureDataDate === undefined
+        })),
+        recentFailures
+      };
     });
     const requests = error ? [] : reqs ?? [];
     return NextResponse.json({

@@ -115,12 +115,12 @@ function Flow({ detail, screen, tag, fromAdmin }: { detail: Detail; screen: Scre
   </>;
   if (!request || screen === "delete") return <p role="status">이 태그의 요청을 진행할 수 없습니다. <Link className="text-link" href={root}>프로젝트로</Link></p>;
   if (screen === "pending") return <>
-    <Steps current={1} /><Title title={ready ? "시험 수집이 끝났습니다" : request.phase === "pending" ? "시험 수집을 기다리는 중" : "태그 요청 진행"} description={project.name + " · #" + tag} />
-    <div className="notice waiting"><div><strong>태그 요청을 저장했습니다</strong><p>다음 수집 때 채널별 건수를 확인합니다.</p></div></div>
+    <Steps current={ready ? 2 : 1} /><Title title={ready ? "시험 수집이 끝났습니다" : request.phase === "pending" ? "시험 수집을 기다리는 중" : "태그 요청 진행"} description={project.name + " · #" + tag} />
+    <div className={ready ? "notice" : "notice waiting"}><div><strong>{ready ? "시험 수집 완료" : "태그 요청을 저장했습니다"}</strong><p>{ready ? "채널별로 잡힌 건수를 확인해 주세요." : "다음 수집 때 채널별 건수를 확인합니다."}</p></div></div>
     <section className="card stack accrual pulse-accrual"><h2>요청 진행</h2><ol>
       <li><strong>{formatDate(request.requestedAt, "time")}</strong><span>요청 저장 완료</span></li>
-      <li className="next-accrual"><strong>다음 수집</strong><span>시험 수집</span></li>
-      <li><strong>수집 이후</strong><span>잡힌 건수 확인</span></li>
+      <li className={ready ? undefined : "next-accrual"}><strong>{ready ? formatDate(request.checkedAt, "time") || "수집 완료" : "다음 수집"}</strong><span>{ready ? "시험 수집 완료" : "시험 수집"}</span></li>
+      <li className={ready ? "next-accrual" : undefined}><strong>{ready ? "지금 확인" : "수집 이후"}</strong><span>잡힌 건수 확인</span></li>
       <li><strong>건수 검토 이후</strong><span>태그 켜기</span></li>
     </ol><div className="actions"><Link className="btn alt" href={root + "/summary"}>이미 켜진 태그 요약 보기</Link><Link className="btn" href={base + "/check"}>시험 수집 결과 보기</Link></div></section>
   </>;

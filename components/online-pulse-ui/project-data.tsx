@@ -9,7 +9,7 @@ import { tagName, type TagRequest } from "@/lib/online-pulse/tags";
 
 export type Detail = { project: PulseProjectDetail; source: PulseDataSource; uploadedAt: string | null; canEdit: boolean };
 
-export function ProjectData({ id, children, showLegend = true, loadingControls, refreshTag }: { id: string; showLegend?: boolean; loadingControls?: ReactNode; refreshTag?: string; children: (detail: Detail) => ReactNode }) {
+export function ProjectData({ id, children, showLegend = true, loadingControls, refreshTag, report = false }: { id: string; showLegend?: boolean; loadingControls?: ReactNode; refreshTag?: string; report?: boolean; children: (detail: Detail) => ReactNode }) {
   const [data, setData] = useState<Detail>();
   const [error, setError] = useState("");
   useEffect(() => {
@@ -17,7 +17,7 @@ export function ProjectData({ id, children, showLegend = true, loadingControls, 
     let timer: number | undefined;
     async function load() {
       try {
-        const response = await pulseJson<Detail>("/api/online-pulse/projects/" + encodeURIComponent(id), { signal: controller.signal, cache: "no-store" });
+        const response = await pulseJson<Detail>("/api/online-pulse/projects/" + encodeURIComponent(id) + (report ? "?report" : ""), { signal: controller.signal, cache: "no-store" });
         if (controller.signal.aborted) return;
         if (response.ok) {
           setData(response.data);
@@ -38,7 +38,7 @@ export function ProjectData({ id, children, showLegend = true, loadingControls, 
       controller.abort();
       if (timer !== undefined) window.clearTimeout(timer);
     };
-  }, [id, refreshTag]);
+  }, [id, refreshTag, report]);
   return <>{showLegend && <ValueLegend />}{!data && loadingControls}{error ? <p role="status">{error} <Link className="text-link" href="/online-pulse/projects">목록으로</Link></p> : data ? children(data) : <p role="status">불러오는 중</p>}</>;
 }
 

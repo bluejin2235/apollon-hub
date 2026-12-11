@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { interestExplanation } from "@/lib/online-pulse/period";
+import { addDays, interestExplanation, validDay } from "@/lib/online-pulse/period";
 import type { ReactNode } from "react";
 import type { PulseDataSource, PulseProjectsFile, PulseProjectSummary } from "@/lib/online-pulse/types";
 import { Badge, Channel, formatDate, Mark, Missing, SampleBadge } from "./base";
@@ -37,8 +37,12 @@ export function SearchCard({ title, status, description, value, note, href, link
 
 export function ProjectCard({ project, source }: { project: PulseProjectSummary; source: PulseDataSource }) {
   const ratio = project.interestCalculation ?? { reason: "검색 관심 자료를 확인할 수 없습니다." };
-  const value = ratio.value == null ? undefined : `${ratio.value.toLocaleString("ko-KR", { maximumFractionDigits: 2 })}배`;
+  const saved = ratio.value === undefined && project.ratioToBaseline.value !== null;
+  const representative = ratio.value ?? project.ratioToBaseline.value;
+  const value = representative == null ? undefined : `${representative.toLocaleString("ko-KR", { maximumFractionDigits: 2 })}배`;
   const open = formatDate(project.openDate);
+  const openWeek = validDay(project.openDate) ? addDays(project.openDate, -((new Date(project.openDate).getUTCDay() + 6) % 7)) : undefined;
+  const savedWindow = openWeek ? formatDate(openWeek) + " ~ " + formatDate(addDays(openWeek, 27)) : undefined;
   const tone = project.status === "수집 중" ? "good" : ["곧 종료", "설정 오류"].includes(project.status) ? "warn" : undefined;
   return (
     <SearchCard
@@ -46,8 +50,8 @@ export function ProjectCard({ project, source }: { project: PulseProjectSummary;
       status={<Badge tone={tone}>{project.status}</Badge>}
       description={open ? `오픈 ${open}` : <Missing />}
       value={value}
-      note={interestExplanation(ratio)}
-      period={ratio.start ? formatDate(ratio.start) + " ~ " + formatDate(ratio.end) : undefined}
+      note={saved ? "저장된 대표 배수 · 공개 후 " + (project.ratioToBaseline.postWeeksUsed ? project.ratioToBaseline.postWeeksUsed + "주 집계" : "집계 주수 미확인") : interestExplanation(ratio)}
+      period={saved ? savedWindow ? "대표 배수 대상 기간 · " + savedWindow : "집계 날짜 미전달" : ratio.postStart && ratio.postEnd ? "공개 후 " + formatDate(ratio.postStart) + " ~ " + formatDate(ratio.postEnd) : undefined}
       href={projectHref(project.id)}
       linkLabel="프로젝트 보기"
       source={source}

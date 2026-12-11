@@ -15,7 +15,8 @@ export async function GET(request: NextRequest, ctx: Ctx) {
   const id = decodePathSegment((await ctx.params).id);
   try {
     const access = await projectAccess(gate, id);
-    if (access && !access.has(id)) return NextResponse.json({ error: "배정받은 프로젝트만 볼 수 있습니다." }, { status: 403 });
+    const report = request.nextUrl.searchParams.has("report");
+    if (gate.role !== "admin" && (access ? !access.has(id) : report)) return NextResponse.json({ error: "배정받은 프로젝트만 볼 수 있습니다." }, { status: 403 });
     const list = await loadProjectsFile(gate.admin);
     const { data, source, uploadedAt } = await loadProjectDetail(gate.admin, id, list.source);
     if (!data) return NextResponse.json({ error: "프로젝트를 찾을 수 없습니다." }, { status: 404 });

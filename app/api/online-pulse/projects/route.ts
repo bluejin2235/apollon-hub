@@ -49,7 +49,7 @@ export async function GET(request: NextRequest) {
     } else {
       data.baselineWords = undefined;
     }
-    return NextResponse.json({ ...data, role: gate.role, source, uploadedAt });
+    return NextResponse.json({ ...data, reportAccessReady: gate.role === "admin" || access !== null, role: gate.role, source, uploadedAt });
   } catch (err) {
     console.error("[online-pulse/projects]", err);
     return NextResponse.json({ error: "프로젝트를 불러오지 못했습니다." }, { status: 500 });

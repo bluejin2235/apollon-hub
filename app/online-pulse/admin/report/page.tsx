@@ -6,7 +6,7 @@ import { useRef, useState } from "react";
 import { Badge, Channel, formatDate, Missing, SampleBadge, Title, ValueLegend, VALUE_KINDS } from "@/components/online-pulse-ui/base";
 import { ProjectData, type Detail } from "@/components/online-pulse-ui/project-data";
 import { usePulse } from "@/lib/online-pulse/client";
-import { addDays, average, dailyTotals, interestExplanation, methodVersion, projectMetricPoints, tagInterest, todayInSeoul, weekEnding } from "@/lib/online-pulse/period";
+import { average, collectionDataDay, dailyTotals, methodVersion, periodOptions, projectMetricPoints, selectedInterest, selectedInterestExplanation, weekEnding } from "@/lib/online-pulse/period";
 import { projectPath, projectTags } from "@/lib/online-pulse/tags";
 
 const metrics = [
@@ -34,19 +34,27 @@ function Report({ detail, selector }: { detail: Detail; selector: React.ReactNod
   const channels = metrics.map(([id, metric, label, unit, kind, aggregate]) => ({
     id, label, unit, kind, aggregate, points: projectMetricPoints(project, id, metric, tag)
   }));
-  const blogs = projectMetricPoints(project, "naver", "daily_blog_results", tag);
-  const weekly = [...projectMetricPoints(project, "naver", "weekly_search_interest", tag).keys()].map((date) => addDays(date, 6)).filter((date) => date < todayInSeoul());
-  const dates = [...new Set([...channels.flatMap(({ points }) => [...points.keys()]), ...blogs.keys(), ...weekly])].sort().reverse();
+  const dates = periodOptions(project, tag);
   const end = dates.includes(selectedEnd) ? selectedEnd : dates[0];
   const days = end ? weekEnding(end) : [];
   const period = end ? `${formatDate(days[0])} ~ ${formatDate(end)}` : null;
-  const likes = channels.find(({ id }) => id === "youtube")?.points;
-  const missed = days.filter((date) => !likes?.has(date));
-  const waiting = !!tag && project.enabledTags?.includes(tag) && !days.length;
+  const youtubeRecord = project.collection?.find(({ channel }) => channel === "youtube");
+  const failures = [...(project.recentFailures ?? [])];
+  if (youtubeRecord?.lastFailure) failures.push({ channel: "youtube", date: youtubeRecord.lastFailure, dataDate: youtubeRecord.lastFailureDataDate, status: "" });
+  const confirmedFailures = new Set(failures.flatMap(({ channel, date, dataDate }) => {
+    const timestamp = date ?? project.lastFailedAt;
+    const day = channel === "youtube" && timestamp ? collectionDataDay(project, channel, timestamp, dataDate, tag) : undefined;
+    return day ? [day] : [];
+  }));
+  const missed = days.filter((date) => confirmedFailures.has(date) &&
+    !channels.some(({ id, points }) => id === "youtube" && points.has(date)));
+  const waiting = !!tag && project.enabledTags?.includes(tag) && !channels.some(({ points }) => points.size) &&
+    !projectMetricPoints(project, "naver", "daily_blog_results", tag).size &&
+    !projectMetricPoints(project, "naver", "weekly_search_interest", tag).size;
   const summary = new URLSearchParams();
   if (tag) summary.set("태그", tag);
   if (end) summary.set("끝", end);
-  const calculation = tagInterest(project, tag);
+  const calculation = selectedInterest(project, tag, end);
   const totals = dailyTotals(project, tag, days);
   const version = methodVersion(project.monthlyReport?.version);
   async function download() {
@@ -82,14 +90,14 @@ function Report({ detail, selector }: { detail: Detail; selector: React.ReactNod
       <p className="muted">{period || <Missing />}</p><p className="muted">태그 {tag ? "#" + tag : "전체"}</p><p>측정 방법 · {version ?? <Missing />}</p></div>
       <div className="row"><Badge tone="tint">미리보기</Badge><SampleBadge source={source} /></div>
     </div>
-      <div className="stack" id="report-values" hidden={waiting}><div><strong>현재 검색 관심 {formatValue(ratio, "배")}</strong>
-        <p className="muted">{interestExplanation(calculation)}</p>
+      <div className="stack" id="report-values" hidden={waiting}><div><strong>선택 7일 검색 관심 배수 {formatValue(ratio, "배")}</strong>
+        <p className="muted">{selectedInterestExplanation(calculation)}</p>
         <p>네이버 블로그 7일 일별 결과 합계 {formatValue(totals.reviews.value, "건")} · {totals.reviews.count}일 집계 · 같은 글이 여러 날에 잡힐 수 있습니다.</p></div>
         <div className="channel-list">{channels.map(({ id, label, unit, kind, aggregate, points }) => {
           const values = days.map((date) => points.get(date));
           const value = aggregate === "likes" ? totals.likes.value : aggregate === "latest" ? values.filter((value) => value !== undefined).at(-1) : aggregate(values);
           return <div className="between rule channel-row" key={id + label}>
-            <div className="row"><Channel id={id} /><span className="muted">{label}{aggregate === "likes" ? " · " + totals.likes.count + "일 집계" : ""}</span></div>
+            <div className="row"><Channel id={id} /><span className="muted">{label}{aggregate === "likes" ? " · " + (totals.likes.count ? totals.likes.count + "일 집계" : "일별 합계 자료 없음") : ""}</span></div>
             <div className="row"><Badge tone={kind === 0 ? "tint" : kind === 2 ? "weekly" : undefined}>{VALUE_KINDS[kind]}</Badge><strong className="num">{formatValue(value, unit)}</strong></div>
           </div>;
         })}</div>
@@ -105,16 +113,16 @@ function Report({ detail, selector }: { detail: Detail; selector: React.ReactNod
 }
 
 export default function ReportPage() {
-  const { file } = usePulse();
+  const { file, role } = usePulse();
   const [selected, setSelected] = useState("");
-  const projects = file?.projects ?? [];
+  const projects = role === "admin" || file?.reportAccessReady ? file?.projects ?? [] : [];
   const id = projects.find((project) => project.id === selected)?.id || projects.find(({ name }) => name === "노원달빛산책")?.id || projects[0]?.id;
   const selector = <label className="stack"><strong>프로젝트</strong><select className="field" value={id} onChange={(event) => setSelected(event.target.value)}>
     {projects.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
   </select></label>;
   return <><ValueLegend /><Title title="리포트" description="프로젝트별 기간 리포트와 측정 기준을 확인합니다." />
-    {id ? <ProjectData key={id} id={id} showLegend={false} loadingControls={selector}>
+    {id ? <ProjectData key={id} id={id} showLegend={false} loadingControls={selector} report>
       {(detail) => <Report detail={detail} selector={selector} />}
-    </ProjectData> : <Missing />}
+    </ProjectData> : <p><Missing /> 열람할 수 있는 프로젝트가 없습니다.</p>}
   </>;
 }

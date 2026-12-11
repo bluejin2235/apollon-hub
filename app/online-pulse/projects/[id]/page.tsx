@@ -7,7 +7,7 @@ import { Badge, formatDate, Missing, SampleBadge, Title, ProjectTabs, VALUE_KIND
 import { ProjectData, useTagRequests, type Detail } from "@/components/online-pulse-ui/project-data";
 import { pulseJson } from "@/lib/online-pulse/client";
 import { decodePathSegment, projectPath, projectTags, tagPath, type TagRequest } from "@/lib/online-pulse/tags";
-import { addDays, todayInSeoul, validDay } from "@/lib/online-pulse/period";
+import { addDays, periodOptions } from "@/lib/online-pulse/period";
 import type { PulseProjectDetail } from "@/lib/online-pulse/types";
 
 type Kind = "" | (typeof VALUE_KINDS)[number];
@@ -64,12 +64,11 @@ function ProjectView({ data, query }: { data: Detail; query: Query }) {
   const requests = useTagRequests(project.id, editable, true);
   const storedTags = projectTags(project);
   const tags = [...new Set([...storedTags, ...(requests?.tags.filter(({ phase }) => ["enabling", "enabled", "deleting"].includes(phase)).map(({ tag }) => tag) ?? [])])];
-  const today = todayInSeoul();
-  const dates = [...new Set((project.series ?? []).flatMap(({ metric, points }) => points.map(({ date }) =>
-    metric === "weekly_search_interest" && validDay(date) ? addDays(date, 6) : date)))].filter((date) => validDay(date) && date < today).sort().reverse();
-  const defaultEnd = ["수집 중", "곧 종료"].includes(project.status) ? addDays(today, -1) : dates[0];
+  const dates = periodOptions(project, tag);
+  const defaultEnd = dates[0];
   const dateRange = (date: string) => formatDate(addDays(date, -6)) + " ~ " + formatDate(date);
   const [end, setEnd] = useState(typeof query["끝"] === "string" && dates.includes(query["끝"]) ? query["끝"] : "");
+  const statuses = new Map(requests?.tags.map(({ tag, phase }) => [tag, PHASES[phase]]));
   const open = formatDate(project.openDate);
   const refreshed = formatDate(project.generatedAt ?? uploadedAt, "time");
   function viewHref(page: string) {
@@ -93,11 +92,11 @@ function ProjectView({ data, query }: { data: Detail; query: Query }) {
         <fieldset className="tag-picker">
           <legend>태그</legend>
           <div className="pulse-wrap">
-            <label className="tag-choice"><input type="radio" name="태그" value="" checked={!tag} onChange={() => setTag("")} /><span>전체</span></label>
+            <label className="tag-choice"><input type="radio" name="태그" value="" checked={!tag} onChange={() => { setTag(""); setEnd(""); }} /><span>전체</span></label>
             {tags.map((name) => (
               <label className="tag-choice" key={name}>
-                <input type="radio" name="태그" value={name} checked={tag === name} onChange={() => setTag(name)} />
-                <span>#{name} · {PHASES[requests?.tags.find((request) => request.tag === name)?.phase ?? "enabled"]}</span>
+                <input type="radio" name="태그" value={name} checked={tag === name} onChange={() => { setTag(name); setEnd(""); }} />
+                <span>#{name} · {statuses.get(name) ?? (project.enabledTags?.includes(name) ? "켜짐" : "상태 미확인")}</span>
               </label>
             ))}
             {editable ? <Link className="btn alt" href={root + "/tags/new"}>+ 추가</Link> : null}
@@ -110,7 +109,7 @@ function ProjectView({ data, query }: { data: Detail; query: Query }) {
               <strong>기간 · 끝 날짜까지 7일</strong>
               <select className="field" name="기간" disabled={!defaultEnd} value={end} onChange={(event) => setEnd(event.target.value)}>
                 <option value="">{defaultEnd ? dateRange(defaultEnd) : ""}</option>
-                {dates.map((date) => <option value={date} key={date}>{dateRange(date)}</option>)}
+                {dates.filter((date) => date !== defaultEnd || end === date).map((date) => <option value={date} key={date}>{dateRange(date)}</option>)}
               </select>
               {!defaultEnd && <span><Missing /></span>}
             </label>

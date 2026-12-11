@@ -15,13 +15,20 @@ export async function GET(request: NextRequest) {
   try {
     const [list, people, alerts, assignments] = await Promise.all([
       loadProjectsFile(gate.admin),
-      gate.admin.from("profiles").select("id,name,department").in("role", roles).order("name").order("id"),
+      gate.admin.from("profiles").select("id,name,department,role").in("role", [...roles, "슈퍼관리자"]).order("name").order("id"),
       gate.admin.from("online_pulse_alert_settings").select("project_id,end_warning,surge"),
       gate.admin.from("online_pulse_assignments").select("project_id,profile_id,role"),
     ]);
     if (people.error || [alerts.error, assignments.error].some((error) => error && !tableMissing(error))) return failure();
     const projects = list.source === "live" ? list.data.projects.map(({ id, name }) => ({ id, name })) : [];
-    return NextResponse.json({ projects, people: people.data, alerts: alerts.data, assignments: assignments.data });
+    const profiles = people.data ?? [];
+    return NextResponse.json({
+      projects,
+      admins: profiles.filter(({ role }) => role === "슈퍼관리자").map(({ name }) => name),
+      people: profiles.filter(({ role }) => roles.includes(role)).map(({ id, name, department }) => ({ id, name, department })),
+      alerts: alerts.data,
+      assignments: assignments.data
+    });
   } catch {
     return failure();
   }

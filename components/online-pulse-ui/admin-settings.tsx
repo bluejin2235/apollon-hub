@@ -25,9 +25,32 @@ export function AdminSettings({ mode }: { mode: Mode }) {
       }).catch(() => { if (!controller.signal.aborted) setLoadError(true); });
     return () => controller.abort();
   }, [version]);
-  return <section className="card stack">
+  return <>
+  {mode === "assign" && data && <PeopleOverview data={data} />}
+  <section className="card stack">
     <h2>{titles[mode]}</h2>
     {loadError ? <p role="status">관리 설정을 불러오지 못했습니다.</p> : data ? <SettingsForm data={data} mode={mode} reload={() => setVersion((value) => value + 1)} /> : <p role="status">설정을 불러오는 중</p>}
+  </section></>;
+}
+
+function PeopleOverview({ data }: { data: PulseSettings }) {
+  const { file } = usePulse();
+  const names = new Map(data.people.map(({ id, name }) => [id, name]));
+  return <section className="card stack"><h2>역할과 프로젝트 배정 현황</h2>
+    <dl className="facts"><div><dt>관리자</dt><dd>{data.admins.join(", ") || <Missing />}</dd></div>
+      {(["editor", "viewer"] as const).map((role) => {
+        const ids = [...new Set(data.assignments?.filter((row) => row.role === role).map((row) => row.profile_id))];
+        return <div key={role}><dt>{role === "editor" ? "편집자" : "열람자"}</dt>
+          <dd>{data.assignments ? ids.length ? ids.map((id) => names.get(id) ?? "이름 미확인").join(", ") : "배정 없음" : <Missing />}</dd></div>;
+      })}</dl>
+    {file?.projects.map(({ id, name }) => {
+      const assigned = data.assignments?.filter((row) => row.project_id === id);
+      return <div className="details stack" key={id}><div className="between"><strong>{name}</strong><Badge>{assigned ? assigned.length + "명 배정" : "배정 미확인"}</Badge></div>
+        {assigned?.map(({ profile_id, role }) => <p key={profile_id}>{names.get(profile_id) ?? "이름 미확인"} · {role === "editor" ? "편집자" : "열람자"}</p>)}
+        <Link className="text-link" href={"/online-pulse/admin/project?" + new URLSearchParams({ 프로젝트: id })}>프로젝트 설정 보기</Link>
+      </div>;
+    })}
+    <p>비교 기준어 · {file?.baselineWords?.join(", ") || <Missing />}</p>
   </section>;
 }
 
@@ -79,6 +102,7 @@ function SettingsForm({ mode, data, reload }: { mode: Mode; data: PulseSettings;
       </select></label>}
       <div className="stack" key={JSON.stringify([projectId, profileId, alert, current])}>
         {isAlert ? <>
+          <div><Badge tone="tint">1차 메일</Badge></div>
           <label className="row"><input name="endWarning" type="checkbox" defaultChecked={alert?.end_warning ?? true} /> 종료 14일 전 회사 메일</label>
           <label className="row"><input name="surge" type="checkbox" defaultChecked={alert?.surge ?? true} /> 검색 관심 급상승 회사 메일</label>
         </> : mode === "assign" ? <label className="row"><input name="assigned" type="checkbox" defaultChecked={!!current} /> 프로젝트에 배정</label> :
@@ -88,29 +112,19 @@ function SettingsForm({ mode, data, reload }: { mode: Mode; data: PulseSettings;
     </fieldset>
     {message && <p role="status">{message}</p>}
     {isAlert && <>
-      <section className="details stack"><h3>수집 누락</h3>
+      <section className="details stack"><div className="between"><h3>수집 누락 메일</h3><Badge>다음 단계</Badge></div>
         <dl className="facts"><div><dt>확인 조건</dt><dd>일별 수집 값이 비어 있을 때</dd></div>
-          <div><dt>확인 시각</dt><dd>오전 8시 · 한국 시간</dd></div><div><dt>확인 담당</dt><dd>측정 운영 담당</dd></div></dl>
-        <p>수집 누락은 화면에서 확인합니다.</p>
+          <div><dt>시안의 발송 시각</dt><dd>오전 8시 · 한국 시간</dd></div><div><dt>시안의 수신자</dt><dd>측정 운영 담당</dd></div></dl>
+        <p>현재 수집 누락은 수집 상태 화면에서 확인할 수 있습니다.</p>
         <Link className="text-link" href="/online-pulse/admin/status">수집 상태 보기</Link>
       </section>
       <section className="details stack"><h3>프로젝트 종료</h3>
         <dl className="facts"><div><dt>수집 종료일</dt><dd>{formatDate(end) || "종료일 없음"}</dd></div>
-          <div><dt>종료 임박 · 14일 전</dt><dd>{end ? formatDate(addDays(end, -14)) : <Missing />}</dd></div>
-          <div><dt>종료 안내 · 종료 다음 날</dt><dd>{end ? formatDate(addDays(end, 1)) : <Missing />}</dd></div>
+          <div><dt>종료 14일 전 <Badge tone="tint">1차 메일</Badge></dt><dd>{end ? formatDate(addDays(end, -14)) : <Missing />}</dd></div>
+          <div><dt>종료 다음 날 안내 <Badge>다음 단계</Badge></dt><dd>{end ? formatDate(addDays(end, 1)) : <Missing />}</dd></div>
           <div><dt>받는 사람</dt><dd>{project?.admins.join(", ") || "프로젝트 담당자"}</dd></div></dl>
         {project && <Link className="text-link" href={"/online-pulse/admin/project?" + new URLSearchParams({ 프로젝트: project.id })}>종료일 확인</Link>}
       </section>
     </>}
-    {mode === "assign" && <div className="details stack"><h3>역할 현황</h3>
-      <dl className="facts"><div><dt>관리자</dt><dd>측정 운영 담당</dd></div>
-        {(["editor", "viewer"] as const).map((role) => <div key={role}><dt>{role === "editor" ? "편집자" : "열람자"}</dt>
-          <dd>{data.assignments ? new Set(data.assignments.filter((row) => row.role === role).map((row) => row.profile_id)).size + "명" : <Missing />}</dd></div>)}
-      </dl>
-    </div>}
-    {ready && mode === "assign" && !!assigned.length && <ul>{assigned.map((row) => {
-      const person = data.people.find(({ id }) => id === row.profile_id);
-      return person ? <li key={row.profile_id}>{person.name} · {row.role === "editor" ? "편집자" : "열람자"}</li> : null;
-    })}</ul>}
   </form>;
 }

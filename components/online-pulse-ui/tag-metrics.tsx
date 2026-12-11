@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { Fragment, use } from "react";
 import { Badge, Channel, formatDate, Mark, Missing, SampleBadge, Title, ProjectTabs, PROJECT_METRIC_TABS, VALUE_KINDS } from "./base";
+import { ChartValues } from "./chart-values";
 import { ProjectData, useTagRequests, type Detail } from "./project-data";
 import { usePulse } from "@/lib/online-pulse/client";
-import { addDays, average, dailyTotals, interestExplanation, projectMetricPoints, tagInterest, seoulDay, todayInSeoul, validDay, weekEnding } from "@/lib/online-pulse/period";
+import { addDays, average, dailyTotals, collectionDataDay, methodVersion, periodOptions, projectMetricPoints, selectedInterest, selectedInterestExplanation, todayInSeoul, validDay, weekEnding } from "@/lib/online-pulse/period";
 import { decodePathSegment, projectPath, tagName } from "@/lib/online-pulse/tags";
 
 type Screen = (typeof PROJECT_METRIC_TABS)[number][0] | "empty";
@@ -63,9 +64,10 @@ function MetricCard({ title, description, value, unit, kind, children }: {
   </section>;
 }
 
-function ChartCard({ title, days, reaction = false, baseline }: { title: string; days: Day[]; reaction?: boolean; baseline?: number }) {
+function ChartCard({ title, days, reaction = false, baseline, unit }: { title: string; days: Day[]; reaction?: boolean; baseline?: number; unit: string }) {
   return <section className="card stack">
     <div className="between"><h2>{title}</h2></div><Chart title={title} days={days} baseline={baseline} />
+    {!!days.length && <ChartValues labels={days.map(({ date }) => formatDate(date))} series={[{ name: title, unit, values: days.map(({ value }) => value) }]} />}
     {reaction && <div className="pulse-wrap small"><span className="row"><i className="pulse-key" />집계 값</span><span className="row"><i className="missing-key" />수집 안 됨 · 빈칸</span></div>}
   </section>;
 }
@@ -79,18 +81,13 @@ function Metrics({ detail, screen, query }: { detail: Detail; screen: Screen; qu
   const kind = VALUE_KINDS.find((item) => item === query["값"]);
   const show = (index: number) => !kind || kind === VALUE_KINDS[index];
   const today = todayInSeoul();
-  const yesterday = addDays(today, -1);
   const terms = [...new Set((project.keywords ?? []).map(tagName).filter(Boolean))];
   const projectTerm = terms.length === 1 ? terms[0] : "";
   const series = (project.series ?? []).filter((entry) => {
     const term = tagName(entry.term ?? "");
     return tag ? term === tag : !term || term === project.id || term === projectTerm;
   });
-  const latestDate = series.flatMap(({ metric, points }) => points.map(({ date }) =>
-    metric === "weekly_search_interest" && validDay(date) ? addDays(date, 6) : date
-  )).filter((date) => validDay(date) && date < today).sort().at(-1);
-  const collecting = project.status === "수집 중" || project.status === "곧 종료";
-  const defaultEnd = collecting ? yesterday : latestDate;
+  const defaultEnd = periodOptions(project, tag)[0];
   const end = validDay(query["끝"]) && query["끝"] < today ? query["끝"] : defaultEnd;
   const dates = end ? weekEnding(end) : [];
   const context = new URLSearchParams();
@@ -111,16 +108,18 @@ function Metrics({ detail, screen, query }: { detail: Detail; screen: Screen; qu
     const values = points(channel, metric);
     return dates.map((date) => ({ date, value: values.get(date) }));
   };
-  const latest = (channel: string, metric: string) => {
+  const latestEntry = (channel: string, metric: string) => {
     const values = points(channel, metric);
-    return [...dates].reverse().map((date) => values.get(date)).find((value) => value !== undefined);
+    const date = [...dates].reverse().find((day) => values.has(day));
+    return { date, value: date ? values.get(date) : undefined };
   };
+  const latest = (channel: string, metric: string) => latestEntry(channel, metric).value;
 
   const interest = daily("naver", "daily_search_interest");
   const reviews = daily("naver", "daily_blog_results");
   const likes = daily("youtube", "daily_likes");
   const interestAverage = average(interest.map(({ value }) => value));
-  const calculation = tagInterest(project, tag);
+  const calculation = selectedInterest(project, tag, end);
   const dailyInterest = points("naver", "daily_search_interest");
   const first = calculation.start;
   const before = first ? Array.from({ length: 84 }, (_, index) => dailyInterest.get(addDays(first, index))) : [];
@@ -140,7 +139,7 @@ function Metrics({ detail, screen, query }: { detail: Detail; screen: Screen; qu
   const likesSnapshot = latest("youtube", "yt_likes");
   const instagramPosts = latest("instagram", "ig_posts_merged");
   const instagram = latest("instagram", "daily_sample_index");
-  const weekly = (["facebook", "tiktok"] as const).map((id) => ({ id, value: latest(id, "weekly_top_posts") }));
+  const weekly = (["facebook", "tiktok"] as const).map((id) => ({ id, ...latestEntry(id, "weekly_top_posts") }));
   const tracked = [
     { id: "naver" as const, key: "naver", metric: "daily_search_interest", label: "검색 관심", days: interest, weekly: undefined, enabled: project.channels.includes("naver") },
     { id: "naver" as const, key: "blog", metric: "daily_blog_results", label: "블로그 후기", days: reviews, weekly: undefined, enabled: project.channels.includes("naver") },
@@ -150,13 +149,19 @@ function Metrics({ detail, screen, query }: { detail: Detail; screen: Screen; qu
   ];
   const gaps = tracked.filter(({ enabled, weekly }) => enabled && weekly === undefined)
     .flatMap((row) => row.days.filter(({ value }) => value === undefined).map(({ date }) => ({ date, row })));
+  const missingWeekly = weekly.filter(({ value }) => value === undefined).map(({ id }) => id === "facebook" ? "페이스북" : "틱톡");
   const gap = gaps.find(({ row }) => screen !== "reactions" || ["youtube", "instagram"].includes(row.key));
   const requestedDay = validDay(query["누락"]) ? query["누락"] : undefined;
-  const requestedChannel = tracked.find(({ key }) => key === query["채널"]) ?? (query["채널"] === "news" ? { id: "news", key: "news", metric: "news_total", label: "네이버 뉴스" } : undefined);
+  const requestedChannel = tracked.find(({ key }) => key === query["채널"]) ?? (query["채널"] === "news" ? { id: "news", key: "news", metric: "news_total", label: "뉴스" } : undefined);
   const chosenGap = requestedDay && requestedChannel ? { date: requestedDay, row: requestedChannel } : gap;
   const hasValues = tracked.some(({ days, weekly }) => weekly !== undefined || days.some(({ value }) => value !== undefined));
-  const gapLabel = chosenGap ? chosenGap.row.label + " · " + shortDate.format(new Date(chosenGap.date)) + " 수집 안 됨" : "일부 채널의 표본이 없습니다.";
-  const title = screen === "empty" ? "수집 누락" : screen === "summary" ? "태그 요약" : PROJECT_METRIC_TABS.find(([id]) => id === screen)?.[1] ?? "";
+  const nearby = chosenGap ? points(chosenGap.row.id, chosenGap.row.metric) : undefined;
+  const hasRequestedValue = !!chosenGap && !!nearby?.has(chosenGap.date);
+  const channelName = chosenGap ? ({ naver: "네이버", blog: "네이버", news: "네이버", youtube: "유튜브",
+    instagram: "인스타그램", facebook: "페이스북", tiktok: "틱톡" }[chosenGap.row.key]) : undefined;
+  const gapLabel = chosenGap ? [channelName, chosenGap.row.label, shortDate.format(new Date(chosenGap.date))].filter(Boolean).join(" · ") +
+    (hasRequestedValue ? " 자료 있음" : " 값이 비어 있음") : missingWeekly.length ? missingWeekly.join("·") + " 주간 표본이 없습니다." : "수집 자료 없음";
+  const title = screen === "empty" ? "수집 자료 확인" : screen === "summary" ? "태그 요약" : PROJECT_METRIC_TABS.find(([id]) => id === screen)?.[1] ?? "";
   const request = requests?.tags.find((item) => item.tag === tag);
   const enabling = request?.phase === "enabling" || (!requests && query["켜기"] === "1" && !!tag);
   const firstCollection = enabling || (project.enabledTags?.includes(tag) || request?.phase === "enabled") && !series.some(({ points }) => points.length);
@@ -182,8 +187,8 @@ function Metrics({ detail, screen, query }: { detail: Detail; screen: Screen; qu
   ] as const;
 
   const tabs = <ProjectTabs screen={screen} href={(page, day) => href(page, day, day ? chosenGap?.row.key : undefined)} gap={chosenGap?.date} />;
-  const nearby = chosenGap ? points(chosenGap.row.id, chosenGap.row.metric) : undefined;
-  const failure = chosenGap && project.recentFailures?.find(({ channel, date }) => channel === chosenGap.row.key && Number.isFinite(Date.parse(date ?? project.lastFailedAt ?? "")) && seoulDay(Date.parse(date ?? project.lastFailedAt ?? "")) === chosenGap.date);
+  const failure = chosenGap && project.recentFailures?.find(({ channel, date, dataDate }) =>
+    channel === chosenGap.row.key && collectionDataDay(project, channel, date ?? project.lastFailedAt ?? "", dataDate, tag) === chosenGap.date);
 
   if (screen === "empty") return <>
     <Title title={title} description={project.name} />
@@ -191,7 +196,7 @@ function Metrics({ detail, screen, query }: { detail: Detail; screen: Screen; qu
     <div className={hasValues && !gap ? "notice" : "notice warn"}><strong>{!hasValues ? "선택 기간에 확인할 수집 자료가 없습니다." : gap ? "선택 기간에 비어 있는 값이 있습니다." : "채널별 자료 상태를 아래에서 확인합니다."}</strong></div>
     <div className="actions pulse-space"><Link className="btn alt" href={href(query["돌아가기"] === "반응" ? "reactions" : "summary")}>{query["돌아가기"] === "반응" ? "반응" : "요약"}으로 돌아가기</Link>{role === "admin" && <Link className="btn" href={"/online-pulse/admin/status" + (chosenGap ? "?" + new URLSearchParams({ 채널: chosenGap.row.key }) : "")}>수집 기록 보기</Link>}</div>
     {chosenGap && <section className="card stack pulse-space"><h2>{gapLabel}</h2>
-      <p>{failure?.status && !/[a-z]/i.test(failure.status) ? failure.status : failure ? "수집 실패 · 상세 사유 없음" : "수집 실패 사유가 기록되지 않았습니다."}</p>
+      <p>{hasRequestedValue ? "이 날짜의 자료가 있습니다." : failure?.status && !/[a-z]/i.test(failure.status) ? failure.status : failure ? "수집 실패 · 상세 사유 없음" : "수집 실패 사유가 기록되지 않았습니다."}</p>
       <div className="pulse-days">{[-2, -1, 0, 1, 2].map((offset) => {
         const day = addDays(chosenGap.date, offset);
         return <div key={day}><span>{formatDate(day)}</span><strong><Value value={nearby?.get(day)} unit={chosenGap.row.key === "naver" ? "점" : chosenGap.row.key === "youtube" ? "개" : "건"} /></strong></div>;
@@ -228,7 +233,7 @@ function Metrics({ detail, screen, query }: { detail: Detail; screen: Screen; qu
         {screen === "summary" && <>
           {(show(0) || show(1)) && <div className="grid columns">
             {show(0) && <>
-              <MetricCard title="관심" description="네이버 검색 관심" value={ratio} unit="배" kind={0}><p>{interestExplanation(calculation)}</p><Link className="text-link" href={href("interest")}>관심 보기</Link></MetricCard>
+              <MetricCard title="관심" description="선택 7일 검색 관심 배수" value={ratio} unit="배" kind={0}><p>{selectedInterestExplanation(calculation)}</p><Link className="text-link" href={href("interest")}>관심 보기</Link></MetricCard>
               <MetricCard title="후기" description="네이버 블로그 검색 결과" value={reviewTotal} unit="건" kind={0}><p>{reviewNote}</p><Link className="text-link" href={href("reviews")}>후기 보기</Link></MetricCard>
             </>}
             {show(1) && <MetricCard title="반응" description="유튜브 좋아요" value={likesTotal} unit="개" kind={1}><p>{likesNote}</p>{likesSnapshot !== undefined && <p>최근 영상 표본 좋아요 <Value value={likesSnapshot} unit="개" /></p>}<Link className="text-link" href={href("reactions")}>반응 보기</Link></MetricCard>}
@@ -239,29 +244,29 @@ function Metrics({ detail, screen, query }: { detail: Detail; screen: Screen; qu
           {(gap || !hasValues || weekly.some(({ value }) => value === undefined)) && <GapNotice compact />}
         </>}
         {screen === "interest" && <>
-          <div className="grid split"><div className="stack"><ChartCard title="네이버 일별 검색 관심" days={interest} baseline={chartBaseline} />{interestAverage === undefined && <p><Missing /> 선택 기간의 검색 관심 원계열이 없습니다.</p>}</div>
-            <MetricCard title="현재 검색 관심" value={ratio} unit="배" kind={0}><p><Channel id="naver" /> · 선택 기간 일평균 <Value value={interestAverage} unit="점" /></p><p>{interestExplanation(calculation)}</p></MetricCard>
+          <div className="grid split"><div className="stack"><ChartCard title="네이버 일별 검색 관심" days={interest} unit="점" baseline={chartBaseline} />{interestAverage === undefined && <p><Missing /> 선택 기간의 검색 관심 원계열이 없습니다.</p>}</div>
+            <MetricCard title="선택 7일 검색 관심 배수" value={ratio} unit="배" kind={0}><p><Channel id="naver" /> · 선택 기간 일평균 <Value value={interestAverage} unit="점" /></p><p>{selectedInterestExplanation(calculation)}</p></MetricCard>
           </div>
           <section className="card stack"><h2>대표 숫자의 계산 기준</h2><dl className="facts">
             <div><dt>첫 공개 전 기준 기간</dt><dd>{calculation.start ? formatDate(calculation.start) + " ~ " + formatDate(calculation.end) : <Missing />}</dd></div><div><dt>첫 공개 전 12주 평균</dt><dd><Value value={calculation.pre} unit="점" /></dd></div>
-            <div><dt>선택 기간 일평균</dt><dd><Value value={interestAverage} unit="점" /></dd></div><div><dt>첫 공개 후 평균</dt><dd><Value value={calculation.post} unit="점" />{calculation.weeks ? " · " + calculation.weeks + "주" : ""}</dd></div><div><dt>계산</dt><dd>{ratio === undefined ? <><Missing /> {calculation.reason}</> : `${number(calculation.post!)} ÷ ${number(calculation.pre!)} ≈ ${number(ratio)}배`}</dd></div>
-          </dl><p className="muted">{project.monthlyReport?.baselineWord || "기준어"}와 동일 척도의 네이버 검색 관심 지수 · 측정 방법 제1판 · {chartBaseline === undefined ? "같은 척도의 공개 전 일별 자료가 없어 점선을 표시할 수 없습니다." : "점선은 공개 전 12주 일별 평균입니다."}</p></section>
+            <div><dt>선택 기간 일평균</dt><dd><Value value={interestAverage} unit="점" /></dd></div><div><dt>배수 계산에 사용한 선택 기간 값</dt><dd><Value value={calculation.post} unit="점" /></dd></div><div><dt>계산</dt><dd>{ratio === undefined ? <><Missing /> {calculation.reason}</> : `${number(calculation.post!)} ÷ ${number(calculation.pre!)} ≈ ${number(ratio)}배`}</dd></div>
+          </dl><p className="muted">{project.monthlyReport?.baselineWord || "기준어"}와 동일 척도의 네이버 검색 관심 지수 · 측정 방법 {methodVersion(project.monthlyReport?.version) ?? "판 번호 미전달"} · {chartBaseline === undefined ? "같은 척도의 공개 전 일별 자료가 없어 점선을 표시할 수 없습니다." : "점선은 공개 전 12주 일별 평균입니다."}</p></section>
         </>}
         {screen === "reviews" && <>
-          <div className="grid split"><ChartCard title="네이버 블로그 일별 검색 결과" days={reviews} /><MetricCard title="네이버 블로그 검색 결과" value={reviewTotal} unit="건" kind={0}><p>{reviewNote}</p></MetricCard></div>
+          <div className="grid split"><ChartCard title="네이버 블로그 일별 검색 결과" days={reviews} unit="건" /><MetricCard title="네이버 블로그 검색 결과" value={reviewTotal} unit="건" kind={0}><p>{reviewNote}</p></MetricCard></div>
           <section className="card stack"><div className="between"><h2>일별 결과 건수</h2><Kind index={0} /></div>
             {reviews.length ? <div className="pulse-days">{reviews.map(({ date, value }) => <div key={date}><span className="muted">{shortDate.format(new Date(date))}</span><strong><Value value={value} unit="건" /></strong></div>)}</div> : <div><Missing /></div>}
             <p className="muted">검색 결과를 조회한 날의 건수입니다. 같은 글이 여러 날에 잡힐 수 있습니다.</p>
           </section>
         </>}
         {screen === "reactions" && <>
-          {show(1) && <div className="grid split"><div className="stack"><ChartCard title="유튜브 일별 좋아요" days={likes} reaction />{(gap || !hasValues) && <GapNotice />}</div>
+          {show(1) && <div className="grid split"><div className="stack"><ChartCard title="유튜브 일별 좋아요" days={likes} unit="개" reaction />{(gap || !hasValues || missingWeekly.length > 0) && <GapNotice />}</div>
             <div className="stack"><MetricCard title="유튜브 좋아요" value={likesTotal} unit="개" kind={1}><p>{likesNote}</p>{likesSnapshot !== undefined && <p>최근 영상 표본 좋아요 <Value value={likesSnapshot} unit="개" /></p>}</MetricCard>
-              <section className="card stack"><div className="between"><Channel id="instagram" /><Kind index={1} /></div><h2>표본 지수 <Value value={instagram} unit="점" /></h2><p>게시물 표본 <Value value={instagramPosts} unit="건" /></p></section>
+              <section className="card stack"><div className="between"><Channel id="instagram" /><Kind index={1} /></div><h2>표본 지수 <Value value={instagram} unit="점" /></h2><p>게시물 표본 <Value value={instagramPosts} unit="건" /></p><p className="muted">인스타그램 표본 지수는 대표 배수 계산에서 제외합니다.</p></section>
             </div>
           </div>}
-          {show(2) && <section className="card stack"><h2>주간 상위 게시물 표본</h2><p className="muted">주 1회 사람이 확인합니다.</p>{weekly.map(({ id, value }) => (
-            <div className="between rule" key={id}><Channel id={id} /><div className="row"><Kind index={2} /><strong className="num"><Value value={value} unit="건" /></strong></div></div>
+          {show(2) && <section className="card stack"><h2>주간 상위 게시물 표본</h2><p className="muted">주 1회 사람이 확인합니다.</p>{weekly.map(({ id, date, value }) => (
+            <div className="between rule" key={id}><div><Channel id={id} /><p className="muted">확인일 · {date ? formatDate(date) : <Missing />}</p></div><div className="row"><Kind index={2} /><strong className="num"><Value value={value} unit="건" /></strong></div></div>
           ))}</section>}
         </>}
       </div>}

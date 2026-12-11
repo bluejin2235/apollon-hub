@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { validDay } from "./period";
 import { isIsoDate } from "./validate";
 import { tagName, type TagRequest } from "./tags";
 import { SAMPLE_OUTBOX, SAMPLE_PROJECTS_FILE, sampleDetail } from "./sample";
@@ -82,12 +83,12 @@ const collectionChannel = (channel: string) => channel === "datalab" ? "naver" :
 
 function cleanCollection(raw: unknown): CollectionState[] {
   return asArr(raw).flatMap((item) => {
-    const { channel, lastSuccess, lastFailure, latest } = obj(item);
+    const { channel, lastSuccess, lastFailure, lastFailureDataDate, latest } = obj(item);
     if (typeof channel !== "string" || !/^[a-z_]{1,20}$/.test(channel) ||
         (latest !== "success" && latest !== "failure")) return [];
     const timestamp = (value: unknown) => typeof value === "string" &&
       value.length <= 40 && Number.isFinite(Date.parse(value)) ? value : null;
-    return [{ channel: collectionChannel(channel), lastSuccess: timestamp(lastSuccess), lastFailure: timestamp(lastFailure), latest }];
+    return [{ channel: collectionChannel(channel), lastSuccess: timestamp(lastSuccess), lastFailure: timestamp(lastFailure), lastFailureDataDate: validDay(lastFailureDataDate) ? lastFailureDataDate : undefined, latest }];
   });
 }
 
@@ -207,7 +208,7 @@ export function cleanDetail(raw: unknown): PulseProjectDetail | null {
       const localized = rawReason && /^[가-힣0-9 (),·.\s-]+$/.test(rawReason) ? rawReason : undefined;
       const status = localized ?? "상세 실패 사유 없음";
       return channel && typeof date === "string" && Number.isFinite(Date.parse(date))
-        ? [{ channel: collectionChannel(channel), date, status }] : [];
+        ? [{ channel: collectionChannel(channel), date, status, dataDate: validDay(failure.dataDate) ? failure.dataDate : undefined }] : [];
     }),
     notes: asArr(r.notes)
       .filter((n): n is string => typeof n === "string")
