@@ -32,6 +32,7 @@ export type AnnualOverview = {
     remaining: number;
     grant: number;
     carry: number;
+    carryGiven?: number; // 올해 받은 이월 일수(쓴 것 포함). carry 는 아직 남은 이월분
     carryNote: string | null;
     grantNote: string;
     used: number;

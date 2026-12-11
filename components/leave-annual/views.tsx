@@ -183,7 +183,7 @@ export function OverviewView({ data, ym, onMonth }: { data: AnnualOverview; ym: 
               <Facts
                 rows={[
                   ["올해 부여", fmt(b.grant)],
-                  ["전년 이월", fmt(b.carry)],
+                  ["전년 이월", fmt(b.carryGiven ?? b.carry)],
                   [
                     "사용",
                     <>

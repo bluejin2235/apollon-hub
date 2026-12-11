@@ -20,11 +20,11 @@ async function requireSuperAdmin(request: NextRequest): Promise<{ user: User; ad
 export async function GET(request: NextRequest) {
   const gate = await requireSuperAdmin(request);
   if ("error" in gate) return gate.error;
-  const { data } = await gate.admin.from("leave_staff").select("user_id, hire_date, leave_date, birthday_month, birthday_day");
+  const { data } = await gate.admin.from("leave_staff").select("user_id, hire_date, leave_date, birthday_month, birthday_day, birth_date, employee_no");
   return NextResponse.json({ hires: data ?? [] });
 }
 
-/** 생일(월·일) 저장. 월·일을 모두 비우면 지운다. 생일 반차 규칙이 이 값을 쓴다. */
+/** 생년월일(양력)·사번 저장. 생일(월·일)은 생년월일에서 맞춰 넣는다. 월·일만 보내는 옛 방식도 받는다. 생일 반차 규칙이 이 값을 쓴다. */
 export async function PATCH(request: NextRequest) {
   const gate = await requireSuperAdmin(request);
   if ("error" in gate) return gate.error;
@@ -35,6 +35,20 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
   const userId = String(b.userId ?? "");
+  if (b.birthDate !== undefined || b.employeeNo !== undefined) {
+    if (!/^[0-9a-f-]{36}$/i.test(userId)) return NextResponse.json({ error: "직원 값" }, { status: 400 });
+    const birth = b.birthDate ? String(b.birthDate) : null;
+    if (birth !== null && (!DATE_RE.test(birth) || Number.isNaN(Date.parse(birth)))) return NextResponse.json({ error: "생년월일 형식(예: 1990-04-01)" }, { status: 400 });
+    const emp = b.employeeNo ? String(b.employeeNo).trim().slice(0, 20) : null;
+    const { data: ex } = await gate.admin.from("leave_staff").select("user_id").eq("user_id", userId).maybeSingle();
+    if (!ex) return NextResponse.json({ error: "입사일을 먼저 저장해 주세요." }, { status: 400 });
+    const { error: e2 } = await gate.admin
+      .from("leave_staff")
+      .update({ birth_date: birth, employee_no: emp, birthday_month: birth ? +birth.slice(5, 7) : null, birthday_day: birth ? +birth.slice(8, 10) : null, updated_at: new Date().toISOString() })
+      .eq("user_id", userId);
+    if (e2) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
+    return NextResponse.json({ ok: true });
+  }
   const month = b.month === null || b.month === "" ? null : Number(b.month);
   const day = b.day === null || b.day === "" ? null : Number(b.day);
   if (!/^[0-9a-f-]{36}$/i.test(userId)) return NextResponse.json({ error: "직원 값" }, { status: 400 });
