@@ -1,0 +1,150 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import type { LegacyRefreshRow, LegacyResponse, LegacyYear } from "@/lib/leave/legacy";
+
+export function useLegacyRecords(userId = "") {
+  const [result, setResult] = useState<{ userId: string; data: LegacyResponse | null }>();
+  const [people, setPeople] = useState<LegacyResponse["people"]>();
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const query = userId ? `?userId=${encodeURIComponent(userId)}` : "";
+    async function load() {
+      try {
+        const response = await fetch(`/api/leave/annual/legacy${query}`, {
+          credentials: "same-origin",
+          signal: controller.signal
+        });
+        if (!response.ok) throw new Error();
+        const data = (await response.json()) as LegacyResponse;
+        if (controller.signal.aborted) return;
+        setPeople(data.people);
+        setResult({ userId, data });
+      } catch {
+        if (!controller.signal.aborted) setResult({ userId, data: null });
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [userId]);
+
+  return { record: result?.userId === userId ? result.data : undefined, people };
+}
+
+const numberFormat = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 10 });
+const amount = (value: number | null, unit = "일") => value == null ? "-" : `${numberFormat.format(value)}${unit}`;
+
+const refreshLabels = ["프로젝트", "휴일 근무 내용", "근무일", "시간", "리프레시 일수", "사용기한", "장소", "메모"];
+
+function RefreshRecords({ rows }: { rows: LegacyRefreshRow[] }) {
+  const records = rows.map((row) => [
+    row.project || "-",
+    row.workNote || "-",
+    row.workOn || "-",
+    amount(row.hours, "시간"),
+    amount(row.days),
+    row.validFrom || row.validTo ? `${row.validFrom || "-"} ~ ${row.validTo || "-"}` : "-",
+    row.place || "-",
+    row.memo || "-"
+  ]);
+
+  return (
+    <section className="lg-stack">
+      <h2>리프레시 기록</h2>
+      <div className="card lg-refresh-table">
+        <table aria-label="리프레시 기록">
+          <thead>
+            <tr>{refreshLabels.map((label) => <th key={label} scope="col">{label}</th>)}</tr>
+          </thead>
+          <tbody>
+            {records.map((values, index) => (
+              <tr key={index}>{values.map((value, column) => <td key={refreshLabels[column]}>{value}</td>)}</tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="lg-refresh-cards">
+        {records.map((values, index) => (
+          <dl className="card lg-refresh-card" key={index}>
+            {values.map((value, column) => (
+              <div key={refreshLabels[column]}>
+                <dt className="small muted">{refreshLabels[column]}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function YearRecord({ year }: { year: LegacyYear }) {
+  const summary: [string, number | null][] = [
+    ["이월", year.carryIn],
+    ["부여", year.grant],
+    ["전사연휴", year.companyHoliday],
+    ["리프레시", year.refresh],
+    ["사용 합계", year.used],
+    ["남은 연차", year.remaining]
+  ];
+  if (year.extra) summary.splice(2, 0, ["추가", year.extra]);
+
+  return (
+    <>
+      {year.source === "legacy" && (
+        <p className="notice">이전 연차대장(엑셀)에서 옮겨 온 지난 기록입니다. 지금 잔여 계산에는 들어가지 않습니다.</p>
+      )}
+      <dl className="lg-summary" aria-label="연차 요약">
+        {summary.map(([label, value]) => (
+          <div className="card" key={label}>
+            <dt className="small muted">{label}</dt>
+            <dd className={label === "남은 연차" && value != null && value < 0 ? "warning" : undefined}>
+              <strong>{amount(value)}</strong>
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <section className="card lg-stack">
+        <h2>월별 사용</h2>
+        <dl className="lg-months">
+          {Array.from({ length: 12 }, (_, index) => {
+            const used = year.monthly[index] ?? 0;
+            return (
+              <div key={index}>
+                <dt className="small muted">{index + 1}월</dt>
+                <dd className={used === 0 ? "muted" : undefined}>{amount(used)}</dd>
+              </div>
+            );
+          })}
+        </dl>
+      </section>
+      {year.memo && <p className="notice lg-memo">{year.memo}</p>}
+      {year.refreshRows.length > 0 && <RefreshRecords rows={year.refreshRows} />}
+    </>
+  );
+}
+
+export function LegacyYearsView({ record }: { record: LegacyResponse | null | undefined }) {
+  const [selectedYear, setSelectedYear] = useState<number>();
+  if (record === undefined) return <p className="notice" role="status">연차 기록을 불러오는 중입니다.</p>;
+  if (record === null) return <p className="notice warn" role="alert">연차 기록을 불러오지 못했습니다.</p>;
+
+  const { years } = record;
+  const year = years.find((entry) => entry.year === selectedYear) ?? years[0];
+  if (!year) return <p className="notice">등록된 지난 연도 기록이 없습니다.</p>;
+
+  return (
+    <div className="lg-stack">
+      <div className="row lg-years" role="group" aria-label="연도 선택">
+        {years.map((entry) => (
+          <button key={entry.year} type="button" className="btn alt" aria-pressed={entry === year} onClick={() => setSelectedYear(entry.year)}>
+            {entry.year}{entry.source === "current" ? " (올해)" : ""}
+          </button>
+        ))}
+      </div>
+      <YearRecord year={year} />
+    </div>
+  );
+}

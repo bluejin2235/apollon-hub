@@ -9,7 +9,7 @@ import { AnnualProvider, Shell, type NavKey } from "@/components/leave-annual/ba
 /** 연차·반차 새 화면 공통 틀. 자료는 한 번 불러 모든 화면이 나눠 쓴다. 메일 미리보기(08)만 메뉴 없이 메일 창 모양. */
 export default function AnnualLayout({ children }: { children: ReactNode }) {
   const path = usePathname() ?? "";
-  const active: NavKey | null = path.endsWith("/new") ? "new" : path.endsWith("/history") ? "history" : path.endsWith("/inbox") ? "inbox" : path.endsWith("/mail") || path.endsWith("/mail-preview") ? null : "overview";
+  const active: NavKey | null = path.endsWith("/new") ? "new" : path.endsWith("/history") ? "history" : path.endsWith("/years") ? "years" : path.endsWith("/people") ? "people" : path.endsWith("/inbox") ? "inbox" : path.endsWith("/mail") || path.endsWith("/mail-preview") ? null : "overview";
   const bare = path.endsWith("/mail") || path.endsWith("/mail-preview");
   return (
     <>

@@ -62,6 +62,12 @@ function Inner() {
           </div>
         </div>
       ) : null}
+      <div className="notice lg-history-links">
+        <Link className="text-link" href="/leave/annual/years">지난 연도 보기</Link>
+        {data.me.position === "대표" && (
+          <Link className="text-link" href="/leave/annual/people">직원별 기록 보기</Link>
+        )}
+      </div>
       <CancelDialog target={target} busy={busy} onKeep={() => setTarget(null)} onConfirm={() => void cancel()} />
     </>
   );

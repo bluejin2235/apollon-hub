@@ -243,3 +243,23 @@
 .lv .field{background:var(--paper)}
 .lv .nav a,.lv .nav button{display:flex;align-items:center;gap:8px;padding:12px;border-radius:8px;color:var(--muted);font-weight:650;width:100%;text-align:left}
 .lv .nav button:hover{background:var(--tint);color:var(--accent)}
+
+.lv .lg-stack{display:grid;gap:16px;min-width:0;overflow-wrap:anywhere}
+.lv .lg-person{display:grid;gap:8px;width:min(100%,320px);min-width:0}
+.lv .lg-person select{width:100%;min-width:0;min-height:44px}
+.lv .lg-years{flex-wrap:wrap}
+.lv .lg-years .btn{min-width:44px;min-height:44px}
+.lv .lg-years .btn[aria-pressed=true]{background:var(--tint);border-color:var(--accent);color:var(--accent)}
+.lv .lg-summary{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px;margin:0}
+.lv .lg-summary .card{padding:12px}
+.lv .lg-summary dd,.lv .lg-months dd,.lv .lg-refresh-card dd{margin:4px 0 0}
+.lv .lg-months{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));margin:0;text-align:center}
+.lv .lg-months > div{padding:6px 2px;border-bottom:1px solid var(--line)}
+.lv .lg-memo,.lv .lg-refresh-table td,.lv .lg-refresh-card dd{white-space:pre-wrap}
+.lv .lg-refresh-table table{width:100%;table-layout:fixed;border-collapse:collapse;text-align:left}
+.lv .lg-refresh-table th,.lv .lg-refresh-table td{padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
+.lv .lg-refresh-table th{background:var(--bg);color:var(--muted)}
+.lv .lg-refresh-table th:nth-child(2),.lv .lg-refresh-table th:last-child{width:19%}
+.lv .lg-refresh-cards{display:none}
+.lv .lg-history-links{margin-top:16px;flex-wrap:wrap;align-items:center;column-gap:16px}
+.lv .lg-history-links a{display:inline-flex;align-items:center;min-height:44px}

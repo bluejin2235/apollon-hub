@@ -80,7 +80,7 @@ export function AnnualProvider({ children, preset }: { children: (ctx: Ctx) => R
 }
 
 /* ---------- 껍데기: 왼쪽 메뉴 + 위 줄 + 본문 ---------- */
-export type NavKey = "overview" | "new" | "history" | "inbox";
+export type NavKey = "overview" | "new" | "history" | "years" | "people" | "inbox";
 export function Shell({ active, data, crumb, children }: { active: NavKey | null; data: AnnualOverview; crumb: string; children: ReactNode }) {
   const me = data.me;
   const isCeo = me.position === "대표";
@@ -100,7 +100,7 @@ export function Shell({ active, data, crumb, children }: { active: NavKey | null
         items={[
           { href: "/leave/annual", label: "오버뷰", icon: <Icon name="overview" /> },
           { href: "/leave/annual/new", label: "신청", icon: <Icon name="plus" /> },
-          { href: "/leave/annual/history", label: "내 내역", icon: <Icon name="list" />, isActive: ({ pathname }) => /\/leave\/annual\/(history|sick|weekend-status)$/.test(pathname) },
+          { href: "/leave/annual/history", label: "내 내역", icon: <Icon name="list" />, isActive: ({ pathname }) => /\/leave\/annual\/(history|sick|weekend-status|years|people)$/.test(pathname) },
           ...(isCeo ? [{ href: "/leave/annual/inbox", label: inboxCount > 0 ? `승인함 ${inboxCount}` : "승인함", icon: <Icon name="inbox" /> }] : [])
         ]}
       />
@@ -124,6 +124,16 @@ export function Shell({ active, data, crumb, children }: { active: NavKey | null
           <Link href="/leave/annual/history" className={active === "history" ? "active" : ""}>
             <Icon name="list" />내 내역
           </Link>
+          <Link href="/leave/annual/years" className={active === "years" ? "active" : ""}>
+            <Icon name="calendar" />
+            지난 연도
+          </Link>
+          {isCeo ? (
+            <Link href="/leave/annual/people" className={active === "people" ? "active" : ""}>
+              <Icon name="file" />
+              직원별 기록
+            </Link>
+          ) : null}
           {me.position === "대표" ? (
             <Link href="/leave/annual/inbox" className={active === "inbox" ? "active" : ""}>
               <Icon name="inbox" />
