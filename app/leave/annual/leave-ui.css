@@ -270,6 +270,7 @@
 .lv :is(.bar,.event).other{color:#505460;background:#eceef1}
 .lv :is(.bar,.event).birthday{color:#b4235a;background:#fdeef4}
 .lv .overview :is(.bar,.event) .dot{background:currentColor}
+.lv .overview .bar-label .dot{margin-inline-end:3px;vertical-align:1px}
 .lv .overview :is(.morning,.afternoon) .dot{border-radius:1px}
 
 .lv .overview-layout{grid-template-columns:minmax(0,1fr);align-items:start}

@@ -8,11 +8,17 @@ import { WeekendHistory, type MyWeekend } from "@/components/leave-annual/weeken
 function Inner() {
   const { data } = useAnnual();
   const [msg, setMsg] = useState<string | null>(null);
-  const [weekend, setWeekend] = useState<MyWeekend[]>([]);
+  const [weekend, setWeekend] = useState<MyWeekend[] | null>(null);
   const loadWeekend = useCallback(async () => {
-    const res = await fetch("/api/leave/weekend", { credentials: "same-origin" });
-    const d = (await res.json().catch(() => ({}))) as { mine?: MyWeekend[] };
-    setWeekend((d.mine ?? []).slice().reverse());
+    try {
+      const res = await fetch("/api/leave/weekend", { credentials: "same-origin" });
+      if (!res.ok) throw new Error();
+      const d = (await res.json()) as { mine?: MyWeekend[] };
+      setWeekend((d.mine ?? []).slice().reverse());
+    } catch {
+      setWeekend(null);
+      setMsg("휴일 근무 내역을 불러오지 못했습니다. 잠시 뒤 다시 열어 주세요.");
+    }
   }, []);
   useEffect(() => {
     void loadWeekend();
@@ -34,7 +40,7 @@ function Inner() {
         </div>
       </div>
       {msg ? <p className="notice warn">{msg}</p> : null}
-      <WeekendHistory items={weekend} today={data.asOf} onCancel={(id) => void cancelWeekend(id)} />
+      {weekend ? <WeekendHistory items={weekend} today={data.asOf} onCancel={(id) => void cancelWeekend(id)} /> : msg ? null : <p role="status">휴일 근무 내역을 불러오는 중</p>}
     </>
   );
 }

@@ -145,7 +145,7 @@ function Inner() {
           const action = rep ? (approve ? "approve_report" : "reject_report") : approve ? "approve" : "reject";
           const r = await call(`/api/leave/weekend/${item.id}`, { method: "POST", body: JSON.stringify({ action, note: approve ? "" : note }) });
           if (!r.ok) return String(r.d.error ?? "처리하지 못했습니다");
-          return { rejected: !approve, title: `${rep ? "휴일 근무 보고를" : "휴일 근무 신청을"} ${approve ? "승인" : "반려"}했어요`, sub: `${item.name} 님 · ${item.project}`, steps: [{ h: approve ? "승인 처리" : "반려 처리", s: "처리됨", ok: true }, ...(rep && approve ? [{ h: "리프레시 부여", s: "부여됨", ok: true }] : []), { h: rep ? "본인에게 결과 메일" : "신청자·SV·CD·조직장 결과 메일", s: "발송 대기 · 연차대장 오픈 뒤 발송", ok: false }] };
+          return { rejected: !approve, title: `${rep ? "휴일 근무 보고를" : "휴일 근무 신청을"} ${approve ? "승인" : "반려"}했어요`, sub: `${item.name} 님 · ${item.project}`, steps: [{ h: approve ? "승인 처리" : "반려 처리", s: "처리됨", ok: true }, ...(rep && approve ? [{ h: "리프레시 부여", s: "부여됨", ok: true }] : []), { h: rep ? "본인에게 결과 메일" : "신청자·에스브이·시디·조직장 결과 메일", s: "발송 대기 · 연차대장 오픈 뒤 발송", ok: false }] };
         });
       return <WeekendReviewView kind={rep ? "report" : "request"} item={item} note={note} onNote={setNote} busy={busy} error={error} onApprove={() => decide(true)} onReject={() => decide(false)} onBack={back} />;
     }

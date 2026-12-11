@@ -52,8 +52,25 @@
 .lv .facts div{flex-wrap:wrap;gap:4px 16px}
 .lv .mail>div{padding:16px}
 .lv .timeline{grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:768px){
+.lv .overview{display:flex;flex-direction:column}
+.lv .overview > .title{order:-2}
+.lv .overview-layout,.lv .overview-layout > aside{display:contents}
+.lv .own-balance{order:-1;margin-bottom:16px}
+.lv .overview-layout > aside > :not(.own-balance){margin-top:16px}
 .lv .staff-balances-table{display:none}
-.lv .staff-balances-cards{display:grid;gap:12px}
+.lv .staff-balances-cards{display:grid;gap:0}
+.lv .staff-balances-cards > li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:8px;row-gap:3px;padding:10px 0;border:0;border-bottom:1px solid var(--line);border-radius:0}
+.lv .staff-balances-cards > li:last-child{border-bottom:0}
+.lv .staff-balance-heading{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 8px}
+.lv .staff-balance-heading h3{font-size:16px}
+.lv .staff-balance-heading span{font-size:13px}
+.lv .staff-balance-metrics{grid-column:1 / -1;display:flex;align-items:baseline;gap:8px;margin:0;white-space:nowrap;font-size:11px;overflow-x:auto}
+.lv .staff-balance-metrics > div{display:flex;align-items:baseline;gap:2px}
+.lv .staff-balance-metrics dd{margin:0;font-variant-numeric:tabular-nums}
+.lv .staff-balance-remaining{grid-column:2;grid-row:1;display:flex;align-items:baseline;gap:4px;text-align:right;font-size:11px}
+.lv .staff-balance-remaining strong{font-size:18px}
 }
 @media (max-width:767px){
 .lv .lg-summary{grid-auto-flow:row;grid-template-columns:repeat(3,minmax(0,1fr))}

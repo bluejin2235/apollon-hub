@@ -96,11 +96,11 @@ export function WeekendFormView(p: {
           </label>
           <dl className="facts">
             <div>
-              <dt>SV</dt>
+              <dt>에스브이</dt>
               <dd>{proj?.sv_name || "-"}</dd>
             </div>
             <div>
-              <dt>CD</dt>
+              <dt>시디</dt>
               <dd>{proj?.cd_name || "-"}</dd>
             </div>
           </dl>
@@ -116,8 +116,8 @@ export function WeekendFormView(p: {
           <div className="notice">
             <Icon name="mail" />
             <div>
-              <strong>SV·CD·조직장에게 알림</strong>
-              <p>대표가 승인하거나 반려하면 신청자, SV, CD, 조직장에게 결과 메일을 보냅니다.</p>
+              <strong>에스브이·시디·조직장에게 알림</strong>
+              <p>대표가 승인하거나 반려하면 신청자, 에스브이, 시디, 조직장에게 결과 메일을 보냅니다.</p>
             </div>
           </div>
           {p.error ? <p className="warning small">{p.error}</p> : null}
@@ -141,8 +141,8 @@ export function WeekendDoneView({ mode, date, project, svcd, reason, hours, refr
         <div className="title">
           <div>
             <span className="badge tint">{ceo ? "기록됨" : "대표 승인 대기"}</span>
-            <h1>{request ? (ceo ? "휴일 근무가 기록되었어요" : "대표 승인을 기다리고 있어요") : "보고를 보냈어요"}</h1>
-            <p className="muted">{request ? (ceo ? "대표 본인의 휴일 근무는 승인 없이 기록됩니다." : "SV·CD·조직장에게 알리고 대표에게 승인을 요청했습니다.") : "대표가 보고를 승인하면 리프레시가 자동으로 부여됩니다."}</p>
+            <h1>{request ? (ceo ? "휴일 근무를 기록했어요" : "사전 신청을 보냈어요") : ceo ? "휴일 근무 보고를 기록했어요" : "휴일 근무 보고를 보냈어요"}</h1>
+            <p className="muted">{request ? (ceo ? "대표 본인의 휴일 근무는 승인 없이 기록됩니다." : "대표 승인 대기 중입니다.") : "대표가 보고를 승인하면 리프레시가 자동으로 부여됩니다."}</p>
           </div>
         </div>
       </section>
@@ -159,7 +159,7 @@ export function WeekendDoneView({ mode, date, project, svcd, reason, hours, refr
           <li>
             <Mark name="mail" tone={sent ? "good" : "warn"} />
             <div>
-              <h3>{request ? "SV·CD·조직장 알림" : "대표에게 보고 알림"}</h3>
+              <h3>{request ? "에스브이·시디·조직장 알림" : "대표에게 보고 알림"}</h3>
               <span className={`${sent ? "success" : "warning"} small`}><Link className="text-link" href="/leave/annual/mail-preview?kind=weekend">{sent ? "발송됨 · 메일 보기" : "연차대장 오픈 뒤 발송 · 메일 미리보기"}</Link></span>
             </div>
           </li>
@@ -186,7 +186,7 @@ export function WeekendDoneView({ mode, date, project, svcd, reason, hours, refr
             </div>
             {svcd ? (
               <div>
-                <dt>SV · CD</dt>
+                <dt>에스브이 · 시디</dt>
                 <dd>{svcd}</dd>
               </div>
             ) : null}
@@ -324,10 +324,10 @@ const wStage = (w: MyWeekend, today: string): number => (w.status === "done" ? 6
 
 export function WeekendHistory({ items, today, onCancel }: { items: MyWeekend[]; today: string; onCancel: (id: string) => void }) {
   const list = items.filter((w) => w.status !== "cancelled");
-  if (list.length === 0) return null;
   return (
     <section className="stack" aria-label="휴일 근무" style={{ marginTop: 24 }}>
       <h2>휴일 근무</h2>
+      {list.length === 0 ? <p className="card muted">휴일 근무 내역이 없습니다.</p> : null}
       {list.map((w) => {
         const at = wStage(w, today);
         const rejected = w.status === "rejected";
@@ -370,6 +370,7 @@ export function WeekendHistory({ items, today, onCancel }: { items: MyWeekend[];
               </div>
             ) : null}
             <div className="actions">
+              {rejected ? <Link className="btn" href="/leave/annual/new?kind=weekend">다시 신청</Link> : null}
               {(w.status === "requested" || (w.status === "approved" && w.work_on >= today)) && !canReport ? (
                 <button className="btn danger-outline" type="button" onClick={() => onCancel(w.id)}>
                   신청 취소

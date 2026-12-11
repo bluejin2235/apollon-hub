@@ -139,6 +139,12 @@ const STAFF_METRICS = [
   ["리프레시", "refreshGiven"],
   ["사용", "used"]
 ] as const;
+const MOBILE_STAFF_METRICS = [
+  ["부여", "grant"],
+  ["이월", "carryGiven"],
+  ["리프레시", "refreshGiven"],
+  ["사용", "used"]
+] as const;
 
 function StaffBalances({ rows }: { rows: StaffBalance[] }) {
   return (
@@ -168,9 +174,20 @@ function StaffBalances({ rows }: { rows: StaffBalance[] }) {
           </table>
           <ul className="staff-balances-cards">
             {rows.map((row) => (
-              <li className="stack" key={row.userId}>
-                <h3>{row.name}</h3>
-                <Facts rows={[["팀", row.dept || "미등록"], ...STAFF_METRICS.map(([label, key]): [string, string] => [label, fmt(row[key])])]} />
+              <li key={row.userId}>
+                <div className="staff-balance-heading">
+                  <h3>{row.name}</h3>
+                  <span>{row.dept || "미등록"}</span>
+                </div>
+                <dl className="staff-balance-metrics muted">
+                  {MOBILE_STAFF_METRICS.map(([label, key]) => (
+                    <div key={key}><dt>{label}</dt><dd>{fmt(row[key])}</dd></div>
+                  ))}
+                </dl>
+                <div className="staff-balance-remaining">
+                  <span className="muted">남은 연차</span>
+                  <strong className="num">{fmt(row.remaining)}</strong>
+                </div>
               </li>
             ))}
           </ul>
@@ -217,7 +234,7 @@ export function OverviewView({ data, team, teamError, onRetryTeam, ym, onMonth }
                 aria-hidden={!it.dates.has(c.date) || undefined}
               >
                 {it.dates.has(c.date) && (c.date === it.start || monday) ? (
-                  <span className="bar-label">{it.label}</span>
+                  <span className="bar-label"><i className="dot" aria-hidden="true" />{it.label}</span>
                 ) : null}
               </span>
             ) : (
@@ -307,7 +324,12 @@ export function OverviewView({ data, team, teamError, onRetryTeam, ym, onMonth }
               </div>
               <ul className="stack">
                 {expanded?.items.map((it) => (
-                  <li key={it.key}><span className={"event " + it.cls} title={it.title}>{it.label}</span></li>
+                  <li key={it.key}>
+                    <span className={"event " + it.cls} title={it.title}>
+                      <i className="dot" aria-hidden="true" />
+                      {it.label}
+                    </span>
+                  </li>
                 ))}
               </ul>
             </dialog>
@@ -324,7 +346,7 @@ export function OverviewView({ data, team, teamError, onRetryTeam, ym, onMonth }
           {team ? <StaffBalances rows={team.everyone} /> : null}
         </div>
         <aside className="stack">
-          <section className="card stack">
+          <section className="card stack own-balance">
             <div className="row">
               <Mark name="calendar" />
               <h2>내 연차</h2>
@@ -766,7 +788,7 @@ export function ConfirmView({ data, kind, startOn, endOn, cost, span, before, ex
   return (
     <>
       <Steps at={minusDays > 0 ? 3 : 2} minus={minusDays > 0} />
-      <Title h={editing ? "수정 내용을 확인해 주세요" : "신청 내용을 확인해 주세요"} p="휴가 날짜와 차감 일수를 확인하세요." />
+      <Title h={editing ? "수정 내용을 확인해 주세요" : "신청 내용을 확인해 주세요"} p={minusDays > 0 ? "휴가 날짜와 급여 공제 대상 일수를 확인해 주세요." : "휴가 날짜와 차감 일수를 확인하세요."} />
       <div className="grid confirm-layout">
         <section className="card stack receipt">
           <div className="row">

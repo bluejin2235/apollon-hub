@@ -12,7 +12,7 @@ const KIND: Record<string, string> = { annual: "연차", half_am: "오전 반차
 
 export type Person = { name: string; title: string };
 export type BirthdayItem = Person & { id: string; startOn: string; days: number; reason: string };
-export type SickItem = Person & { id: string; leaveType: string; startOn: string; endOn: string; days: number; reason: string; hasCert: boolean };
+export type SickItem = Person & { id: string; leaveType: string; startOn: string; endOn: string; days: number; hasCert: boolean };
 export type WeekendReqItem = Person & { id: string; workOn: string; project: string; reason: string };
 export type WeekendRepItem = Person & { id: string; workOn: string; project: string; hours: number | null; note: string; refreshDays: number | null; expiresOn: string | null };
 export type ChangeItem = Person & { id: string; requestId: string; reason: string; requestedAt: string; leaveType: string; startOn: string; endOn: string; days: number };
@@ -183,7 +183,6 @@ export function SickReviewView(p: { item: SickItem; sickDays: string; onSick: (v
               <Row k="사용 기간" v={i.startOn === i.endOn ? dateFull(i.startOn) : `${dateFull(i.startOn)} ~ ${md(i.endOn)}`} />
               <Row k="신청 일수" v={fmt(i.days)} />
               <Row k="병가 종류" v={KIND[i.leaveType] ?? "병가"} />
-              <Row k="사유" v={i.reason || "-"} />
             </dl>
             <div className="between rule">
               <div className="row">
@@ -274,7 +273,7 @@ export function WeekendReviewView(p: { kind: "request" | "report"; item: Weekend
           </dl>
           {rep ? <p className="small muted">리프레시 일수는 취업규칙 제35조 2항으로 자동 계산된 값이며 대표가 정하지 않습니다.</p> : null}
         </section>
-        <DecideBox mail={rep ? "승인하면 리프레시가 부여되고 결과 메일을 보냅니다." : "신청자, SV, CD, 조직장에게 승인 또는 반려 결과를 보냅니다."} note={p.note} onNote={p.onNote} busy={p.busy} error={p.error} onApprove={p.onApprove} onReject={p.onReject} />
+        <DecideBox mail={rep ? "승인하면 리프레시가 부여되고 결과 메일을 보냅니다." : "신청자, 에스브이, 시디, 조직장에게 승인 또는 반려 결과를 보냅니다."} note={p.note} onNote={p.onNote} busy={p.busy} error={p.error} onApprove={p.onApprove} onReject={p.onReject} />
       </div>
     </>
   );

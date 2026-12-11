@@ -25,7 +25,7 @@ export function PromotionView({ data, mode, onMode }: { data: AnnualOverview; mo
   return (
     <>
       <div className="title">
-        <h1>사용 시기 알리기</h1>
+        <h1>{overdue ? "기한 지남 알림" : "사용 시기 알리기"}</h1>
       </div>
       <nav className="history-tabs" aria-label="촉진 시기">
         <a href="#jul" aria-current={mode === "jul" ? "page" : undefined} onClick={(e) => (e.preventDefault(), onMode("jul"))}>
@@ -35,11 +35,11 @@ export function PromotionView({ data, mode, onMode }: { data: AnnualOverview; mo
           1월 이월 연차
         </a>
       </nav>
-      <div className="notice">
+      <div className={overdue ? "notice warn" : "notice"}>
         <Icon name={overdue ? "info" : "calendar"} />
         <div>
-          <h2>{overdue ? "기한이 지났어요" : `사용 시기를 ${dateShort(deadline)}까지 알려 주세요`}</h2>
-          <p>{overdue ? "지금 날짜를 골라 신청해 주세요." : mode === "jan" ? "이월 연차는 6월 30일에 소멸해요." : `남은 ${what(mode)}를 쓸 날짜를 정해 주세요.`}</p>
+          <h2>{overdue ? "기한이 지났어요. 지금 날짜를 골라 신청해 주세요" : `사용 시기를 ${dateShort(deadline)}까지 알려 주세요`}</h2>
+          <p>{mode === "jan" ? "이월 연차는 6월 30일에 소멸해요." : `남은 ${what(mode)}를 쓸 날짜를 정해 주세요.`}</p>
         </div>
       </div>
       <div className="completion-summary">

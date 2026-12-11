@@ -58,8 +58,8 @@ export function mailSet(kind: MailKind, name: string): { title: string; mails: P
     return {
       title: "휴일 근무 메일",
       mails: [
-        { inbox: "사전 신청 알림", time: "12월 10일", subject: "휴일 근무 사전 신청 알림", to: "이택진 (SV) · 박지민 (CD) · 콘텐츠기획팀 조직장", intro: [`${me} 님이 휴일 근무 사전 신청을 보냈습니다. 대표가 신청을 검토합니다.`], facts: [["신청자", `${me} · 콘텐츠기획팀 매니저`], ...base, ["SV · CD", "이택진 · 박지민"], ["예상 근무 시간", "8시간"], ["사유", "현장 미디어 연출 점검과 시운전을 진행합니다."]], cta: { label: "사전 신청 보기", href: "/leave/annual/weekend-status" } },
-        { inbox: "사전 신청 결과", time: "12월 10일", subject: "휴일 근무 사전 신청 결과", to: `${me} · 이택진 (SV) · 박지민 (CD) · 콘텐츠기획팀 조직장`, intro: ["신청자와 SV·CD·조직장에게 사전 신청 결과를 알려드립니다."], facts: [["신청자", me], ...base, ["결과", "승인됨"], ["안내", "승인된 날짜에 휴일 근무를 진행해 주세요."]], cta: { label: "신청 결과 보기", href: "/leave/annual/weekend-status" }, tone: "good" },
+        { inbox: "사전 신청 알림", time: "12월 10일", subject: "휴일 근무 사전 신청 알림", to: "이택진 (에스브이) · 박지민 (시디) · 콘텐츠기획팀 조직장", intro: [`${me} 님이 휴일 근무 사전 신청을 보냈습니다. 대표가 신청을 검토합니다.`], facts: [["신청자", `${me} · 콘텐츠기획팀 매니저`], ...base, ["에스브이 · 시디", "이택진 · 박지민"], ["예상 근무 시간", "8시간"], ["사유", "현장 미디어 연출 점검과 시운전을 진행합니다."]], cta: { label: "사전 신청 보기", href: "/leave/annual/weekend-status" } },
+        { inbox: "사전 신청 결과", time: "12월 10일", subject: "휴일 근무 사전 신청 결과", to: `${me} · 이택진 (에스브이) · 박지민 (시디) · 콘텐츠기획팀 조직장`, intro: ["신청자와 에스브이·시디·조직장에게 사전 신청 결과를 알려드립니다."], facts: [["신청자", me], ...base, ["결과", "승인됨"], ["안내", "승인된 날짜에 휴일 근무를 진행해 주세요."]], cta: { label: "신청 결과 보기", href: "/leave/annual/weekend-status" }, tone: "good" },
         { inbox: "보고 요청", time: "12월 14일", subject: "휴일 근무 보고 요청", to: me, intro: ["휴일 근무 다음 날까지 보고가 접수되지 않아 안내드립니다."], facts: [...base, ["보고할 내용", "실제 근무 시간과 업무 내용"]], cta: { label: "보고하기", href: "/leave/annual/weekend-status" } },
         { inbox: "리프레시 부여", time: "12월 14일", subject: "리프레시 부여 결과", to: me, intro: ["휴일 근무 보고가 승인됐습니다. 사용 기한 안에 쓰지 않은 리프레시는 소멸합니다."], facts: [...base, ["실제 근무 시간", "8시간"], ["부여 일수", "1.50일"], ["사용 기한", "2027년 3월 13일 토요일까지"]], cta: { label: "내 내역 보기", href: H }, tone: "good" }
       ]

@@ -102,7 +102,7 @@ export function SickFormView(p: {
               <h2>
                 <label htmlFor="sick-reason">사유</label>
               </h2>
-              <span className="small muted" id="sick-privacy">본인과 대표만 볼 수 있어요.</span>
+              <span className="small muted" id="sick-privacy">신청한 뒤에는 화면에 사유가 표시되지 않아요.</span>
             </div>
             <textarea className="field" id="sick-reason" required maxLength={300} aria-describedby="sick-privacy" placeholder="병가 사유를 입력해 주세요." value={p.reason} onChange={(e) => p.onReason(e.target.value)} />
           </section>
@@ -138,7 +138,7 @@ export function SickFormView(p: {
 }
 
 /* ===== 02 병가 신청 완료 ===== */
-export function SickDoneView({ kind, startOn, endOn, days, reason, mail }: { kind: string; startOn: string; endOn: string; days: number; reason: string; mail: "sent" | "off" }) {
+export function SickDoneView({ kind, startOn, endOn, days, mail }: { kind: string; startOn: string; endOn: string; days: number; mail: "sent" | "off" }) {
   const after = (() => {
     const d = new Date(`${endOn}T00:00:00Z`);
     d.setUTCDate(d.getUTCDate() + 1);
@@ -192,12 +192,7 @@ export function SickDoneView({ kind, startOn, endOn, days, reason, mail }: { kin
               <dt>병가 종류</dt>
               <dd>{SICK_KIND[kind] ?? kind}</dd>
             </div>
-            <div>
-              <dt>사유</dt>
-              <dd>{reason}</dd>
-            </div>
           </dl>
-          <p className="small muted">사유는 본인과 대표만 볼 수 있으며 팀 달력에는 병가가 표시되지 않습니다.</p>
         </div>
         <div className="stack">
           <h2>다음 할 일</h2>
@@ -230,7 +225,6 @@ export type MySick = {
   days: number;
   annual_days: number | null;
   sick_days: number | null;
-  reason: string | null;
   cert_path: string | null;
   sick_approved_at: string | null;
 };
@@ -275,7 +269,7 @@ export function SickHistory({ items, today, onUpload, uploading, message }: { it
                     </span>
                     <div>
                       <h3>증명서 파일을 골라 주세요</h3>
-                      <p className="small muted">파일 형식은 PDF · JPG · PNG, 용량은 10MB 이하입니다. 증명서는 본인과 대표만 볼 수 있어요.</p>
+                      <p className="small muted">파일 형식은 피디에프 · 제이피지 · 피엔지, 용량은 10메가바이트 이하입니다. 증명서는 본인과 대표만 볼 수 있어요.</p>
                     </div>
                     <label className="btn alt file-label">
                       {uploading === s.id ? "올리는 중" : "파일 선택"}
@@ -297,7 +291,7 @@ export function SickHistory({ items, today, onUpload, uploading, message }: { it
       })}
       <p className="notice">
         <Icon name="info" />
-        증명서와 사유는 본인과 대표만 볼 수 있습니다. 팀 달력에는 병가가 표시되지 않습니다.
+        증명서는 본인과 대표만 볼 수 있습니다.
       </p>
     </section>
   );

@@ -69,7 +69,7 @@ export function CongratsPickView({ picked, onPick, onNext }: { picked: CongratsR
           <div className="details stack">
             <strong>{picked ? `${picked.event} · ${picked.who} ${picked.days}일` : "일수표에서 종류를 골라 주세요"}</strong>
           </div>
-          <p className="muted small">경조 사유와 종류는 본인과 대표만 볼 수 있으며, 팀 달력에는 표시되지 않습니다.</p>
+          <p className="muted small">신청한 뒤에는 화면에 경조 사유와 세부 종류가 표시되지 않습니다.</p>
           <button className="btn full" type="button" disabled={!picked} onClick={onNext}>
             다음
           </button>
@@ -288,7 +288,7 @@ export function BirthSpouseView({
 }
 
 /* ===== 03 완료 ===== */
-export function CongratsDoneView({ row, startOn, endOn, days, notion, mail }: { row: CongratsRow; startOn: string; endOn: string; days: number; notion: "created" | "failed"; mail: "sent" | "off" }) {
+export function CongratsDoneView({ startOn, endOn, days, notion, mail }: { startOn: string; endOn: string; days: number; notion: "created" | "failed"; mail: "sent" | "off" }) {
   const sent = mail === "sent";
   return (
     <>
@@ -297,8 +297,8 @@ export function CongratsDoneView({ row, startOn, endOn, days, notion, mail }: { 
         <Mark name="check" tone="good" />
         <div className="title">
           <div>
-            <h1>경조 휴가가 확정되었어요</h1>
-            <p className="muted">{row.event} · {row.who} {row.days}일</p>
+            <h1>경조 휴가가 확정됐어요</h1>
+            <p className="muted">연차 차감 없이 경조 휴가로 등록되었습니다.</p>
           </div>
         </div>
       </section>
@@ -330,7 +330,7 @@ export function CongratsDoneView({ row, startOn, endOn, days, notion, mail }: { 
       </section>
       <section className="completion-summary">
         <div className="stack">
-          <h2>확정된 경조 휴가</h2>
+          <h2>확정된 휴가</h2>
           <dl className="facts">
             <div>
               <dt>휴가 기간</dt>
