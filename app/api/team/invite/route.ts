@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 
 type Role = "슈퍼관리자" | "중간관리자" | "멤버";
@@ -7,7 +8,7 @@ function makeTemporaryPassword(length = 12): string {
   let password = "";
 
   for (let i = 0; i < length; i += 1) {
-    password += chars[Math.floor(Math.random() * chars.length)];
+    password += chars[randomInt(chars.length)];
   }
 
   return password;
@@ -117,8 +118,11 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  const authUser = await createAuthRes.json() as { id?: string };
+  if (!authUser.id) return NextResponse.json({ error: "초대 계정 번호를 확인하지 못했습니다." }, { status: 502 });
   const profilePayload = [
     {
+      id: authUser.id,
       email,
       name,
       department,
@@ -127,18 +131,23 @@ export async function POST(request: NextRequest) {
     }
   ];
 
-  const profileRes = await fetch(`${supabaseUrl}/rest/v1/profiles?on_conflict=email`, {
+  const profileRes = await fetch(`${supabaseUrl}/rest/v1/profiles`, {
     method: "POST",
     headers: {
       apikey: secretKey,
       Authorization: `Bearer ${secretKey}`,
       "Content-Type": "application/json",
-      Prefer: "resolution=merge-duplicates,return=representation"
+      Prefer: "return=representation"
     },
     body: JSON.stringify(profilePayload)
   });
 
   if (!profileRes.ok) {
+    const cleanup = await fetch(`${supabaseUrl}/auth/v1/admin/users/${encodeURIComponent(authUser.id)}`, {
+      method: "DELETE",
+      headers: { apikey: secretKey, Authorization: `Bearer ${secretKey}` }
+    }).catch(() => null);
+    if (!cleanup?.ok) console.error("[team/invite] invite cleanup failed", authUser.id);
     const profileError = await profileRes.json();
     return NextResponse.json(
       { error: profileError?.message ?? "profiles 생성에 실패했습니다." },

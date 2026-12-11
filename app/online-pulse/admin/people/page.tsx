@@ -1,26 +1,73 @@
 "use client";
 
 import Link from "next/link";
-import { Badge, Missing, Title } from "@/components/online-pulse-ui/base";
-import { usePulse } from "@/lib/online-pulse/client";
+import { useState, type FormEvent } from "react";
+import { AdminSettings } from "@/components/online-pulse-ui/admin-settings";
+import { Title } from "@/components/online-pulse-ui/base";
+import { pulseJson } from "@/lib/online-pulse/client";
+import { supabase } from "@/lib/supabase/client";
+
+function Invite({ onInvited }: { onInvited: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [temporary, setTemporary] = useState("");
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const fields = new FormData(form);
+    const email = String(fields.get("email") ?? "").trim().toLowerCase();
+    if (!email.endsWith("@apollonworks.com")) {
+      setMessage("회사 메일 주소를 입력해 주세요.");
+      return;
+    }
+    setBusy(true);
+    setMessage("");
+    setTemporary("");
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) { setMessage("허브 세션이 만료되었습니다."); return; }
+      const result = await pulseJson<{ temporaryPassword?: string }>("/api/team/invite", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` },
+        body: JSON.stringify({ name: fields.get("name"), email, department: fields.get("department"), role: "멤버" })
+      });
+      if (result.ok && result.data.temporaryPassword) {
+        form.reset();
+        setTemporary(result.data.temporaryPassword);
+        onInvited();
+        setMessage("허브 계정을 만들었습니다. 임시 비밀번호를 복사해 초대받은 사람에게 전달하세요.");
+      } else setMessage(result.status === 409 || result.status === 422 ? "이미 등록된 회사 메일인지 확인해 주세요." : "허브 초대를 완료하지 못했습니다.");
+    } catch {
+      setMessage("허브 초대를 완료하지 못했습니다.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(temporary);
+      setMessage("임시 비밀번호를 복사했습니다.");
+    } catch {
+      setMessage("임시 비밀번호를 복사하지 못했습니다.");
+    }
+  }
+  return <section className="card stack"><h2>사람 초대</h2>
+    <p>허브 멤버 계정을 만들고 프로젝트를 배정할 수 있습니다.</p>
+    <form className="stack" onSubmit={submit}>
+      <label className="stack">이름<input className="field" name="name" required maxLength={80} /></label>
+      <label className="stack">회사 메일<input className="field" name="email" type="email" required maxLength={150} /></label>
+      <label className="stack">소속<input className="field" name="department" required maxLength={80} /></label>
+      <div><button className="btn" disabled={busy}>사람 초대</button></div>
+    </form>
+    {temporary && <div><button className="btn alt" type="button" onClick={() => void copy()}>임시 비밀번호 복사</button></div>}
+    {message && <p role="status">{message}</p>}
+  </section>;
+}
 
 export default function PeoplePage() {
-  const { file, source } = usePulse();
+  const [revision, setRevision] = useState(0);
   return <>
-    <Title title="사람" description="역할과 프로젝트 배정을 확인합니다." action={<Link className="btn alt" href="/online-pulse/admin/permissions">역할별 권한 보기</Link>} />
-    <div className="grid pulse-two">
-      <section className="card stack"><h2>역할</h2>
-        <dl className="facts"><div><dt>허브 슈퍼관리자</dt><dd>관리자</dd></div><div><dt>허브 중간관리자와 멤버</dt><dd>열람자</dd></div></dl>
-        <div className="details"><h3>초대 예정</h3><p><Missing /></p></div>
-        <div><button type="button" className="btn" disabled>사람 초대 · 준비 중</button></div>
-      </section>
-      <section className="card stack"><div className="between"><h2>프로젝트와 기준어</h2>{source === "sample" && <Badge tone="tint">견본</Badge>}</div>
-        {file?.projects.map(({ id, name }) => <div className="between rule" key={id}><strong>{name}</strong><Missing /></div>)}
-        {!file?.projects.length && <p><Missing /></p>}
-        {file?.baselineWords?.length ? file.baselineWords.map((word) => <div className="between rule" key={word}><strong>{word}</strong><Badge>비교 기준어</Badge></div>) : <div className="between rule"><strong>비교 기준어</strong><Missing /></div>}
-        <Link className="text-link" href="/online-pulse/admin/project">프로젝트 설정 보기</Link>
-        <div><button type="button" className="btn" disabled>프로젝트 배정 저장 · 준비 중</button></div>
-      </section>
-    </div>
+    <Title title="사람" description="허브 멤버를 초대하고 프로젝트를 배정합니다." action={<Link className="btn alt" href="/online-pulse/admin/permissions">역할별 권한 보기</Link>} />
+    <div className="grid pulse-two"><Invite onInvited={() => setRevision((value) => value + 1)} /><AdminSettings key={revision} mode="assign" /></div>
   </>;
 }

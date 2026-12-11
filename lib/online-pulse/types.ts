@@ -5,6 +5,13 @@ export type PulseChannel = "instagram" | "naver" | "youtube";
 
 export type RatioToBaseline = { value: number | null; reason?: string; postWeeksUsed?: number };
 
+export type CollectionState = {
+  channel: string;
+  lastSuccess: string | null;
+  lastFailure: string | null;
+  latest: "success" | "failure";
+};
+
 export type PulseProjectSummary = {
   id: string;
   name: string;
@@ -20,6 +27,7 @@ export type PulseProjectSummary = {
   ratioToBaseline: RatioToBaseline;
   lastCollectedAt: string | null;
   lastFailedAt: string | null;
+  collection?: CollectionState[];
   errors?: string[];
 };
 
@@ -54,7 +62,7 @@ export type PulseProjectDetail = PulseProjectSummary & {
   series?: PulseSeries[];
   hotPosts?: PulseHotPost[];
   language?: { value: null; note?: string };
-  recentFailures?: { channel: string; status: string }[];
+  recentFailures?: { channel: string; status: string; date?: string }[];
   notes?: string[];
   referenceNote?: string;
   monthlyReport?: {

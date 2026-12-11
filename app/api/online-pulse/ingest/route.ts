@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { Resend } from "resend";
 import { requireIngestToken } from "@/lib/online-pulse/auth";
-import { cleanDetail, cleanProjectsFile, maskEmail } from "@/lib/online-pulse/store";
+import { cleanDetail, cleanProjectsFile, maskEmail, tableMissing } from "@/lib/online-pulse/store";
 import { escapeHtml } from "@/lib/mail/hub-email";
 
 export const runtime = "nodejs";
@@ -47,6 +47,11 @@ async function sendOutbox(admin: SupabaseClient, raw: Record<string, unknown>): 
   if (to.length === 0) return { ok: false, error: "받는 사람 없음(회사 메일만 가능)" };
   const proj = await lookupProject(admin, projectId);
   if (!proj) return { ok: false, error: "허브에 없는 프로젝트" };
+  if (kind === "closed") return { ok: true, mail: "disabled" };
+  const settings = await admin.from("online_pulse_alert_settings")
+    .select("end_warning,surge").eq("project_id", projectId).maybeSingle();
+  if (settings.error && !tableMissing(settings.error)) return { ok: false, error: "알림 설정 확인 실패" };
+  if (settings.data && !(kind === "end-warn" ? settings.data.end_warning : settings.data.surge)) return { ok: true, mail: "disabled" };
   const { subject, body } = template(kind, proj.name, proj.collectEnd);
 
   // 먼저 자리를 잡는다(원자적). 이미 보냈거나 보내는 중이면 다시 보내지 않는다.

@@ -5,8 +5,8 @@ import { use, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Badge, formatDate, Missing, SampleBadge, Title, ProjectTabs, VALUE_KINDS } from "@/components/online-pulse-ui/base";
 import { ProjectData, useTagRequests, type Detail } from "@/components/online-pulse-ui/project-data";
-import { pulseJson, usePulse } from "@/lib/online-pulse/client";
-import { projectPath, projectTags, tagPath, type TagRequest } from "@/lib/online-pulse/tags";
+import { pulseJson } from "@/lib/online-pulse/client";
+import { decodePathSegment, projectPath, projectTags, tagPath, type TagRequest } from "@/lib/online-pulse/tags";
 import type { PulseProjectDetail } from "@/lib/online-pulse/types";
 
 type Kind = "" | (typeof VALUE_KINDS)[number];
@@ -53,14 +53,13 @@ function ProjectSettings({ project }: { project: PulseProjectDetail }) {
 }
 
 function ProjectView({ data, query }: { data: Detail; query: Query }) {
-  const { role } = usePulse();
   const router = useRouter();
   const { project, source, uploadedAt } = data;
   const [tag, setTag] = useState(typeof query["태그"] === "string" ? query["태그"] : "");
   const [kind, setKind] = useState<Kind>(VALUE_KINDS.find((item) => item === query["값"]) ?? "");
   const [settings, setSettings] = useState(query["설정"] === "1");
   const root = projectPath(project.id);
-  const editable = role === "admin" && source === "live" && !project.readOnly && project.status !== "참고";
+  const editable = data.canEdit && source === "live" && !project.readOnly && project.status !== "참고";
   const requests = useTagRequests(project.id, editable, true);
   const storedTags = projectTags(project);
   const tags = [...new Set([...storedTags, ...(requests?.tags.filter(({ phase }) => phase === "enabled").map(({ tag }) => tag) ?? [])])];
@@ -105,7 +104,7 @@ function ProjectView({ data, query }: { data: Detail; query: Query }) {
             <label className="stack">
               <strong>기간 · 끝 날짜까지 7일</strong>
               <select className="field" name="기간" disabled={!dates.length} value={end} onChange={(event) => setEnd(event.target.value)}>
-                <option value="">{dates.length ? "최근 수집 기간" : ""}</option>
+                <option value="">{dates.length ? "최근 7일" : ""}</option>
                 {dates.map((date) => <option value={date} key={date}>{formatDate(date)}</option>)}
               </select>
               {!dates.length && <span><Missing /></span>}
@@ -153,7 +152,7 @@ function ProjectView({ data, query }: { data: Detail; query: Query }) {
 }
 
 export default function ProjectDetailPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Query> }) {
-  const { id } = use(params);
+  const id = decodePathSegment(use(params).id);
   const query = use(searchParams);
   return <ProjectData key={id} id={id}>{(data) => <ProjectView data={data} query={query} />}</ProjectData>;
 }

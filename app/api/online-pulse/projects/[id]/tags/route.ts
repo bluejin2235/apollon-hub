@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { isIngestToken, requireIngestToken, requirePulseUser } from "@/lib/online-pulse/auth";
+import { canEditProject } from "@/lib/online-pulse/access";
 import { loadProjectDetail, loadProjectsFile, tagRequestPrefix } from "@/lib/online-pulse/store";
-import { projectTags, tagName, TRIAL_CHANNELS, type TagRequest, type TrialCounts } from "@/lib/online-pulse/tags";
+import { decodePathSegment, projectTags, tagName, TRIAL_CHANNELS, type TagRequest, type TrialCounts } from "@/lib/online-pulse/tags";
 
 export const runtime = "nodejs";
 
@@ -11,11 +12,25 @@ const key = (id: string, tag: string) => tagRequestPrefix(id) + tag;
 const error = (message: string, status: number) => NextResponse.json({ error: message }, { status });
 const unavailable = () => error("태그 요청 저장소에 연결하지 못했습니다.", 503);
 
+async function tagGate(request: NextRequest, collector: boolean) {
+  if (collector) {
+    const gate = requireIngestToken(request);
+    return "error" in gate ? gate : { admin: gate.admin, actor: null };
+  }
+  const gate = await requirePulseUser(request);
+  return "error" in gate ? gate : { admin: gate.admin, actor: gate };
+}
+
 export async function GET(request: NextRequest, { params }: Context) {
   const collector = isIngestToken(request);
-  const gate = collector ? requireIngestToken(request) : await requirePulseUser(request, { adminOnly: true });
+  const gate = await tagGate(request, collector);
   if ("error" in gate) return gate.error;
-  const { id } = await params;
+  const id = decodePathSegment((await params).id);
+  if (gate.actor) {
+    const allowed = await canEditProject(gate.actor, id).catch(() => null);
+    if (allowed === null) return unavailable();
+    if (!allowed) return error("태그를 관리할 권한이 없습니다.", 403);
+  }
   let query = gate.admin.from("online_pulse_snapshots").select("payload").like("id", tagRequestPrefix(id) + "%");
   if (collector) query = query.in("payload->>phase", ["pending", "enabling", "deleting"]);
   const { data, error: failure } = await query.order("uploaded_at").limit(1000);
@@ -25,9 +40,14 @@ export async function GET(request: NextRequest, { params }: Context) {
 
 export async function POST(request: NextRequest, { params }: Context) {
   const collector = isIngestToken(request);
-  const gate = collector ? requireIngestToken(request) : await requirePulseUser(request, { adminOnly: true });
+  const gate = await tagGate(request, collector);
   if ("error" in gate) return gate.error;
-  const { id } = await params;
+  const id = decodePathSegment((await params).id);
+  if (gate.actor) {
+    const allowed = await canEditProject(gate.actor, id).catch(() => null);
+    if (allowed === null) return unavailable();
+    if (!allowed) return error("태그를 관리할 권한이 없습니다.", 403);
+  }
   const body = await request.json().catch(() => null);
   const tag = typeof body?.tag === "string" ? tagName(body.tag) : "";
   if (!tag || tag.length > 40 || (body.action === "request" && /[\p{C}\s#\/\\]/u.test(tag))) {

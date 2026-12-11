@@ -12,14 +12,25 @@ export const weekEnding = (end: string) => Array.from({ length: 7 }, (_, index) 
 
 export function metricPoints(project: PulseProjectDetail, channel: string, metric: string, term = "") {
   const today = todayInSeoul();
-  const failed = Date.parse(project.lastFailedAt ?? "");
-  // 실패가 기록된 채널은 실패한 날 값을 빈칸으로 둔다. 다른 채널의 뒤늦은 수집 성공(lastCollectedAt)이 이 채널의 실패를 가리지 않는다.
-  const failedDay = Number.isFinite(failed) && project.recentFailures?.some((entry) => entry.channel === channel) ? seoulDay(failed) : undefined;
+  const source = metric === "daily_blog_results" ? "blog" : channel;
+  const failedDays = new Set((project.recentFailures ?? [])
+    .filter((entry) => entry.channel === source)
+    .map((entry) => Date.parse(entry.date ?? project.lastFailedAt ?? ""))
+    .filter(Number.isFinite).map(seoulDay));
   return new Map((project.series ?? [])
     .filter((entry) => entry.channel === channel && entry.metric === metric && tagName(entry.term ?? "") === term)
     .flatMap(({ points }) => points)
-    .filter(({ date, value }) => validDay(date) && date < today && date !== failedDay && Number.isFinite(value) && value >= 0)
+    .filter(({ date, value }) => validDay(date) && date < today && (metric === "weekly_search_interest" || !failedDays.has(date)) && Number.isFinite(value) && value >= 0)
     .map(({ date, value }) => [date, value]));
+}
+
+export function projectMetricPoints(project: PulseProjectDetail, channel: string, metric: string, tag: string) {
+  const exact = metricPoints(project, channel, metric, tag);
+  if (tag || exact.size) return exact;
+  const terms = [...new Set((project.keywords ?? []).map(tagName).filter(Boolean))];
+  const term = metric === "weekly_index_last" || metric === "weekly_search_interest" ? project.id :
+    terms.length === 1 ? terms[0] : "";
+  return term ? metricPoints(project, channel, metric, term) : exact;
 }
 
 export function sum(values: (number | undefined)[]) {
@@ -30,4 +41,27 @@ export function sum(values: (number | undefined)[]) {
 export function average(values: (number | undefined)[]) {
   const present = values.filter((value) => value !== undefined);
   return present.length ? present.reduce((total, value) => total + value, 0) / present.length : undefined;
+}
+
+export function tagInterest(project: PulseProjectDetail, term: string, through?: string): {
+  start?: string; end?: string; pre?: number; post?: number; weeks?: number; value?: number; reason?: string;
+} {
+  const points = projectMetricPoints(project, "naver", "weekly_search_interest", term);
+  if (!validDay(project.openDate)) return { reason: "첫 공개일이 없습니다." };
+  const open = project.openDate;
+  const monday = addDays(open, -((new Date(open).getUTCDay() + 6) % 7));
+  const start = addDays(monday, -84);
+  const end = addDays(monday, -1);
+  const period = { start, end };
+  const baseline = Array.from({ length: 12 }, (_, index) => points.get(addDays(start, index * 7)));
+  if (baseline.some((value) => value === undefined)) return { ...period, reason: "첫 공개 전 12주의 태그별 검색 관심 자료가 충분하지 않습니다." };
+  const pre = average(baseline)!;
+  const after = Array.from({ length: 4 }, (_, index) => addDays(monday, index * 7))
+    .filter((week) => !!through && addDays(week, 6) <= through)
+    .map((week) => points.get(week));
+  const post = average(after);
+  const weeks = after.filter((value) => value !== undefined).length;
+  if (!pre) return { ...period, pre, post, weeks, reason: "첫 공개 전 평균이 0이라 나눌 수 없습니다." };
+  if (post === undefined) return { ...period, pre, reason: "첫 공개 이후 완료된 주간 자료가 없습니다." };
+  return { ...period, pre, post, weeks, value: post / pre };
 }

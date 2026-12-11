@@ -5,8 +5,8 @@ import { useRouter } from "next/navigation";
 import { Fragment, use, useEffect, useRef, useState, type FormEvent } from "react";
 import { Badge, Channel, formatDate, Mark, Missing, Title, VALUE_KINDS } from "./base";
 import { ProjectData, tagsApi, useTagRequests, type Detail } from "./project-data";
-import { pulseJson, usePulse } from "@/lib/online-pulse/client";
-import { projectPath, projectTags, tagName, tagPath, TRIAL_CHANNELS, type TrialCounts } from "@/lib/online-pulse/tags";
+import { pulseJson } from "@/lib/online-pulse/client";
+import { decodePathSegment, projectPath, projectTags, tagName, tagPath, TRIAL_CHANNELS, type TrialCounts } from "@/lib/online-pulse/tags";
 
 type Screen = "new" | "pending" | "check" | "enable" | "delete";
 const STEPS = ["요청 저장", "시험 수집", "잡힌 건수 확인", "켜기"];
@@ -58,12 +58,11 @@ function Confirm({ tag, project, deleting, back, busy, error, submit }: {
 
 function Flow({ detail, screen, tag }: { detail: Detail; screen: Screen; tag: string }) {
   const { project, source } = detail;
-  const { role, loading } = usePulse();
   const router = useRouter();
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const editable = role === "admin" && source === "live" && !project.readOnly && project.status !== "참고";
+  const editable = detail.canEdit && source === "live" && !project.readOnly && project.status !== "참고";
   const states = useTagRequests(project.id, editable && screen !== "new", screen === "pending" || screen === "check");
   const request = states?.tags.find((item) => item.tag === tag);
   const root = projectPath(project.id);
@@ -87,7 +86,6 @@ function Flow({ detail, screen, tag }: { detail: Detail; screen: Screen; tag: st
     }
   }
 
-  if (loading) return <p role="status">권한을 확인하는 중</p>;
   if (!editable) return <p role="status">태그를 관리할 수 없는 프로젝트입니다. <Link className="text-link" href={root}>프로젝트로</Link></p>;
   if (screen === "new") return <>
     <Steps current={0} /><Title title="어떤 태그를 모을까요?" description={project.name + " 프로젝트에 시험 수집 요청을 저장합니다."} />
@@ -145,7 +143,8 @@ function Flow({ detail, screen, tag }: { detail: Detail; screen: Screen; tag: st
 }
 
 export function TagFlowPage({ params, screen }: { params: Promise<{ id: string; tagId?: string }>; screen: Screen }) {
-  const { id, tagId } = use(params);
-  const tag = tagId?.replace(/^@/, "") ?? "";
+  const { id: segment, tagId } = use(params);
+  const id = decodePathSegment(segment);
+  const tag = tagName(decodePathSegment(tagId ?? "").replace(/^@/, ""));
   return <ProjectData key={id} id={id}>{(detail) => <Flow key={screen + ":" + tag} detail={detail} screen={screen} tag={tag} />}</ProjectData>;
 }

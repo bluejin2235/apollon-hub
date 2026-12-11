@@ -7,7 +7,7 @@ import { pulseJson } from "@/lib/online-pulse/client";
 import type { PulseDataSource, PulseProjectDetail } from "@/lib/online-pulse/types";
 import type { TagRequest } from "@/lib/online-pulse/tags";
 
-export type Detail = { project: PulseProjectDetail; source: PulseDataSource; uploadedAt: string | null };
+export type Detail = { project: PulseProjectDetail; source: PulseDataSource; uploadedAt: string | null; canEdit: boolean };
 
 export function ProjectData({ id, children, showLegend = true, loadingControls }: { id: string; showLegend?: boolean; loadingControls?: ReactNode; children: (detail: Detail) => ReactNode }) {
   const [data, setData] = useState<Detail>();

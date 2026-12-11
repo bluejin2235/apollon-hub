@@ -18,3 +18,12 @@ export const tagPath = (id: string, tag: string) => projectPath(id) + "/tags/@" 
 export function projectTags(project: PulseProjectDetail) {
   return [...new Set([...(project.baselineTags ?? []), ...(project.workTags ?? [])].map(tagName).filter(Boolean))];
 }
+
+/** 앱 라우터가 클라이언트에 넘긴 경로 세그먼트는 인코딩되어 있을 수 있다. */
+export function decodePathSegment(value: string) {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}

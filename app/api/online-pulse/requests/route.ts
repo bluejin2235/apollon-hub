@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isIngestToken, requireIngestToken, requirePulseUser } from "@/lib/online-pulse/auth";
+import { canEditProject } from "@/lib/online-pulse/access";
 import { loadProjectsFile } from "@/lib/online-pulse/store";
 import { isIsoDate, parseCreateProject } from "@/lib/online-pulse/validate";
 
@@ -10,15 +11,22 @@ export const runtime = "nodejs";
  * 허브는 요청 행만 저장하고, 회사 PC 수집기가 가져가 반영한 뒤 「반영 완료」로 바꾼다.
  */
 export async function POST(request: NextRequest) {
-  const gate = await requirePulseUser(request, { adminOnly: true });
+  const gate = await requirePulseUser(request);
   if ("error" in gate) return gate.error;
 
   let body: Record<string, unknown>;
   try {
     body = (await request.json()) as Record<string, unknown>;
   } catch {
-    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+    return NextResponse.json({ error: "요청 형식을 확인해 주세요." }, { status: 400 });
   }
+
+  const projectId = typeof body?.projectId === "string" ? body.projectId.trim() : "";
+  if (gate.role !== "admin") {
+    const allowed = body?.kind === "change_end" && await canEditProject(gate, projectId).catch(() => false);
+    if (!allowed) return NextResponse.json({ error: "프로젝트를 변경할 권한이 없습니다." }, { status: 403 });
+  }
+  if (!body || typeof body !== "object") return NextResponse.json({ error: "요청 형식을 확인해 주세요." }, { status: 400 });
 
   const list = await loadProjectsFile(gate.admin);
   const taken = new Set(list.data.projects.map((p) => p.id));
@@ -60,7 +68,6 @@ export async function POST(request: NextRequest) {
   }
 
   if (body.kind === "change_end") {
-    const projectId = String(body.projectId ?? "").trim();
     if (list.source !== "live") return NextResponse.json({ error: "예시(견본) 데이터에서는 요청을 저장하지 않습니다." }, { status: 409 });
     const project = list.data.projects.find((p) => p.id === projectId);
     if (!project) return NextResponse.json({ error: "없는 프로젝트입니다." }, { status: 404 });
@@ -90,7 +97,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: true, request: data });
   }
 
-  return NextResponse.json({ error: "kind 가 올바르지 않습니다." }, { status: 400 });
+  return NextResponse.json({ error: "요청 종류를 확인해 주세요." }, { status: 400 });
 }
 
 /** 한 프로젝트의 요청 상태 (반영 대기 → 완료/실패 표시용) — 관리자만 */

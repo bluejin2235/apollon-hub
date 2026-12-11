@@ -235,3 +235,15 @@
   .pv .pulse-key,.pv .missing-key{flex:none}
   .pv .cancel-dialog{max-height:calc(100dvh - 32px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px))}
 }
+
+.pv :where(.content, .main, .stack, .grid, .details, .mail, .field, fieldset){min-inline-size:0}
+.pv .stack{grid-template-columns:minmax(0,1fr)}
+.pv fieldset{min-inline-size:0;grid-template-columns:minmax(0,1fr)}
+.pv fieldset:disabled .btn{background:var(--soft);color:var(--muted)}
+@media(max-width:767px){
+  .pv .shell>*,.pv .top>*,.pv .content{min-inline-size:0;max-inline-size:100%}
+  .pv .notice>*,.pv .request-status>*,.pv .history-event>*,.pv .tag-choice span{min-inline-size:0;overflow-wrap:anywhere}
+  .pv .facts dd{text-align:start}
+  .pv select.field,.pv input.field{inline-size:100%}
+  .pv .cancel-dialog{inline-size:min(472px,calc(100% - 32px));min-inline-size:0}
+}

@@ -56,7 +56,7 @@ export function ValueLegend() {
 
 export const CHANNELS = [
   { id: "naver", label: "네이버" },
-  { id: "youtube", label: "구글+유튜브" },
+  { id: "youtube", label: "유튜브" },
   { id: "instagram", label: "인스타그램" },
   { id: "facebook", label: "페이스북" },
   { id: "tiktok", label: "틱톡" }

@@ -112,14 +112,14 @@ export function fmtDate(s: string | null | undefined): string {
 export function daysLabel(p: PulseProjectSummary): string {
   if (p.daysLeft == null) return "";
   if (p.status === "준비") return `시작 전`;
-  return p.daysLeft >= 0 ? `D-${p.daysLeft}` : "";
+  return p.daysLeft >= 0 ? `${p.daysLeft}일 남음` : "";
 }
 
 export function SampleBanner({ source }: { source: PulseDataSource }) {
   if (source === "live") return null;
   return (
     <div className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-      아직 회사 PC가 올린 데이터가 없어 <b>예시(가짜) 데이터</b>를 보여 줍니다. 숫자는 실제가 아닙니다.
+      회사 수집기의 자료가 없어 <b>견본 자료</b>를 표시합니다.
     </div>
   );
 }

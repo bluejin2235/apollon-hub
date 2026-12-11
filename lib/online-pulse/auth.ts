@@ -32,13 +32,13 @@ export async function requirePulseUser(
   opts: { adminOnly?: boolean } = {}
 ): Promise<PulseGate | { error: NextResponse }> {
   const user = await getApiUser(request);
-  if (!user) return { error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };
+  if (!user) return { error: NextResponse.json({ error: "허브 인증이 필요합니다." }, { status: 401 }) };
   const admin = getServiceSupabase();
-  if (!admin) return { error: NextResponse.json({ error: "Server configuration error" }, { status: 500 }) };
+  if (!admin) return { error: NextResponse.json({ error: "서버 연결 설정을 확인해 주세요." }, { status: 500 }) };
 
   const profileRole = await getProfileRole(admin, user.id);
   if (isWebsiteTesterRole(profileRole)) {
-    return { error: NextResponse.json({ error: "Forbidden" }, { status: 403 }) };
+    return { error: NextResponse.json({ error: "측정 자료를 볼 권한이 없습니다." }, { status: 403 }) };
   }
   const role = pulseRoleFromProfileRole(profileRole);
   if (!role) return { error: NextResponse.json({ error: "Forbidden" }, { status: 403 }) };

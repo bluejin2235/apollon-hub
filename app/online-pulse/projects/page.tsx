@@ -30,7 +30,7 @@ function Wizard({ onClose, onDone }: { onClose: () => void; onDone: () => void }
   const step1Ok = name.trim().length > 0 && periodOk;
   const igNeedsTag = channels.includes("instagram") && base.length + work.length === 0;
 
-  const channelLabel = (c: PulseChannel) => c === "youtube" ? "구글+유튜브" : c === "instagram" ? "인스타그램" : "네이버";
+  const channelLabel = (c: PulseChannel) => c === "youtube" ? "유튜브" : c === "instagram" ? "인스타그램" : "네이버";
 
   const toggle = (c: PulseChannel) => setChannels((cur) => (cur.includes(c) ? cur.filter((x) => x !== c) : [...cur, c]));
 

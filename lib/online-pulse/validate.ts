@@ -44,8 +44,8 @@ export function parseCreateProject(
   if (!name || name.length > 60) return { ok: false, error: "프로젝트 이름이 필요합니다 (60자 이내)." };
   let id = String(body.id ?? "").trim();
   if (!id) id = name.replace(/\s+/g, "");
-  if (!ID_RE.test(id)) return { ok: false, error: "프로젝트 id 는 글자·숫자·_·- 만 쓸 수 있습니다." };
-  if (takenIds.has(id)) return { ok: false, error: "같은 이름(id)의 프로젝트가 이미 있습니다." };
+  if (!ID_RE.test(id)) return { ok: false, error: "프로젝트 식별자에는 글자, 숫자, 밑줄, 붙임표만 쓸 수 있습니다." };
+  if (takenIds.has(id)) return { ok: false, error: "같은 식별자의 프로젝트가 이미 있습니다." };
   const { openDate, collectStart, collectEnd } = body;
   if (!isIsoDate(openDate) || !isIsoDate(collectStart) || !isIsoDate(collectEnd)) {
     return { ok: false, error: "오픈일 · 수집 시작 · 수집 끝을 모두 정해야 합니다 (기본값 없음)." };

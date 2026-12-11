@@ -1,7 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { isIsoDate } from "./validate";
 import { tagName, type TagRequest } from "./tags";
 import { SAMPLE_OUTBOX, SAMPLE_PROJECTS_FILE, sampleDetail } from "./sample";
 import type {
+  CollectionState,
   PulseDataSource,
   PulseOutboxItem,
   PulseProjectDetail,
@@ -9,14 +11,14 @@ import type {
   PulseProjectsFile
 } from "./types";
 
-function tableMissing(err: { code?: string; message?: string } | null): boolean {
+export function tableMissing(err: { code?: string; message?: string } | null): boolean {
   if (!err) return false;
   const m = `${err.code ?? ""} ${err.message ?? ""}`;
   return /42P01|PGRST205|schema cache|does not exist/i.test(m);
 }
 
-/** 운영에서는 올라온 데이터가 없을 때 가짜 데이터를 보이지 않는다 (로컬·ONLINE_PULSE_DEMO=1 에서만 예시) */
-const demoAllowed = () => process.env.NODE_ENV !== "production" || process.env.ONLINE_PULSE_DEMO === "1";
+/** 예시는 명시적으로 켠 환경에서만 사용한다. */
+const demoAllowed = () => process.env.ONLINE_PULSE_DEMO === "1";
 const EMPTY_FILE: PulseProjectsFile = {
   generatedAt: "",
   today: "",
@@ -68,12 +70,49 @@ export function cleanSummary(raw: unknown): PulseProjectSummary | null {
     },
     lastCollectedAt: str(r.lastCollectedAt, 40),
     lastFailedAt: str(r.lastFailedAt, 40),
+    collection: cleanCollection(r.collection),
     errors: asArr(r.errors).map((e) => String(e).slice(0, 120)).slice(0, 5)
   };
 }
 
 /** 인스타그램에서 저장을 허용하는 집계 지표 (게시물 단위 값은 받지 않는다) */
-const INSTAGRAM_AGGREGATE_METRICS = new Set(["daily_sample_index", "ig_posts_merged"]);
+const INSTAGRAM_AGGREGATE_METRICS = new Set(["daily_sample_index", "ig_posts_merged", "ig_likes_merged", "ig_comments_merged"]);
+
+const collectionChannel = (channel: string) => channel === "datalab" ? "naver" : channel;
+
+function cleanCollection(raw: unknown): CollectionState[] {
+  return asArr(raw).flatMap((item) => {
+    const { channel, lastSuccess, lastFailure, latest } = obj(item);
+    if (typeof channel !== "string" || !/^[a-z_]{1,20}$/.test(channel) ||
+        (latest !== "success" && latest !== "failure")) return [];
+    const timestamp = (value: unknown) => typeof value === "string" &&
+      value.length <= 40 && Number.isFinite(Date.parse(value)) ? value : null;
+    return [{ channel: collectionChannel(channel), lastSuccess: timestamp(lastSuccess), lastFailure: timestamp(lastFailure), latest }];
+  });
+}
+
+export function legacyCollection(project: PulseProjectDetail): CollectionState[] {
+  const states = new Map(project.collection?.map((state) => [state.channel, state]));
+  const reported = new Set(states.keys());
+  function record(channel: string, date: string, success: boolean) {
+    if (reported.has(channel)) return;
+    const state: CollectionState = states.get(channel) ?? { channel, lastSuccess: null, lastFailure: null, latest: "success" };
+    const key = success ? "lastSuccess" : "lastFailure";
+    if (!state[key] || date > state[key]) state[key] = date;
+    state.latest = (state.lastFailure ?? "") >= (state.lastSuccess ?? "") ? "failure" : "success";
+    states.set(channel, state);
+  }
+  for (const entry of project.series ?? []) {
+    if (entry.metric === "weekly_search_interest") continue;
+    const channel = entry.metric === "daily_blog_results" ? "blog" : entry.channel;
+    const latest = entry.points.reduce((date, point) => point.date > date ? point.date : date, "");
+    if (latest) record(channel, latest, true);
+  }
+  for (const failure of project.recentFailures ?? []) {
+    if (failure.date) record(failure.channel, failure.date, false);
+  }
+  return [...states.values()];
+}
 
 export function cleanProjectsFile(raw: unknown): PulseProjectsFile {
   const r = obj(raw);
@@ -122,21 +161,22 @@ export function cleanDetail(raw: unknown): PulseProjectDetail | null {
       instagramLikesInSample: num(sm.instagramLikesInSample) ?? undefined
     },
     series: asArr(r.series)
-      .slice(0, 12)
       .flatMap((x) => {
         const o = obj(x);
-        const ch = str(o.channel, 20);
-        const me = str(o.metric, 40);
-        if (!ch || !me) return [];
+        const rawChannel = str(o.channel, 20);
+        const rawMetric = str(o.metric, 40);
+        if (!rawChannel || !rawMetric) return [];
+        const blog = (rawChannel === "blog" || rawChannel === "naver") && (rawMetric === "blog_total" || rawMetric === "daily_blog_results");
+        const ch = blog ? "naver" : collectionChannel(rawChannel);
+        const me = blog ? "daily_blog_results" : ch === "youtube" && rawMetric === "yt_likes" ? "daily_likes" : rawMetric;
         // 인스타그램은 게시물별 저장 금지(집계만): 허용한 집계 지표 이름만 서버에서 받는다
         if (ch === "instagram" && !INSTAGRAM_AGGREGATE_METRICS.has(me)) return [];
         const points = asArr(o.points)
-          .slice(0, 800)
           .flatMap((q) => {
             const pq = obj(q);
             const d = str(pq.date, 10);
             const v = num(pq.value);
-            return d && v !== null ? [{ date: d, value: v }] : [];
+            return isIsoDate(d) && v !== null && v >= 0 ? [{ date: d, value: v }] : [];
           });
         return [{ channel: ch, metric: me, term: str(o.term, 40) ?? undefined, points }];
       }),
@@ -158,9 +198,12 @@ export function cleanDetail(raw: unknown): PulseProjectDetail | null {
         ];
       }),
     language: { value: null, note: str(obj(r.language).note, 200) ?? undefined },
-    recentFailures: asArr(r.recentFailures)
-      .slice(0, 10)
-      .map((x) => ({ channel: str(obj(x).channel, 20) ?? "", status: str(obj(x).status, 60) ?? "" })),
+    recentFailures: asArr(r.recentFailures).flatMap((item) => {
+      const failure = obj(item);
+      const channel = str(failure.channel, 20);
+      const date = failure.date ?? base.lastFailedAt;
+      return channel && isIsoDate(date) ? [{ channel: collectionChannel(channel), date, status: "수집 실패" }] : [];
+    }),
     notes: asArr(r.notes)
       .filter((n): n is string => typeof n === "string")
       .map((n) => n.slice(0, 200))
@@ -188,7 +231,7 @@ export async function loadProjectsFile(
     .select("payload, uploaded_at")
     .eq("id", "projects")
     .maybeSingle();
-  if (error && !(tableMissing(error) && demoAllowed())) throw new Error(error.message);
+  if (error && !tableMissing(error)) throw new Error(error.message);
   if (!data) {
     return demoAllowed()
       ? { data: SAMPLE_PROJECTS_FILE, source: "sample", uploadedAt: null }
