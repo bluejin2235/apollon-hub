@@ -117,12 +117,10 @@
 .lv .overview .day{min-height:70px;padding:6px}
 .lv .calnote{flex-wrap:wrap;gap:10px}
 .lv .event{display:inline-flex;width:max-content;max-width:100%;font-size:11px;line-height:1.4;padding:2px 4px;border-radius:4px;color:var(--accent);background:var(--tint)}
-.lv .more-events{position:relative;font-size:11px;color:var(--accent)}
-.lv .more-events>summary{cursor:pointer}
-.lv .more-events>div{position:absolute;z-index:3;display:grid;gap:2px;width:max-content;max-width:min(200px,44vw);background:var(--paper);padding:4px;border:1px solid var(--line);box-shadow:var(--shadow)}
-.lv .day:nth-child(7n+5) .more-events>div,.lv .day:nth-child(7n+6) .more-events>div,.lv .day:nth-child(7n) .more-events>div{right:0}
-.lv .more-events .event{white-space:normal;overflow-wrap:anywhere}
-.lv .overview .days:has(.more-events[open]){overflow:visible}
+.lv .more-events{min-height:24px;max-width:100%;padding:0 4px;border:0;background:transparent;color:var(--accent);font-size:11px;cursor:pointer}
+.lv .calendar-dialog{box-sizing:border-box;position:fixed;inset:0;margin:auto;width:min(360px,calc(100% - 32px));max-height:80vh;overflow:auto;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--paper);color:var(--ink);box-shadow:var(--shadow)}
+.lv .calendar-dialog::backdrop{background:#0005}
+.lv .calendar-dialog ul{margin:12px 0 0;padding:0;list-style:none}
 .lv .bar{height:8px;background:var(--soft);border-radius:8px;overflow:hidden;display:flex}
 .lv .bar i{background:var(--accent)}
 .lv .bar .planned{background:var(--tint);border:1px solid var(--accent)}
@@ -262,7 +260,7 @@
 .lv .lg-history-links a{display:inline-flex;align-items:center;min-height:44px}
 
 /* 팀 달력: 여러 날 휴가 막대 */
-.lv .overview .day{overflow:visible}.lv .bar{align-self:stretch;display:flex;align-items:center;gap:4px;height:20px;margin:0 -6px;padding:0 6px;font-size:11px;line-height:20px;white-space:nowrap;overflow:hidden;color:var(--accent);background:var(--tint);position:relative;z-index:1}.lv .bar.spacer{background:transparent}.lv .bar.first{margin-left:0;border-radius:4px 0 0 4px}.lv .bar.last{margin-right:0;border-radius:0 4px 4px 0}.lv .bar.first.last{border-radius:4px}
+.lv .overview .day{overflow:visible}.lv .bar{align-self:stretch;display:flex;align-items:center;min-height:30px;margin:0 -6px;padding:2px 4px;font-size:11px;line-height:1.15;white-space:normal;overflow-wrap:anywhere;color:var(--accent);background:var(--tint);position:relative;z-index:1}.lv .bar-label{min-width:0}.lv .bar.spacer{background:transparent}.lv .bar.first{margin-left:0;border-radius:4px 0 0 4px}.lv .bar.last{margin-right:0;border-radius:0 4px 4px 0}.lv .bar.first.last{border-radius:4px}
 .lv :is(.bar,.event).morning{color:#0d6477;background:#e3f5fa}
 .lv :is(.bar,.event).afternoon{color:var(--warning);background:var(--amber)}
 .lv :is(.bar,.event).sick{color:#a32f32;background:#fceaea}

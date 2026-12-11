@@ -65,4 +65,6 @@
 }
 
 /* 팀 달력 막대(모바일) */
-@media (max-width:767px){.lv .bar{height:16px;line-height:16px;font-size:9px;margin:0 -4px;padding:0 4px;gap:2px}.lv .bar .dot{width:4px;height:4px}}
+@media (max-width:767px){.lv .bar{min-height:30px;font-size:9px;margin:0 -3px;padding:2px 1px;word-break:break-all}.lv .overview .bar.first.last{margin-inline:-2px}}
+
+@media (max-width:359px){.lv .bar{font-size:7.5px;padding-inline:0}}

@@ -53,6 +53,18 @@ export type LegacyResponse = {
 
 const n = (v: unknown): number | null => (v === null || v === undefined || v === "" ? null : Number.isFinite(Number(v)) ? Number(v) : null);
 
+const TIMED_NOTE = "시각이 붙은 일정이라 하루로 읽음";
+const PLANNED_NOTE = "제목에 예정이 있어 확인 필요";
+
+/** 플로우의 원문 대신 정해진 안내 문구만 반환한다. */
+export function formatLegacyCheckNote(note: string | null, needsCheck: boolean): string | null {
+  if (!needsCheck) return null;
+  const messages: string[] = [];
+  if (note?.includes("예정")) messages.push(PLANNED_NOTE);
+  if (note && (/\b\d{10,14}\b/.test(note) || /\d{1,2}:\d{2}|시각|시간/.test(note))) messages.push(TIMED_NOTE);
+  return messages.join(" · ") || "옮겨 온 기록 확인 필요";
+}
+
 export async function loadLegacyYears(admin: SupabaseClient, userId: string): Promise<LegacyYear[]> {
   const [uq, rq, dq] = await Promise.all([
     admin.from("leave_legacy_usage").select("year, carry_in, grant_days, extra_days, company_holiday, refresh, monthly, remaining, memo").eq("user_id", userId).order("year", { ascending: false }),
@@ -83,15 +95,17 @@ export async function loadLegacyYears(admin: SupabaseClient, userId: string): Pr
   for (const d of dq.data ?? []) {
     const y = Number(String(d.start_on).slice(0, 4));
     const list = daily.get(y) ?? [];
+    const kind = String(d.kind);
+    const privateTitle = kind.startsWith("sick") || kind === "congrats";
     list.push({
-      kind: String(d.kind),
-      title: (d.title as string | null) ?? null,
+      kind,
+      title: privateTitle ? null : (d.title as string | null) ?? null,
       startOn: String(d.start_on),
       endOn: String(d.end_on),
       days: Number(d.days),
       holidayDays: n(d.holiday_days),
       needsCheck: !!d.needs_check,
-      note: (d.check_note as string | null) ?? null
+      note: formatLegacyCheckNote(d.check_note, !!d.needs_check)
     });
     daily.set(y, list);
   }
@@ -122,7 +136,8 @@ export async function loadLegacyYears(admin: SupabaseClient, userId: string): Pr
 }
 /** 지난 연도 화면 자료 (API 와 미리보기가 같이 쓴다). 직원이 아니면 null. */
 export async function buildLegacyResponse(admin: SupabaseClient, target: string, ceo: boolean): Promise<LegacyResponse | null> {
-  const staffQ = await admin.from("leave_staff").select("user_id, dept, position, hire_date");
+  const staff = admin.from("leave_staff").select("user_id, dept, position, hire_date");
+  const staffQ = await (ceo ? staff : staff.eq("user_id", target));
   if (staffQ.error) throw staffQ.error;
   const names = await nameMap(admin, (staffQ.data ?? []).map((s) => String(s.user_id)));
   const all: LegacyPerson[] = (staffQ.data ?? [])
@@ -137,12 +152,13 @@ export async function buildLegacyResponse(admin: SupabaseClient, target: string,
   const person = all.find((p) => p.userId === target);
   if (!person) return null;
 
-  const years = await loadLegacyYears(admin, target);
-
   // 올해: 지금 원장에서 읽은 요약 (과거 연도와 같은 모양으로 맞춘다)
   const asOf = kstToday();
   const thisYear = Number(asOf.slice(0, 4));
-  const ledger = await loadLedger(admin, target, asOf).catch(() => null);
+  const [years, ledger] = await Promise.all([
+    loadLegacyYears(admin, target),
+    loadLedger(admin, target, asOf).catch(() => null)
+  ]);
   if (ledger) {
     const monthly = Array.from({ length: 12 }, () => 0);
     for (const u of ledger.uses) if (u.date.slice(0, 4) === String(thisYear)) monthly[+u.date.slice(5, 7) - 1] += u.days;

@@ -2,8 +2,8 @@
 
 // 연차·반차 화면 12장 (시안: Z:\13 Working\연차대장\UI설계\01_연차반차). 화면은 자료를 받아 그리기만 한다.
 import Link from "next/link";
-import { useEffect, useRef, type ReactNode } from "react";
-import { Calendar, Icon, Mark, type CellView } from "./base";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Calendar, Icon, Mark, Title, type CellView } from "./base";
 import {
   KIND_COST,
   KIND_TEXT,
@@ -16,6 +16,7 @@ import {
   rangeFull,
   type AnnualKind,
   type AnnualOverview,
+  type AnnualTeam,
   type MyLeave,
   type StaffBalance,
   type TeamEvent
@@ -24,15 +25,6 @@ import { addDays } from "@/lib/leave/calc";
 
 const WEEK = ["일", "월", "화", "수", "목", "금", "토"];
 const holidayMap = (d: AnnualOverview): Map<string, string | null> => new Map(d.holidays.map((h) => [h.date, h.label]));
-const Title = ({ h, p, right }: { h: string; p?: string; right?: ReactNode }) => (
-  <div className="title">
-    <div>
-      <h1>{h}</h1>
-      {p ? <p className="muted">{p}</p> : null}
-    </div>
-    {right}
-  </div>
-);
 export function Steps({ at, minus, names: custom }: { at: 0 | 1 | 2 | 3; minus?: boolean; names?: string[] }) {
   const names = custom ?? (minus ? ["종류", "날짜", "공제 동의", "확인"] : ["종류", "날짜", "확인"]);
   return (
@@ -72,44 +64,50 @@ const EVENT_LABEL = {
   birthday: "생일"
 } satisfies Record<TeamEvent["kind"] | "birthday", string>;
 type EventKind = keyof typeof EVENT_LABEL;
-const EVENT_SHORT: Record<EventKind, string> = { whole: "연차", morning: "오전", afternoon: "오후", sick: "병가", congrats: "경조", birthday_half: "생반", refresh: "리프", other: "기타", birthday: "생일" };
 const EVENT_ORDER = Object.keys(EVENT_LABEL) as EventKind[];
-type CalItem = { key: string; start: string; end: string; lane: number; cls: EventKind; label: string; title: string };
+type CalItem = { key: string; start: string; end: string; dates: ReadonlySet<string>; lane: number; cls: EventKind; label: string; title: string };
 /** 팀 일정(날짜별)과 생일을 막대 목록으로 묶는다. 같은 사람의 연차는 주말·공휴일만 사이에 끼면 한 막대. 겹치면 줄을 나눈다. */
-function buildCalItems(data: AnnualOverview, ym: [number, number], hol: Map<string, string | null>): { list: CalItem[] } {
+function buildCalItems(data: AnnualTeam, ym: [number, number], hol: Map<string, string | null>): { list: CalItem[] } {
   const raw: Omit<CalItem, "lane">[] = [];
   const byUser = new Map<string, TeamEvent[]>();
   for (const [index, e] of data.team.entries()) {
-    if (e.kind === "whole") byUser.set(e.userId, [...(byUser.get(e.userId) ?? []), e]);
+    if (e.kind === "whole") {
+      if (dowOf(e.date) !== 0 && dowOf(e.date) !== 6 && !hol.has(e.date)) {
+        byUser.set(e.userId, [...(byUser.get(e.userId) ?? []), e]);
+      }
+    }
     else {
       const label = EVENT_LABEL[e.kind];
-      raw.push({ key: `${e.userId}-${e.date}-${e.kind}-${index}`, start: e.date, end: e.date, cls: e.kind, label: `${givenName(e.name)} ${EVENT_SHORT[e.kind]}`, title: `${e.name} ${label}` });
+      raw.push({ key: `${e.userId}-${e.date}-${e.kind}-${index}`, start: e.date, end: e.date, dates: new Set([e.date]), cls: e.kind, label: `${givenName(e.name)} ${label}`, title: `${e.name} ${label}` });
     }
   }
   const offDay = (d: string) => dowOf(d) === 0 || dowOf(d) === 6 || hol.has(d);
   for (const [uid, evs] of byUser) {
     const days = [...new Set(evs.map((e) => e.date))].sort();
-    let s = days[0];
+    let startIndex = 0;
     let prev = days[0];
-    const flush = (a: string, b: string) => {
+    const flush = (endIndex: number) => {
+      const a = days[startIndex];
+      const b = days[endIndex];
       const nm = evs[0].name;
-      raw.push({ key: `${uid}${a}whole`, start: a, end: b, cls: "whole", label: `${givenName(nm)} 연차`, title: `${nm} 연차 ${a === b ? a.slice(5) : `${a.slice(5)} ~ ${b.slice(5)}`}` });
+      raw.push({ key: `${uid}${a}whole`, start: a, end: b, dates: new Set(days.slice(startIndex, endIndex + 1)), cls: "whole", label: `${givenName(nm)} 연차`, title: `${nm} 연차 ${a === b ? a.slice(5) : `${a.slice(5)} ~ ${b.slice(5)}`}` });
     };
-    for (const d of days.slice(1)) {
+    for (let i = 1; i < days.length; i++) {
+      const d = days[i];
       let gapOk = true;
       for (let x = addDays(prev, 1); x < d; x = addDays(x, 1)) if (!offDay(x)) gapOk = false;
       if (!gapOk) {
-        flush(s, prev);
-        s = d;
+        flush(i - 1);
+        startIndex = i;
       }
       prev = d;
     }
-    flush(s, prev);
+    flush(days.length - 1);
   }
   for (const b of data.birthdays ?? []) {
     for (const y of [ym[0] - 1, ym[0], ym[0] + 1]) {
       const d = `${y}-${String(b.month).padStart(2, "0")}-${String(b.day).padStart(2, "0")}`;
-      raw.push({ key: `${b.userId}${d}bd`, start: d, end: d, cls: "birthday", label: `${givenName(b.name)} 생일`, title: `${b.name} 생일` });
+      raw.push({ key: `${b.userId}${d}bd`, start: d, end: d, dates: new Set([d]), cls: "birthday", label: `${givenName(b.name)} 생일`, title: `${b.name} 생일` });
     }
   }
   raw.sort((a, b) => EVENT_ORDER.indexOf(a.cls) - EVENT_ORDER.indexOf(b.cls) || a.start.localeCompare(b.start) || b.end.localeCompare(a.end));
@@ -182,7 +180,7 @@ function StaffBalances({ rows }: { rows: StaffBalance[] }) {
   );
 }
 
-export function OverviewView({ data, ym, onMonth }: { data: AnnualOverview; ym: [number, number]; onMonth: (y: number, m: number) => void }) {
+export function OverviewView({ data, team, teamError, onRetryTeam, ym, onMonth }: { data: AnnualOverview; team: AnnualTeam | null; teamError: boolean; onRetryTeam: () => void; ym: [number, number]; onMonth: (y: number, m: number) => void }) {
   const b = data.balance;
   const upcoming = data.mine.find((m) => m.startOn >= data.asOf) ?? null;
   const hire = data.me.hireDate;
@@ -191,10 +189,18 @@ export function OverviewView({ data, ym, onMonth }: { data: AnnualOverview; ym: 
   const accAll = hire ? accrualDates(hire, "9999-12-31").done : [];
   // 팀 달력: 여러 날 휴가는 한 줄로 이어진 막대 하나. 주말·공휴일이 끼어도 이어 보이고 일수 계산은 그대로.
   const hol = holidayMap(data);
-  const items = buildCalItems(data, ym, hol);
+  const items = team ? buildCalItems(team, ym, hol) : { list: [] };
+  const dialog = useRef<HTMLDialogElement>(null);
+  const moreButton = useRef<HTMLButtonElement>(null);
+  const [expanded, setExpanded] = useState<{ date: string; items: CalItem[] } | null>(null);
+  useEffect(() => {
+    const element = dialog.current;
+    if (expanded && element && !element.open) element.showModal();
+  }, [expanded]);
   const cell = (c: { date: string }): CellView => {
-    const here = items.list.filter((it) => it.start <= c.date && c.date <= it.end);
-    const lanes0 = [0, 1].map((ln) => here.find((it) => it.lane === ln));
+    const bars = items.list.filter((it) => it.start <= c.date && c.date <= it.end);
+    const here = bars.filter((it) => it.dates.has(c.date));
+    const lanes0 = [0, 1].map((ln) => bars.find((it) => it.lane === ln));
     const lanes = lanes0.slice(0, lanes0[1] ? 2 : lanes0[0] ? 1 : 0);
     const hidden = here.filter((it) => it.lane >= 2).sort((a, b) => a.lane - b.lane);
     const monday = dowOf(c.date) === 1;
@@ -207,13 +213,11 @@ export function OverviewView({ data, ym, onMonth }: { data: AnnualOverview; ym: 
               <span
                 key={it.key}
                 className={`bar ${it.cls}${c.date === it.start ? " first" : ""}${c.date === it.end ? " last" : ""}${sunday ? " wkend" : ""}`}
-                title={it.title}
+                title={it.dates.has(c.date) ? it.title : undefined}
+                aria-hidden={!it.dates.has(c.date) || undefined}
               >
-                {c.date === it.start || monday ? (
-                  <>
-                    <i className="dot" aria-hidden="true" />
-                    {it.label}
-                  </>
+                {it.dates.has(c.date) && (c.date === it.start || monday) ? (
+                  <span className="bar-label">{it.label}</span>
                 ) : null}
               </span>
             ) : (
@@ -221,17 +225,18 @@ export function OverviewView({ data, ym, onMonth }: { data: AnnualOverview; ym: 
             )
           )}
           {hidden.length > 0 ? (
-            <details className="more-events">
-              <summary aria-label={`일정 ${hidden.length}건 더 보기`}>+{hidden.length}</summary>
-              <div>
-                {hidden.map((it) => (
-                  <span key={it.key} className={`event ${it.cls}`} title={it.title}>
-                    <i className="dot" aria-hidden="true" />
-                    {it.label}
-                  </span>
-                ))}
-              </div>
-            </details>
+            <button
+              type="button"
+              className="more-events"
+              aria-haspopup="dialog"
+              aria-label={dateShort(c.date) + " 일정 " + here.length + "건 모두 보기"}
+              onClick={(event) => {
+                moreButton.current = event.currentTarget;
+                setExpanded({ date: c.date, items: here });
+              }}
+            >
+              +{hidden.length}
+            </button>
           ) : null}
         </>
       )
@@ -284,7 +289,28 @@ export function OverviewView({ data, ym, onMonth }: { data: AnnualOverview; ym: 
                 </p>
               </div>
             </div>
-            <Calendar year={ym[0]} month={ym[1]} onMonth={onMonth} today={data.asOf} holidays={hol} cellFor={cell} />
+            {team ? (
+              <Calendar year={ym[0]} month={ym[1]} onMonth={onMonth} today={data.asOf} holidays={hol} cellFor={cell} />
+            ) : teamError ? (
+              <div className="stack">
+                <p role="status">전사 연차 자료를 불러오지 못했습니다.</p>
+                <div><button type="button" className="btn alt" onClick={onRetryTeam}>다시 불러오기</button></div>
+              </div>
+            ) : <p role="status">전사 연차 자료를 불러오는 중</p>}
+            <dialog ref={dialog} className="calendar-dialog" aria-labelledby="calendar-dialog-title" onClose={() => {
+              setExpanded(null);
+              moreButton.current?.focus();
+            }}>
+              <div className="between">
+                <h2 id="calendar-dialog-title">{expanded ? dateFull(expanded.date) + " 일정" : "일정"}</h2>
+                <form method="dialog"><button type="submit" className="btn alt">닫기</button></form>
+              </div>
+              <ul className="stack">
+                {expanded?.items.map((it) => (
+                  <li key={it.key}><span className={"event " + it.cls} title={it.title}>{it.label}</span></li>
+                ))}
+              </ul>
+            </dialog>
             <div className="calnote row muted small" aria-label="휴가 종류">
               {EVENT_ORDER.map((kind) => (
                 <span className={`event ${kind}`} key={kind}>
@@ -295,7 +321,7 @@ export function OverviewView({ data, ym, onMonth }: { data: AnnualOverview; ym: 
               <span>회색 칸은 휴일 또는 이번 달 외 날짜</span>
             </div>
           </section>
-          <StaffBalances rows={data.everyone} />
+          {team ? <StaffBalances rows={team.everyone} /> : null}
         </div>
         <aside className="stack">
           <section className="card stack">
@@ -767,7 +793,7 @@ export function ConfirmView({ data, kind, startOn, endOn, cost, span, before, ex
           {error ? <p className="warning">{error}</p> : null}
           <div className="actions">
             <button className="btn alt" type="button" onClick={onBack} disabled={saving}>
-              날짜 변경
+              {minusDays > 0 ? "공제 동의로 돌아가기" : "날짜 변경"}
             </button>
             <button className="btn" type="button" onClick={onConfirm} disabled={saving}>
               {saving ? "확정하는 중" : "확정하기"}

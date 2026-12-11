@@ -54,11 +54,15 @@ export type AnnualOverview = {
     refreshRemaining: number;
     sample: boolean;
   };
-  everyone: StaffBalance[];
   mine: MyLeave[];
+  holidays: HolidayRow[];
+};
+
+export type AnnualTeam = {
+  asOf: string;
+  everyone: StaffBalance[];
   team: TeamEvent[];
   birthdays?: TeamBirthday[]; // 재직자 생일(월·일). 달력에 해마다 표시
-  holidays: HolidayRow[];
 };
 
 /* ---------- 표시 ---------- */

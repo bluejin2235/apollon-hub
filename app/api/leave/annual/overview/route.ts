@@ -1,15 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireLeaveUser } from "@/lib/leave/access";
-import { buildAnnualOverview } from "@/lib/leave/overview";
+import { kstToday } from "@/lib/leave/ledger-db";
+import { buildAnnualPersonal, buildAnnualTeam } from "@/lib/leave/overview";
 
 export const runtime = "nodejs";
 
-/** 연차·반차 새 화면이 한 번에 쓰는 자료: 내 잔여·내 휴가·팀 일정·휴일. 병가·경조 사유는 나가지 않는다. */
+/** 조회 범위에 따라 개인 자료 또는 전사 자료를 반환한다. */
 export async function GET(request: NextRequest) {
   const gate = await requireLeaveUser(request);
   if ("error" in gate) return gate.error;
   const { admin, user } = gate;
-  const body = await buildAnnualOverview(admin, user.id, user.email?.split("@")[0] ?? "");
-  if (!body) return NextResponse.json({ error: "load failed" }, { status: 500 });
-  return NextResponse.json(body);
+  const scope = request.nextUrl.searchParams.get("scope");
+  const asOf = kstToday();
+  try {
+    if (scope === "team") return NextResponse.json(await buildAnnualTeam(admin, asOf));
+    const personal = buildAnnualPersonal(admin, user.id, user.email?.split("@")[0] ?? "", asOf);
+    const [me, team] = await Promise.all([personal, scope === "personal" ? null : buildAnnualTeam(admin, asOf)]);
+    if (me) return NextResponse.json({ ...me, ...team });
+  } catch {
+    return NextResponse.json({ error: "연차대장 자료를 불러오지 못했습니다." }, { status: 500 });
+  }
+  return NextResponse.json({ error: "내 연차 자료를 불러오지 못했습니다." }, { status: 500 });
 }

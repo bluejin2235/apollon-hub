@@ -3,8 +3,8 @@
 // 연차대장 공통 부품 (시안: UI설계/01_연차반차/00_디자인시스템). 스타일은 app/leave/annual/leave-ui.css (.lv 안에서만 적용).
 import Link from "next/link";
 import { MobileSubNav } from "@/components/portal/MobileSubNav";
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { dateFull, monthGrid, type AnnualOverview, type CalCell } from "@/lib/leave/annual";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { dateFull, monthGrid, type AnnualOverview, type AnnualTeam, type CalCell } from "@/lib/leave/annual";
 
 /* ---------- 아이콘 (시안과 같은 선 아이콘) ---------- */
 const P = {
@@ -44,8 +44,27 @@ export function Mark({ name, tone }: { name: IconName; tone?: "good" | "warn" })
   );
 }
 
+export const Title = ({ h, p, right }: { h: string; p?: string; right?: ReactNode }) => (
+  <div className="title">
+    <div>
+      <h1>{h}</h1>
+      {p ? <p className="muted">{p}</p> : null}
+    </div>
+    {right}
+  </div>
+);
+
 /* ---------- 자료 (한 번 불러 모든 화면이 나눠 쓴다) ---------- */
-type Ctx = { data: AnnualOverview | null; error: string | null; reload: () => Promise<void>; crumb: string; setCrumb: (c: string) => void };
+type Ctx = {
+  data: AnnualOverview | null;
+  error: string | null;
+  reload: () => Promise<void>;
+  team: AnnualTeam | null;
+  teamError: boolean;
+  retryTeam: () => void;
+  crumb: string;
+  setCrumb: (c: string) => void;
+};
 const AnnualCtx = createContext<Ctx | null>(null);
 export const useAnnual = (): Ctx => {
   const c = useContext(AnnualCtx);
@@ -58,23 +77,58 @@ export function useCrumb(text: string) {
   useEffect(() => setCrumb(text), [setCrumb, text]);
 }
 
-export function AnnualProvider({ children, preset }: { children: (ctx: Ctx) => ReactNode; preset?: AnnualOverview }) {
+export function AnnualProvider({ children, preset, loadTeam }: { children: (ctx: Ctx) => ReactNode; preset?: AnnualOverview; loadTeam?: boolean }) {
   const [data, setData] = useState<AnnualOverview | null>(preset ?? null);
   const [error, setError] = useState<string | null>(null);
   const [crumb, setCrumb] = useState("");
+  const requestId = useRef(0);
+  const [team, setTeam] = useState<AnnualTeam | null>(null);
+  const [teamError, setTeamError] = useState(false);
+  const [teamAttempt, setTeamAttempt] = useState(0);
   const reload = async () => {
     if (preset) return;
-    const res = await fetch("/api/leave/annual/overview", { credentials: "same-origin" });
-    if (res.status === 403) return setError("재직 중인 직원만 볼 수 있습니다.");
-    if (!res.ok) return setError("불러오지 못했습니다.");
-    setError(null);
-    setData((await res.json()) as AnnualOverview);
+    const id = ++requestId.current;
+    try {
+      const res = await fetch("/api/leave/annual/overview?scope=personal", { credentials: "same-origin" });
+      if (id !== requestId.current) return;
+      if (res.status === 403) return setError("이 화면을 볼 수 있는 계정이 아닙니다.");
+      if (!res.ok) throw new Error();
+      const result = await res.json() as AnnualOverview;
+      if (id !== requestId.current) return;
+      setData(result);
+      setError(null);
+    } catch {
+      if (id === requestId.current) setError("내 연차 자료를 불러오지 못했습니다.");
+    }
   };
   useEffect(() => {
     void reload();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const ctx: Ctx = { data, error, reload, crumb, setCrumb };
+  useEffect(() => {
+    if (!loadTeam) return;
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const res = await fetch("/api/leave/annual/overview?scope=team", { signal: controller.signal });
+        if (!res.ok) throw new Error();
+        const result = await res.json() as AnnualTeam;
+        if (controller.signal.aborted) return;
+        setTeam(result);
+        setTeamError(false);
+      } catch {
+        if (controller.signal.aborted) return;
+        setTeam(null);
+        setTeamError(true);
+      }
+    })();
+    return () => controller.abort();
+  }, [loadTeam, teamAttempt]);
+  const retryTeam = () => {
+    setTeamError(false);
+    setTeamAttempt((attempt) => attempt + 1);
+  };
+  const ctx: Ctx = { data, error, reload, team, teamError, retryTeam, crumb, setCrumb };
   return <AnnualCtx.Provider value={ctx}>{children(ctx)}</AnnualCtx.Provider>;
 }
 
@@ -222,7 +276,7 @@ export function Calendar({
               {inner}
             </button>
           ) : (
-            <div key={c.date} className={cls} aria-disabled="true" title={v.title}>
+            <div key={c.date} className={cls} aria-disabled={select || undefined} title={v.title}>
               {inner}
             </div>
           );

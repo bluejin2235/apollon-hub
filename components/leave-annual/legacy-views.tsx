@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { LegacyDaily, LegacyRefreshRow, LegacyResponse, LegacyYear } from "@/lib/leave/legacy";
+import { formatLegacyCheckNote, type LegacyDaily, type LegacyRefreshRow, type LegacyResponse, type LegacyYear } from "@/lib/leave/legacy";
 
 export function useLegacyRecords(userId = "") {
   const [result, setResult] = useState<{ userId: string; data: LegacyResponse | null }>();
@@ -85,11 +85,11 @@ const dailyKinds: Record<string, string> = { annual: "연차", half_am: "오전 
 
 function DailyRecords({ rows }: { rows: LegacyDaily[] }) {
   const records = rows.map((row) => [
-    dailyKinds[row.kind] ?? row.kind,
+    dailyKinds[row.kind] ?? "기타",
     row.startOn === row.endOn ? row.startOn : `${row.startOn} ~ ${row.endOn}`,
     row.kind === "company_holiday" ? amount(row.holidayDays) : amount(row.days),
     row.title || "-",
-    row.needsCheck ? row.note || "확인 필요" : "-"
+    formatLegacyCheckNote(row.note, row.needsCheck) ?? "-"
   ]);
 
   return (
