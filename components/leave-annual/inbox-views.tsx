@@ -388,7 +388,7 @@ export function InboxDoneView({ rejected, title, sub, steps, onBack }: { rejecte
           승인함으로 돌아가기
         </button>
         <Link className="btn alt" href="/leave/annual">
-          오버뷰
+          전사 연차대장
         </Link>
       </div>
     </>

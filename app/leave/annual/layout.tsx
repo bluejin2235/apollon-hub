@@ -17,17 +17,19 @@ export default function AnnualLayout({ children }: { children: ReactNode }) {
       <AnnualProvider>
         {(ctx) => (
           <div className="lv">
-            {ctx.error ? (
-              <p className="card" style={{ margin: 40 }}>{ctx.error}</p>
-            ) : !ctx.data ? (
-              <p className="muted" style={{ margin: 40 }}>불러오는 중</p>
-            ) : bare ? (
-              children
-            ) : (
-              <Shell active={active} data={ctx.data} crumb={ctx.crumb}>
-                {children}
-              </Shell>
-            )}
+            <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col px-4 sm:px-6">
+              {ctx.error ? (
+                <p className="card" style={{ margin: 40 }}>{ctx.error}</p>
+              ) : !ctx.data ? (
+                <p className="muted" style={{ margin: 40 }}>불러오는 중</p>
+              ) : bare ? (
+                children
+              ) : (
+                <Shell active={active} data={ctx.data} crumb={ctx.crumb}>
+                  {children}
+                </Shell>
+              )}
+            </div>
           </div>
         )}
       </AnnualProvider>

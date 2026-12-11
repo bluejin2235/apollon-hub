@@ -21,19 +21,19 @@
 .lv .mark{width:40px;height:40px;border-radius:12px;background:var(--tint);color:var(--accent);display:grid;place-items:center;flex:none}
 .lv .mark.good{background:var(--green);color:var(--success)}
 .lv .mark.warn{background:var(--amber);color:var(--warning)}
-.lv .shell{display:grid;grid-template-columns:240px 1fr;min-height:100%}
+.lv .shell{display:grid;grid-template-columns:240px minmax(0,1fr);min-height:100%}
 .lv .side{padding:32px 16px 24px;background:var(--paper);border-right:1px solid var(--line);display:flex;flex-direction:column}
 .lv .brand{display:flex;align-items:center;gap:8px;padding:0 8px}
-.lv .brand .mark{background:var(--accent);color:white;width:32px;height:32px;border-radius:8px}
-.lv .navlabel{margin:48px 8px 8px}
-.lv .nav{display:grid;gap:8px}
+.lv .brand .ti{color:#1D9E75;font-size:20px}
+.lv .brand h2{font-size:18px;font-weight:700}
+.lv .nav{display:grid;gap:8px;margin:24px 0}
 .lv .nav a{display:flex;align-items:center;gap:8px;padding:12px;border-radius:8px;color:var(--muted);font-weight:650}
 .lv .nav a:hover,.lv .nav .active{background:var(--tint);color:var(--accent)}
 .lv .profile{display:flex;gap:8px;align-items:center;border-top:1px solid var(--line);padding:16px 8px 0;margin-top:auto}
 .lv .avatar{border-radius:50%;width:32px;height:32px;background:var(--soft);display:grid;place-items:center;font-weight:750}
-.lv .top{height:72px;border-bottom:1px solid var(--line);padding:0 40px;display:flex;align-items:center;justify-content:space-between;background:var(--paper)}
-.lv .top b{margin-left:8px}
-.lv .content{padding:40px;max-width:1200px;margin:auto}
+.lv .top{height:72px;border-bottom:1px solid var(--line);padding:0 0 0 24px;display:flex;align-items:center;justify-content:space-between;background:var(--paper)}
+.lv .top b{margin-left:4px;overflow-wrap:anywhere}
+.lv .content{padding:32px 0 32px 24px}
 .lv .title{display:flex;align-items:end;justify-content:space-between;gap:16px;margin-bottom:32px}
 .lv .title p{margin-top:8px}
 .lv .row{display:flex;align-items:center;gap:8px}
@@ -117,15 +117,12 @@
 .lv .overview .day{min-height:70px;padding:6px}
 .lv .calnote{flex-wrap:wrap;gap:10px}
 .lv .event{display:inline-flex;width:max-content;max-width:100%;font-size:11px;line-height:1.4;padding:2px 4px;border-radius:4px;color:var(--accent);background:var(--tint)}
-.lv .event.morning .dot{background:transparent;border:1px solid var(--accent)}
-.lv .event.afternoon{color:var(--warning);background:var(--amber)}
-.lv .event.afternoon .dot{background:var(--warning);border-radius:1px}
 .lv .more-events{position:relative;font-size:11px;color:var(--accent)}
 .lv .more-events>summary{cursor:pointer}
-.lv .more-events>div{position:absolute;z-index:1;background:var(--paper);padding:4px;border:1px solid var(--line);box-shadow:var(--shadow)}
+.lv .more-events>div{position:absolute;z-index:3;display:grid;gap:2px;width:max-content;max-width:min(200px,44vw);background:var(--paper);padding:4px;border:1px solid var(--line);box-shadow:var(--shadow)}
+.lv .day:nth-child(7n+5) .more-events>div,.lv .day:nth-child(7n+6) .more-events>div,.lv .day:nth-child(7n) .more-events>div{right:0}
+.lv .more-events .event{white-space:normal;overflow-wrap:anywhere}
 .lv .overview .days:has(.more-events[open]){overflow:visible}
-.lv .usage-chart{display:grid;gap:6px}
-.lv .usage-labels{display:flex;justify-content:space-between}
 .lv .bar{height:8px;background:var(--soft);border-radius:8px;overflow:hidden;display:flex}
 .lv .bar i{background:var(--accent)}
 .lv .bar .planned{background:var(--tint);border:1px solid var(--accent)}
@@ -210,7 +207,7 @@
 .lv .range-math>div{display:flex;justify-content:space-between;gap:12px;padding:12px 14px;border-radius:8px;background:var(--bg)}
 .lv .range-math>div:last-child{background:var(--tint);color:var(--accent)}
 /* 허브 머리글(고정 56px) 아래에 놓이므로 높이를 맞춘다 */
-.lv{min-height:calc(100vh - 56px);min-height:calc(100dvh - 56px);width:100vw;margin-left:calc(50% - 50vw);background:var(--bg,#f7f7fa);display:flex;flex-direction:column}
+.lv{min-height:calc(100vh - 56px);min-height:calc(100dvh - 56px);width:100%;background:var(--bg,#f7f7fa);display:flex;flex-direction:column}
 .lv .shell{min-height:calc(100vh - 56px);min-height:calc(100dvh - 56px);flex:1}
 .lv .icon{display:inline-block}
 .lv .blocked-calendar .calhead{margin:0 0 16px}
@@ -265,4 +262,23 @@
 .lv .lg-history-links a{display:inline-flex;align-items:center;min-height:44px}
 
 /* 팀 달력: 여러 날 휴가 막대 */
-.lv .overview .day{overflow:visible}.lv .bar{align-self:stretch;display:flex;align-items:center;gap:4px;height:20px;margin:0 -6px;padding:0 6px;font-size:11px;line-height:20px;white-space:nowrap;overflow:hidden;color:var(--accent);background:var(--tint);position:relative;z-index:1}.lv .bar.spacer{background:transparent}.lv .bar.first{margin-left:0;border-radius:4px 0 0 4px}.lv .bar.last{margin-right:0;border-radius:0 4px 4px 0}.lv .bar.first.last{border-radius:4px}.lv .bar.afternoon{color:var(--warning);background:var(--amber)}.lv .bar.birthday,.lv .event.birthday{color:#b4235a;background:#fdeef4}.lv .bar.birthday .dot,.lv .event.birthday .dot{background:#b4235a}.lv .bar.morning{color:var(--accent);background:var(--tint)}
+.lv .overview .day{overflow:visible}.lv .bar{align-self:stretch;display:flex;align-items:center;gap:4px;height:20px;margin:0 -6px;padding:0 6px;font-size:11px;line-height:20px;white-space:nowrap;overflow:hidden;color:var(--accent);background:var(--tint);position:relative;z-index:1}.lv .bar.spacer{background:transparent}.lv .bar.first{margin-left:0;border-radius:4px 0 0 4px}.lv .bar.last{margin-right:0;border-radius:0 4px 4px 0}.lv .bar.first.last{border-radius:4px}
+.lv :is(.bar,.event).morning{color:#0d6477;background:#e3f5fa}
+.lv :is(.bar,.event).afternoon{color:var(--warning);background:var(--amber)}
+.lv :is(.bar,.event).sick{color:#a32f32;background:#fceaea}
+.lv :is(.bar,.event).congrats{color:#18714e;background:#e8f5ee}
+.lv :is(.bar,.event).birthday_half{color:#244fa1;background:#e9efff}
+.lv :is(.bar,.event).refresh{color:#765b00;background:#fbf3d3}
+.lv :is(.bar,.event).other{color:#505460;background:#eceef1}
+.lv :is(.bar,.event).birthday{color:#b4235a;background:#fdeef4}
+.lv .overview :is(.bar,.event) .dot{background:currentColor}
+.lv .overview :is(.morning,.afternoon) .dot{border-radius:1px}
+
+.lv .overview-layout{grid-template-columns:minmax(0,1fr);align-items:start}
+@media (min-width:1200px){
+  .lv .overview-layout{grid-template-columns:minmax(0,1fr) 280px}
+}
+.lv .staff-balances-table{width:100%;table-layout:fixed;border-collapse:collapse;text-align:left;font-size:12px;font-variant-numeric:tabular-nums}
+.lv .staff-balances-table th,.lv .staff-balances-table td{padding:8px 4px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.lv .staff-balances-cards{display:none;padding:0;margin:0;list-style:none}
+.lv .staff-balances-cards > li{min-width:0;padding:12px;border:1px solid var(--line);border-radius:8px;overflow-wrap:anywhere}

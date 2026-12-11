@@ -5,9 +5,9 @@
 .lv .shell{display:block}
 .lv .side{display:none}
 .lv nav[aria-label="서비스 메뉴"] .icon{width:16px;height:16px}
-.lv .top{height:52px;padding:0 16px}
+.lv .top{height:52px;padding:0}
 .lv .top .row{display:none}
-.lv .content{padding:20px 16px calc(52px + 24px + env(safe-area-inset-bottom,0px))}
+.lv .content{padding:20px 0 calc(52px + 24px + env(safe-area-inset-bottom,0px))}
 .lv h1{font-size:28px}
 .lv h2{font-size:20px}
 .lv .big{font-size:32px}
@@ -52,6 +52,8 @@
 .lv .facts div{flex-wrap:wrap;gap:4px 16px}
 .lv .mail>div{padding:16px}
 .lv .timeline{grid-template-columns:minmax(0,1fr)}
+.lv .staff-balances-table{display:none}
+.lv .staff-balances-cards{display:grid;gap:12px}
 }
 @media (max-width:767px){
 .lv .lg-summary{grid-auto-flow:row;grid-template-columns:repeat(3,minmax(0,1fr))}
@@ -63,4 +65,4 @@
 }
 
 /* 팀 달력 막대(모바일) */
-@media (max-width:767px){.lv .bar{height:16px;line-height:16px;font-size:9px;margin:0 -4px;padding:0 4px;gap:2px}.lv .bar .dot{display:none}}
+@media (max-width:767px){.lv .bar{height:16px;line-height:16px;font-size:9px;margin:0 -4px;padding:0 4px;gap:2px}.lv .bar .dot{width:4px;height:4px}}

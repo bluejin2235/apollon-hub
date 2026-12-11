@@ -8,7 +8,6 @@ import { dateFull, monthGrid, type AnnualOverview, type CalCell } from "@/lib/le
 
 /* ---------- 아이콘 (시안과 같은 선 아이콘) ---------- */
 const P = {
-  logo: <path d="M3 19 12 4l9 15H3Zm5 0 4-7 4 7" />,
   overview: <path d="M4 4h6v6H4z M14 4h6v6h-6z M4 14h6v6H4z M14 14h6v6h-6z" />,
   plus: <path d="M12 5v14M5 12h14" />,
   list: <path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />,
@@ -66,7 +65,7 @@ export function AnnualProvider({ children, preset }: { children: (ctx: Ctx) => R
   const reload = async () => {
     if (preset) return;
     const res = await fetch("/api/leave/annual/overview", { credentials: "same-origin" });
-    if (res.status === 403) return setError("아직 공개 전입니다. (오픈 전에는 대표만 볼 수 있습니다)");
+    if (res.status === 403) return setError("재직 중인 직원만 볼 수 있습니다.");
     if (!res.ok) return setError("불러오지 못했습니다.");
     setError(null);
     setData((await res.json()) as AnnualOverview);
@@ -98,7 +97,7 @@ export function Shell({ active, data, crumb, children }: { active: NavKey | null
     <div className="shell">
       <MobileSubNav
         items={[
-          { href: "/leave/annual", label: "오버뷰", icon: <Icon name="overview" /> },
+          { href: "/leave/annual", label: "전사 연차대장", icon: <Icon name="overview" /> },
           { href: "/leave/annual/new", label: "신청", icon: <Icon name="plus" /> },
           { href: "/leave/annual/history", label: "내 내역", icon: <Icon name="list" />, isActive: ({ pathname }) => /\/leave\/annual\/(history|sick|weekend-status|years|people)$/.test(pathname) },
           ...(isCeo ? [{ href: "/leave/annual/inbox", label: inboxCount > 0 ? `승인함 ${inboxCount}` : "승인함", icon: <Icon name="inbox" /> }] : [])
@@ -106,16 +105,13 @@ export function Shell({ active, data, crumb, children }: { active: NavKey | null
       />
       <aside className="side">
         <div className="brand">
-          <span className="mark">
-            <Icon name="logo" />
-          </span>
-          <strong>아폴론이머시브웍스</strong>
+          <i className="ti ti-calendar-event" aria-hidden="true" />
+          <h2>연차대장</h2>
         </div>
-        <p className="navlabel small muted">연차대장</p>
         <nav className="nav" aria-label="연차대장">
           <Link href="/leave/annual" className={active === "overview" ? "active" : ""}>
             <Icon name="overview" />
-            오버뷰
+            전사 연차대장
           </Link>
           <Link href="/leave/annual/new" className={active === "new" ? "active" : ""}>
             <Icon name="plus" />
@@ -154,7 +150,7 @@ export function Shell({ active, data, crumb, children }: { active: NavKey | null
         <header className="top">
           <div>
             <span className="muted">연차대장</span>
-            <b>{crumb}</b>
+            {crumb ? <b> &gt; {crumb}</b> : null}
           </div>
           <span className="row muted small">
             <Icon name="calendar" />

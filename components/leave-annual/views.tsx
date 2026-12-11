@@ -17,6 +17,7 @@ import {
   type AnnualKind,
   type AnnualOverview,
   type MyLeave,
+  type StaffBalance,
   type TeamEvent
 } from "@/lib/leave/annual";
 import { addDays } from "@/lib/leave/calc";
@@ -58,24 +59,35 @@ const Facts = ({ rows }: { rows: [string, ReactNode][] }) => (
   </dl>
 );
 
-/* ===== 01 오버뷰 ===== */
-const CHIP: Record<TeamEvent["kind"], [string, string]> = { whole: ["whole", "연차"], morning: ["morning", "오전"], afternoon: ["afternoon", "오후"] };
-const FULL: Record<TeamEvent["kind"], string> = { whole: "연차", morning: "오전 반차", afternoon: "오후 반차" };
-type CalItem = { key: string; start: string; end: string; lane: number; cls: string; label: string; title: string };
+/* ===== 01 전사 연차대장 ===== */
+const EVENT_LABEL = {
+  whole: "연차",
+  morning: "오전 반차",
+  afternoon: "오후 반차",
+  sick: "병가",
+  congrats: "경조사",
+  birthday_half: "생일 반차",
+  refresh: "리프레시 사용",
+  other: "기타 휴가",
+  birthday: "생일"
+} satisfies Record<TeamEvent["kind"] | "birthday", string>;
+type EventKind = keyof typeof EVENT_LABEL;
+const EVENT_ORDER = Object.keys(EVENT_LABEL) as EventKind[];
+type CalItem = { key: string; start: string; end: string; lane: number; cls: EventKind; label: string; title: string };
 /** 팀 일정(날짜별)과 생일을 막대 목록으로 묶는다. 같은 사람의 연차는 주말·공휴일만 사이에 끼면 한 막대. 겹치면 줄을 나눈다. */
 function buildCalItems(data: AnnualOverview, ym: [number, number], hol: Map<string, string | null>): { list: CalItem[] } {
   const raw: Omit<CalItem, "lane">[] = [];
   const byUser = new Map<string, TeamEvent[]>();
-  for (const e of data.team) {
+  for (const [index, e] of data.team.entries()) {
     if (e.kind === "whole") byUser.set(e.userId, [...(byUser.get(e.userId) ?? []), e]);
     else {
-      const [cls, txt] = CHIP[e.kind];
-      raw.push({ key: `${e.userId}${e.date}${e.kind}`, start: e.date, end: e.date, cls, label: `${givenName(e.name)} ${txt}`, title: `${e.name} ${FULL[e.kind]}` });
+      const label = EVENT_LABEL[e.kind];
+      raw.push({ key: `${e.userId}-${e.date}-${e.kind}-${index}`, start: e.date, end: e.date, cls: e.kind, label: `${givenName(e.name)} ${label}`, title: `${e.name} ${label}` });
     }
   }
   const offDay = (d: string) => dowOf(d) === 0 || dowOf(d) === 6 || hol.has(d);
   for (const [uid, evs] of byUser) {
-    const days = evs.map((e) => e.date).sort();
+    const days = [...new Set(evs.map((e) => e.date))].sort();
     let s = days[0];
     let prev = days[0];
     const flush = (a: string, b: string) => {
@@ -99,24 +111,83 @@ function buildCalItems(data: AnnualOverview, ym: [number, number], hol: Map<stri
       raw.push({ key: `${b.userId}${d}bd`, start: d, end: d, cls: "birthday", label: `${givenName(b.name)} 생일`, title: `${b.name} 생일` });
     }
   }
-  raw.sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : a.end < b.end ? 1 : a.end > b.end ? -1 : 0));
-  const laneEnd: string[] = [];
-  const list: CalItem[] = raw.map((it) => {
-    let lane = laneEnd.findIndex((e) => e < it.start);
-    if (lane < 0) lane = laneEnd.length;
-    laneEnd[lane] = it.end;
-    return { ...it, lane };
+  raw.sort((a, b) => EVENT_ORDER.indexOf(a.cls) - EVENT_ORDER.indexOf(b.cls) || a.start.localeCompare(b.start) || b.end.localeCompare(a.end));
+  const wholeLaneEnds: string[] = [];
+  const nextLaneByDate = new Map<string, number>();
+  const list: CalItem[] = raw.map((item) => {
+    if (item.cls !== "whole") {
+      const lane = nextLaneByDate.get(item.start) ?? 0;
+      nextLaneByDate.set(item.start, lane + 1);
+      return { ...item, lane };
+    }
+
+    // 이어진 연차 막대에 줄을 먼저 배정하고, 같은 날의 다른 일정은 그 아래에 놓는다.
+    const freeLane = wholeLaneEnds.findIndex((end) => end < item.start);
+    const lane = freeLane < 0 ? wholeLaneEnds.length : freeLane;
+    wholeLaneEnds[lane] = item.end;
+    for (let date = item.start; date <= item.end; date = addDays(date, 1)) {
+      nextLaneByDate.set(date, Math.max(nextLaneByDate.get(date) ?? 0, lane + 1));
+    }
+    return { ...item, lane };
   });
   return { list };
-}export function OverviewView({ data, ym, onMonth }: { data: AnnualOverview; ym: [number, number]; onMonth: (y: number, m: number) => void }) {
+}
+
+const STAFF_METRICS = [
+  ["남은 연차", "remaining"],
+  ["올해 부여", "grant"],
+  ["전년 이월", "carryGiven"],
+  ["리프레시", "refreshRemaining"],
+  ["사용", "used"]
+] as const;
+
+function StaffBalances({ rows }: { rows: StaffBalance[] }) {
+  return (
+    <section className="card stack" aria-labelledby="staff-balances-title">
+      <h2 id="staff-balances-title">전 직원 연차 현황</h2>
+      {rows.length === 0 ? (
+        <p className="muted">재직 중인 직원이 없습니다.</p>
+      ) : (
+        <>
+          <table className="staff-balances-table" aria-labelledby="staff-balances-title">
+            <thead>
+              <tr>
+                <th scope="col">이름</th>
+                <th scope="col">팀</th>
+                {STAFF_METRICS.map(([label]) => <th key={label} scope="col">{label}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={row.userId}>
+                  <th scope="row">{row.name}</th>
+                  <td>{row.dept || "미등록"}</td>
+                  {STAFF_METRICS.map(([label, key]) => <td key={label}>{fmt(row[key])}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <ul className="staff-balances-cards">
+            {rows.map((row) => (
+              <li className="stack" key={row.userId}>
+                <h3>{row.name}</h3>
+                <Facts rows={[["팀", row.dept || "미등록"], ...STAFF_METRICS.map(([label, key]): [string, string] => [label, fmt(row[key])])]} />
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
+  );
+}
+
+export function OverviewView({ data, ym, onMonth }: { data: AnnualOverview; ym: [number, number]; onMonth: (y: number, m: number) => void }) {
   const b = data.balance;
   const upcoming = data.mine.find((m) => m.startOn >= data.asOf) ?? null;
   const hire = data.me.hireDate;
   const acc = hire ? accrualDates(hire, data.asOf) : null;
   const first = !!hire && !!acc && addDays(hire, 365) > data.asOf;
   const accAll = hire ? accrualDates(hire, "9999-12-31").done : [];
-  const maxMonth = Math.max(1, ...data.usage.map((u) => u.used + u.planned));
-  const plannedMonth = data.usage.find((u) => u.planned > 0);
   // 팀 달력: 여러 날 휴가는 한 줄로 이어진 막대 하나. 주말·공휴일이 끼어도 이어 보이고 일수 계산은 그대로.
   const hol = holidayMap(data);
   const items = buildCalItems(data, ym, hol);
@@ -124,7 +195,7 @@ function buildCalItems(data: AnnualOverview, ym: [number, number], hol: Map<stri
     const here = items.list.filter((it) => it.start <= c.date && c.date <= it.end);
     const lanes0 = [0, 1].map((ln) => here.find((it) => it.lane === ln));
     const lanes = lanes0.slice(0, lanes0[1] ? 2 : lanes0[0] ? 1 : 0);
-    const hidden = here.filter((it) => it.lane >= 2);
+    const hidden = here.filter((it) => it.lane >= 2).sort((a, b) => a.lane - b.lane);
     const monday = dowOf(c.date) === 1;
     const sunday = dowOf(c.date) === 0;
     return {
@@ -150,7 +221,7 @@ function buildCalItems(data: AnnualOverview, ym: [number, number], hol: Map<stri
           )}
           {hidden.length > 0 ? (
             <details className="more-events">
-              <summary>+{hidden.length}</summary>
+              <summary aria-label={`일정 ${hidden.length}건 더 보기`}>+{hidden.length}</summary>
               <div>
                 {hidden.map((it) => (
                   <span key={it.key} className={`event ${it.cls}`} title={it.title}>
@@ -164,11 +235,12 @@ function buildCalItems(data: AnnualOverview, ym: [number, number], hol: Map<stri
         </>
       )
     };
-  };  return (
+  };
+  return (
     <div className="overview">
       <Title
-        h="오버뷰"
-        p="내 연차 잔여와 팀의 휴가 일정을 확인하세요."
+        h="전사 연차대장"
+        p="내 연차와 전사 연차 상황을 확인하세요."
         right={
           <Link className="btn" href="/leave/annual/new">
             <Icon name="plus" />
@@ -200,33 +272,30 @@ function buildCalItems(data: AnnualOverview, ym: [number, number], hol: Map<stri
           </Link>
         </section>
       ) : null}
-      <div className="grid split">
-        <section className="card">
-          <div className="between" style={{ marginBottom: 24 }}>
-            <div>
-              <h2>팀 휴가 달력</h2>
-              <p className="muted small" style={{ marginTop: 8 }}>
-                전 직원의 연차·반차 일정 (병가·경조는 보이지 않습니다)
-              </p>
+      <div className="grid overview-layout">
+        <div className="stack">
+          <section className="card">
+            <div className="between" style={{ marginBottom: 24 }}>
+              <div>
+                <h2>팀 휴가 달력</h2>
+                <p className="muted small" style={{ marginTop: 8 }}>
+                  전 직원의 휴가 일정과 생일
+                </p>
+              </div>
             </div>
-          </div>
-          <Calendar year={ym[0]} month={ym[1]} onMonth={onMonth} today={data.asOf} holidays={holidayMap(data)} cellFor={cell} />
-          <div className="calnote row muted small" aria-label="휴가 종류">
-            <span className="event whole">
-              <i className="dot" aria-hidden="true" />
-              연차
-            </span>
-            <span className="event morning">
-              <i className="dot" aria-hidden="true" />
-              오전 반차
-            </span>
-            <span className="event afternoon">
-              <i className="dot" aria-hidden="true" />
-              오후 반차
-            </span>
-            <span>회색 칸은 휴일 또는 이번 달 외 날짜</span>
-          </div>
-        </section>
+            <Calendar year={ym[0]} month={ym[1]} onMonth={onMonth} today={data.asOf} holidays={hol} cellFor={cell} />
+            <div className="calnote row muted small" aria-label="휴가 종류">
+              {EVENT_ORDER.map((kind) => (
+                <span className={`event ${kind}`} key={kind}>
+                  <i className="dot" aria-hidden="true" />
+                  {EVENT_LABEL[kind]}
+                </span>
+              ))}
+              <span>회색 칸은 휴일 또는 이번 달 외 날짜</span>
+            </div>
+          </section>
+          <StaffBalances rows={data.everyone} />
+        </div>
         <aside className="stack">
           <section className="card stack">
             <div className="row">
@@ -245,6 +314,7 @@ function buildCalItems(data: AnnualOverview, ym: [number, number], hol: Map<stri
                 rows={[
                   ["올해 부여", fmt(b.grant)],
                   ["전년 이월", fmt(b.carryGiven ?? b.carry)],
+                  ["리프레시", fmt(b.refreshRemaining)],
                   [
                     "사용",
                     <>
@@ -288,35 +358,6 @@ function buildCalItems(data: AnnualOverview, ym: [number, number], hol: Map<stri
               </ul>
             </section>
           ) : null}
-          <section className="card stack">
-            <div className="between">
-              <h3>리프레시</h3>
-              <strong>{fmt(b.refreshRemaining)}</strong>
-            </div>
-            <p className="muted small">{b.refreshRemaining > 0 ? "기한 안에 쓰지 않으면 소멸합니다." : "사용할 수 있는 리프레시가 없습니다."}</p>
-          </section>
-          <section className="card stack">
-            <h3>올해 연차 사용 흐름</h3>
-            {data.usage.length === 0 ? (
-              <p className="small muted">올해 사용한 연차가 아직 없습니다.</p>
-            ) : (
-              <div className="usage-chart">
-                {data.usage.map((u) => (
-                  <div key={u.month} className="usage-chart">
-                    <div className="usage-labels">
-                      <span>{u.month}월</span>
-                      <strong>{fmt(u.used + u.planned)}</strong>
-                    </div>
-                    <div className="bar">
-                      <i style={{ width: `${(u.used / maxMonth) * 100}%` }} />
-                      <i className="planned" style={{ width: `${(u.planned / maxMonth) * 100}%` }} />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-            {plannedMonth ? <p className="small muted">{plannedMonth.month}월에는 예정 {fmt(plannedMonth.planned)}이 포함됩니다.</p> : null}
-          </section>
         </aside>
       </div>
     </div>
@@ -850,7 +891,7 @@ export function DoneView({ kind, startOn, endOn, cost, before, notion, mail, edi
       </section>
       <div className="actions">
         <Link className="btn alt" href="/leave/annual">
-          오버뷰
+          전사 연차대장
         </Link>
         <Link className="btn" href="/leave/annual/history">
           내 내역 보기

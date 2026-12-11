@@ -219,7 +219,7 @@ export function WeekendDoneView({ mode, date, project, svcd, reason, hours, refr
       </section>
       <div className="actions">
         <Link className="btn alt" href="/leave/annual">
-          오버뷰
+          전사 연차대장
         </Link>
         <Link className="btn" href="/leave/annual/history">
           내 내역 보기

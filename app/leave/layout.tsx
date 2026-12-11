@@ -14,7 +14,7 @@ export default function LeaveLayout({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   if (status === "checking") return <PortalAuthChecking />;
   const userInfoLine = profile ? formatPortalHeaderUserInfo(profile) : "- / - / -";
-  // 연차·반차 새 화면(/leave/annual)은 왼쪽 메뉴가 있는 넓은 화면이라 폭 제한 없이 머리글 바로 아래부터 채운다
+  // 연차대장 화면은 자체 공통 틀을 사용한다.
   const wide = (pathname ?? "").startsWith("/leave/annual");
   return (
     <div className="min-h-screen bg-slate-50">

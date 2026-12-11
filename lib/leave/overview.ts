@@ -1,27 +1,67 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { kstToday, loadLedger, sampleLedger } from "@/lib/leave/ledger-db";
+import { kstToday, loadLedger, sampleLedger, type LeaveLedger } from "@/lib/leave/ledger-db";
 import { nameMap } from "@/lib/leave/names";
 import { addDays } from "@/lib/leave/calc";
 import { isWeekend, type LeaveType } from "@/lib/leave/rules";
-import { LIST_TYPES, type AnnualOverview, type MyLeave, type PendingLeave, type TeamEvent } from "@/lib/leave/annual";
+import { LIST_TYPES, type AnnualOverview, type MyLeave, type PendingLeave, type StaffBalance, type TeamEvent } from "@/lib/leave/annual";
 
-/** 연차·반차 새 화면이 한 번에 쓰는 자료: 내 잔여·내 휴가·팀 일정·휴일. 병가·경조 사유는 나가지 않는다. 못 불러오면 null. */
+const TEAM_KIND: Record<string, TeamEvent["kind"]> = {
+  annual: "whole",
+  half_am: "morning",
+  half_pm: "afternoon",
+  sick_work: "sick",
+  sick_other: "sick",
+  sick: "sick",
+  congrats: "congrats",
+  birthday_half: "birthday_half",
+  refresh: "refresh",
+  refresh_use: "refresh"
+};
+
+async function readAll<T>(read: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>): Promise<T[]> {
+  const rows: T[] = [];
+  const pageSize = 500;
+  for (let from = 0; ; from += pageSize) {
+    const { data, error } = await read(from, from + pageSize - 1);
+    if (error || !data) throw new Error("연차대장 자료를 불러오지 못했습니다.");
+    rows.push(...data);
+    if (data.length < pageSize) return rows;
+  }
+}
+
+function summarizeLedger(ledger: LeaveLedger | null, year: string) {
+  const lots = ledger?.lots ?? [];
+  const carryLots = lots.filter((lot) => lot.kind === "carryover");
+  const uses = (ledger?.uses ?? []).filter((use) => use.date.slice(0, 4) === year);
+  return {
+    remaining: ledger?.totalRemaining ?? 0,
+    grant: lots.filter((lot) => lot.kind === "annual" && lot.grantedOn.slice(0, 4) === year).reduce((sum, lot) => sum + lot.days, 0),
+    carryGiven: carryLots.reduce((sum, lot) => sum + lot.days, 0),
+    refreshRemaining: lots.filter((lot) => lot.kind === "refresh").reduce((sum, lot) => sum + lot.remaining, 0),
+    used: uses.reduce((sum, use) => sum + use.days, 0)
+  };
+}
+
+/** 전사 연차대장에 필요한 본인 기록, 팀 일정, 직원별 잔액을 불러온다. */
 export async function buildAnnualOverview(admin: SupabaseClient, userId: string, fallbackName: string): Promise<AnnualOverview | null> {
   const asOf = kstToday();
   const year = asOf.slice(0, 4);
 
-  const [staffQ, profQ, mineQ, teamQ, holQ] = await Promise.all([
+  const firstDate = addDays(asOf, -62);
+  const lastDate = addDays(asOf, 400);
+  const [staffQ, profQ, mineQ, teamRows, holQ, staffRows] = await Promise.all([
     admin.from("leave_staff").select("hire_date, dept, position, birthday_month, birthday_day").eq("user_id", userId).maybeSingle(),
     admin.from("profiles").select("name").eq("id", userId).maybeSingle(),
     admin.from("leave_requests").select("id, leave_type, start_on, end_on, days").eq("user_id", userId).eq("status", "confirmed").in("leave_type", LIST_TYPES).order("start_on", { ascending: true }),
-    admin.from("leave_requests").select("user_id, leave_type, start_on, end_on").eq("status", "confirmed").in("leave_type", LIST_TYPES).gte("end_on", addDays(asOf, -62)).lte("start_on", addDays(asOf, 400)),
-    admin.from("leave_holidays").select("holiday_on, label, kind")
+    readAll((from, to) => admin.from("leave_requests").select("id, user_id, leave_type, start_on, end_on").eq("status", "confirmed").gte("end_on", firstDate).lte("start_on", lastDate).order("id").range(from, to)),
+    admin.from("leave_holidays").select("holiday_on, label, kind"),
+    readAll((from, to) => admin.from("leave_staff").select("user_id, dept, birthday_month, birthday_day").is("leave_date", null).order("user_id").range(from, to))
   ]);
-  if (mineQ.error || teamQ.error || holQ.error) return null;
+  if (mineQ.error || holQ.error) return null;
 
   const pendQ = await admin
     .from("leave_requests")
-    .select("id, leave_type, start_on, end_on, days, reason, status, decision_note")
+    .select("id, leave_type, start_on, end_on, days, status, decision_note")
     .eq("user_id", userId)
     .in("status", ["requested", "rejected"])
     .in("leave_type", LIST_TYPES)
@@ -32,7 +72,6 @@ export async function buildAnnualOverview(admin: SupabaseClient, userId: string,
     startOn: String(r.start_on),
     endOn: String(r.end_on),
     days: Number(r.days),
-    reason: (r.reason as string | null) ?? null,
     status: r.status as "requested" | "rejected",
     note: (r.decision_note as string | null) ?? null
   }));
@@ -49,49 +88,70 @@ export async function buildAnnualOverview(admin: SupabaseClient, userId: string,
     changeRequested: open.has(String(r.id))
   }));
 
-  // 팀 일정: 연차·반차만 날짜별로 펼친다 (주말은 건너뜀)
-  const teamRows = teamQ.data ?? [];
-  const names = await nameMap(admin, teamRows.map((r) => String(r.user_id)));
+  const staffIds = staffRows.map((row) => String(row.user_id));
+  const ledgerIds = [...new Set([userId, ...staffIds, ...teamRows.map((row) => String(row.user_id))])];
+  const names = new Map<string, string>();
+  const ledgers = new Map<string, LeaveLedger | null>();
+  for (let i = 0; i < ledgerIds.length; i += 8) {
+    const batch = ledgerIds.slice(i, i + 8);
+    const [batchNames, batchLedgers] = await Promise.all([
+      nameMap(admin, batch),
+      Promise.all(batch.map(async (id) => [id, await loadLedger(admin, id, asOf)] as const))
+    ]);
+    for (const [id, name] of batchNames) names.set(id, name);
+    for (const [id, ledger] of batchLedgers) ledgers.set(id, ledger);
+  }
+
   const team: TeamEvent[] = [];
-  for (const r of teamRows) {
-    const kind = r.leave_type === "half_am" ? "morning" : r.leave_type === "half_pm" ? "afternoon" : r.leave_type === "birthday_half" ? "afternoon" : "whole";
-    for (let d = String(r.start_on), g = 0; d <= String(r.end_on) && g < 60; d = addDays(d, 1), g++) {
-      if (isWeekend(d)) continue;
-      team.push({ date: d, userId: String(r.user_id), name: names.get(String(r.user_id)) ?? "", kind });
+  const refreshUses = new Map<string, Set<string>>();
+  for (const [id, ledger] of ledgers) {
+    if (!ledger) continue;
+    const refreshLots = new Set(ledger.lots.filter((lot) => lot.kind === "refresh").map((lot) => lot.id));
+    refreshUses.set(id, new Set(ledger.uses.filter((use) => use.from.some((source) => refreshLots.has(source.lotId))).map((use) => use.id)));
+  }
+  for (const row of teamRows) {
+    const id = String(row.user_id);
+    const kind = TEAM_KIND[String(row.leave_type)] ?? "other";
+    const name = names.get(id) || "이름 미등록";
+    const start = String(row.start_on);
+    const end = String(row.end_on);
+    for (let date = start < firstDate ? firstDate : start; date <= end && date <= lastDate; date = addDays(date, 1)) {
+      if (kind !== "congrats" && isWeekend(date)) continue;
+      team.push({ date, userId: id, name, kind });
+    }
+    // 자동 차감된 리프레시는 장부의 사용일(신청 시작일)에 표시한다.
+    const debited = refreshUses.get(id);
+    if (kind !== "refresh" && start >= firstDate && (debited?.has(`r:${row.id}`) || debited?.has(`s:${row.id}`))) {
+      team.push({ date: start, userId: id, name, kind: "refresh" });
     }
   }
 
-  // 생일: 직원 정보(leave_staff)의 월·일을 해마다 달력에 표시. 재직자만.
-  const bdQ = await admin.from("leave_staff").select("user_id, birthday_month, birthday_day").is("leave_date", null).not("birthday_month", "is", null);
-  const bdRows = bdQ.data ?? [];
-  const bdNames = await nameMap(admin, bdRows.map((r) => String(r.user_id)));
-  const birthdays = bdRows.map((r) => ({ userId: String(r.user_id), name: bdNames.get(String(r.user_id)) ?? "", month: Number(r.birthday_month), day: Number(r.birthday_day) }));
+  const birthdays = staffRows.filter((row) => row.birthday_month && row.birthday_day).map((row) => ({
+    userId: String(row.user_id),
+    name: names.get(String(row.user_id)) || "이름 미등록",
+    month: Number(row.birthday_month),
+    day: Number(row.birthday_day)
+  }));
+  const everyone: StaffBalance[] = staffRows.map((row) => {
+    const id = String(row.user_id);
+    return {
+      userId: id,
+      name: names.get(id) || "이름 미등록",
+      dept: row.dept ?? null,
+      ...summarizeLedger(ledgers.get(id) ?? null, year)
+    };
+  }).sort((a, b) => a.name.localeCompare(b.name, "ko"));
 
-  // 내 잔여 (기록이 없는 로컬에서는 예시, 운영에서는 0)
-  let ledger = await loadLedger(admin, userId, asOf).catch(() => null);
-  let sample = false;
-  if (!ledger && process.env.NODE_ENV !== "production") {
-    ledger = sampleLedger(asOf);
-    sample = true;
-  }
-  const lots = ledger?.lots ?? [];
+  let ledger = ledgers.get(userId) ?? null;
+  const sample = !ledger && process.env.NODE_ENV !== "production";
+  if (sample) ledger = sampleLedger(asOf);
   const uses = (ledger?.uses ?? []).filter((u) => u.date.slice(0, 4) === year);
-  const grantLots = lots.filter((l) => l.kind === "annual" && l.grantedOn.slice(0, 4) === year);
-  const carryLots = lots.filter((l) => l.kind === "carryover");
+  const carryLots = (ledger?.lots ?? []).filter((l) => l.kind === "carryover");
   const carryRemain = carryLots.reduce((a, l) => a + l.remaining, 0);
   const carryExpired = carryLots.reduce((a, l) => a + l.expired, 0);
   const carryExp = carryLots.find((l) => l.expiresOn)?.expiresOn ?? null;
   const fmtLong = (d: string) => `${+d.slice(0, 4)}년 ${+d.slice(5, 7)}월 ${+d.slice(8, 10)}일`;
   const carryNote = carryExpired > 0 && carryExp ? `이월분 ${carryExpired.toFixed(2)}일은 ${fmtLong(carryExp)} 소멸` : carryRemain > 0 && carryExp ? `이월분은 ${fmtLong(carryExp)}까지 사용` : null;
-
-  const usage = new Map<number, { used: number; planned: number }>();
-  for (const u of uses) {
-    const m = +u.date.slice(5, 7);
-    const cur = usage.get(m) ?? { used: 0, planned: 0 };
-    if (u.date < asOf) cur.used += u.days;
-    else cur.planned += u.days;
-    usage.set(m, cur);
-  }
 
   const body: AnnualOverview = {
     asOf,
@@ -104,19 +164,15 @@ export async function buildAnnualOverview(admin: SupabaseClient, userId: string,
     },
     pending,
     balance: {
-      remaining: ledger?.totalRemaining ?? 0,
-      grant: grantLots.reduce((a, l) => a + l.days, 0),
+      ...summarizeLedger(ledger, year),
       carry: carryRemain,
-      carryGiven: carryLots.reduce((x, l) => x + l.days, 0),
       carryNote,
       grantNote: `올해 부여분은 ${year}년 12월 31일까지 사용`,
-      used: uses.reduce((a, u) => a + u.days, 0),
       usedPast: uses.filter((u) => u.date < asOf).reduce((a, u) => a + u.days, 0),
       usedPlanned: uses.filter((u) => u.date >= asOf).reduce((a, u) => a + u.days, 0),
-      refreshRemaining: lots.filter((l) => l.kind === "refresh").reduce((a, l) => a + l.remaining, 0),
       sample
     },
-    usage: Array.from(usage.entries()).sort((a, b) => a[0] - b[0]).map(([month, v]) => ({ month, ...v })),
+    everyone,
     mine,
     team,
     birthdays,

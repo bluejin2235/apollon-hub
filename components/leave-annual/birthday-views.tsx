@@ -250,7 +250,7 @@ export function BirthdayDoneView({ date, reason, pending, mail }: { date: string
       ) : null}
       <div className="actions">
         <Link className="btn alt" href="/leave/annual">
-          오버뷰
+          전사 연차대장
         </Link>
         <Link className="btn" href="/leave/annual/history">
           내 내역 보기
