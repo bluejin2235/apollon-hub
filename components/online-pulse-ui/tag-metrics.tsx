@@ -157,12 +157,13 @@ function Metrics({ detail, screen, query }: { detail: Detail; screen: Screen; qu
   const nearby = chosenGap ? points(chosenGap.row.id, chosenGap.row.metric) : undefined;
   const weeklyGap = chosenGap?.row.metric === "weekly_top_posts";
   const weeklyPoint = weeklyGap && nearby ? latestPeriodPoint(nearby, dates) : undefined;
-  const failure = chosenGap && collectionFailureDays(project, chosenGap.row.key).get(chosenGap.date);
+  const failure = chosenGap && collectionFailureDays(project, chosenGap.row.key, chosenGap.row.metric, tag || undefined).get(chosenGap.date);
   const hasRequestedValue = weeklyGap ? weeklyPoint?.value !== undefined : !!chosenGap && !!nearby?.has(chosenGap.date);
   const shownChannels = screen === "reactions" ? ["youtube", "instagram", "facebook", "tiktok"] :
     screen === "interest" ? ["naver"] : screen === "reviews" ? ["blog"] : tracked.map(({ key }) => key);
-  const inferred = shownChannels.some((channel) => {
-    const failures = collectionFailureDays(project, channel);
+  const inferred = tracked.some(({ key, metric }) => {
+    if (!shownChannels.includes(key)) return false;
+    const failures = collectionFailureDays(project, key, metric, tag || undefined);
     return dates.some((date) => failures.get(date)?.inferred);
   });
   const channelName = chosenGap ? ({ naver: "네이버", blog: "네이버", news: "네이버", youtube: "유튜브",
@@ -212,10 +213,10 @@ function Metrics({ detail, screen, query }: { detail: Detail; screen: Screen; qu
       })}</div>}
     </section>}
     <section className="card stack pulse-space"><h2>채널별 빈칸 안내</h2>
-      {tracked.map(({ id, key, label, days, weekly, enabled }) => {
+      {tracked.map(({ id, key, metric, label, days, weekly, enabled }) => {
         const missing = days.filter(({ value }) => value === undefined);
         const manual = id === "facebook" || id === "tiktok";
-        const failures = manual ? collectionFailureDays(project, key) : undefined;
+        const failures = manual ? collectionFailureDays(project, key, metric, tag || undefined) : undefined;
         const weeklyFailures = dates.filter((date) => failures?.has(date));
         const reason = !enabled ? "프로젝트에서 채널을 켜지 않았습니다." :
           weekly !== undefined ? "주간 자료가 있습니다." :
