@@ -31,20 +31,22 @@ export async function GET(request: NextRequest, { params }: Context) {
     if (allowed === null) return unavailable();
     if (!allowed) return error("태그를 관리할 권한이 없습니다.", 403);
   }
-  const requests = () => gate.admin.from("online_pulse_snapshots").select("payload").like("id", tagRequestPrefix(id) + "%");
+  const table = () => gate.admin.from("online_pulse_snapshots");
+  const pattern = tagRequestPrefix(id) + "%";
+  const requests = () => table().select("payload").like("id", pattern);
   const query = collector ? requests().in("payload->>phase", ["pending", "enabling", "deleting"]) : requests();
   const { data, error: failure } = await query.order("uploaded_at").limit(1000);
   if (failure) return unavailable();
   const tags = data.map(({ payload }) => payload);
   if (!collector) return NextResponse.json({ tags });
 
-  const { data: completed, error: completedError } = await requests()
+  const { data: completed, error: completedError } = await table().select("payload, uploaded_at").like("id", pattern)
     .in("payload->>phase", ["enabled", "deleted"])
     .order("uploaded_at", { ascending: false }).order("id").limit(1000);
   if (completedError) return unavailable();
-  const completedTags = completed.map(({ payload }) => {
+  const completedTags = completed.map(({ payload, uploaded_at }) => {
     const { tag, phase, revision } = payload as TagRequest;
-    return { tag, phase, revision };
+    return { tag, phase, revision, completedAt: new Date(uploaded_at).toISOString() };
   });
   return NextResponse.json({ tags, completedTags });
 }

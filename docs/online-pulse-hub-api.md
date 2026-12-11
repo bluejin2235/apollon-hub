@@ -18,7 +18,7 @@
 
 회사 수집기는 기존 수집 토큰으로 `GET /api/online-pulse/projects/[id]/tags`를 호출합니다. 응답의 `tags`에는 `tag`, `phase`, `revision`, `requestedAt`이 들어 있습니다. 같은 경로에 집계 결과나 설정 반영 결과를 보냅니다.
 
-수집 토큰으로 조회하면 `completedTags` 배열도 받습니다. 현재 상태가 `enabled` 또는 `deleted`인 요청을 최근 처리 순으로 최대 1,000건 돌려주며, 각 항목에는 `tag`, `phase`, `revision`이 들어 있습니다. 이 `revision`은 허브가 `applied` 처리 후 발급한 개정값이며 해당 응답의 `tag.revision`과 같습니다. 수집기는 응답을 저장하기 전에 중단되면 이 배열에서 반영 완료 여부를 확인할 수 있습니다. 처리 중인 요청은 기존대로 `tags` 배열에서 조회합니다.
+수집 토큰으로 조회하면 `completedTags` 배열도 받습니다. 현재 상태가 `enabled` 또는 `deleted`인 요청을 완료 시각이 늦은 순으로 최대 1,000건 돌려주며, 각 항목에는 `tag`, `phase`, `revision`, `completedAt`이 들어 있습니다. `completedAt`은 허브가 `applied` 처리 시 기록한 `uploaded_at`을 국제 표준 날짜·시각 형식(ISO 8601)의 문자열로 반환한 값입니다. 이 `revision`은 허브가 `applied` 처리 후 발급한 개정값이며 해당 응답의 `tag.revision`과 같습니다. 수집기는 응답을 저장하기 전에 중단되면 이 배열에서 반영 완료 여부를 확인할 수 있습니다. 처리 중인 요청은 기존대로 `tags` 배열에서 조회합니다.
 
 | 요청 상태 | 수집기 처리 | 결과 본문 |
 | --- | --- | --- |
