@@ -103,6 +103,7 @@ export async function POST(request: NextRequest) {
       email,
       password: temporaryPassword,
       email_confirm: true,
+      app_metadata: { hub_invited: true },
       user_metadata: {
         name,
         department

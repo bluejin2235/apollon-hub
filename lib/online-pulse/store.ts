@@ -80,16 +80,27 @@ export function cleanSummary(raw: unknown): PulseProjectSummary | null {
 const INSTAGRAM_AGGREGATE_METRICS = new Set(["daily_sample_index", "ig_posts_merged", "ig_likes_merged", "ig_comments_merged"]);
 
 const collectionChannel = (channel: string) => channel === "datalab" ? "naver" : channel;
+const timestamp = (value: unknown) => typeof value === "string" &&
+  value.length <= 40 && Number.isFinite(Date.parse(value)) ? value : null;
 
 function cleanCollection(raw: unknown): CollectionState[] {
   return asArr(raw).flatMap((item) => {
-    const { channel, lastSuccess, lastFailure, lastFailureDataDate, latest } = obj(item);
+    const { channel, lastSuccess, lastSuccessDataDate, lastFailure, lastFailureDataDate, latest, inferred } = obj(item);
     if (typeof channel !== "string" || !/^[a-z_]{1,20}$/.test(channel) ||
         (latest !== "success" && latest !== "failure")) return [];
-    const timestamp = (value: unknown) => typeof value === "string" &&
-      value.length <= 40 && Number.isFinite(Date.parse(value)) ? value : null;
-    return [{ channel: collectionChannel(channel), lastSuccess: timestamp(lastSuccess), lastFailure: timestamp(lastFailure), lastFailureDataDate: validDay(lastFailureDataDate) ? lastFailureDataDate : undefined, latest }];
+    return [{
+      channel: collectionChannel(channel), lastSuccess: timestamp(lastSuccess), lastFailure: timestamp(lastFailure),
+      lastSuccessDataDate: validDay(lastSuccessDataDate) ? lastSuccessDataDate : undefined,
+      lastFailureDataDate: validDay(lastFailureDataDate) ? lastFailureDataDate : undefined,
+      inferred: inferred === true ? true : undefined, latest
+    }];
   });
+}
+
+export function mergeCollection(project: PulseProjectDetail, summary?: PulseProjectSummary) {
+  const states = new Map(summary?.collection?.map((state) => [state.channel, state]));
+  for (const state of project.collection ?? []) states.set(state.channel, state);
+  return { ...project, collection: [...states.values()] };
 }
 
 export function legacyCollection(project: PulseProjectDetail): CollectionState[] {
@@ -178,7 +189,8 @@ export function cleanDetail(raw: unknown): PulseProjectDetail | null {
             const pq = obj(q);
             const d = str(pq.date, 10);
             const v = num(pq.value);
-            return isIsoDate(d) && v !== null && v >= 0 ? [{ date: d, value: v }] : [];
+            const collectedAt = timestamp(pq.collectedAt) ?? undefined;
+            return isIsoDate(d) && v !== null && v >= 0 ? [{ date: d, value: v, collectedAt }] : [];
           });
         return [{ channel: ch, metric: me, term: str(o.term, 40) ?? undefined, points }];
       }),
@@ -208,7 +220,14 @@ export function cleanDetail(raw: unknown): PulseProjectDetail | null {
       const localized = rawReason && /^[가-힣0-9 (),·.\s-]+$/.test(rawReason) ? rawReason : undefined;
       const status = localized ?? "상세 실패 사유 없음";
       return channel && typeof date === "string" && Number.isFinite(Date.parse(date))
-        ? [{ channel: collectionChannel(channel), date, status, dataDate: validDay(failure.dataDate) ? failure.dataDate : undefined }] : [];
+        ? [{ channel: collectionChannel(channel), date, status, dataDate: validDay(failure.dataDate) ? failure.dataDate : undefined,
+          inferred: failure.inferred === true ? true : undefined }] : [];
+    }),
+    recentSuccesses: asArr(r.recentSuccesses).flatMap((item) => {
+      const { channel, date, dataDate } = obj(item);
+      const at = timestamp(date);
+      return typeof channel === "string" && /^[a-z_]{1,20}$/.test(channel) && at
+        ? [{ channel: collectionChannel(channel), date: at, dataDate: validDay(dataDate) ? dataDate : undefined }] : [];
     }),
     notes: asArr(r.notes)
       .filter((n): n is string => typeof n === "string")

@@ -48,7 +48,7 @@ function Comparison({ detail, curve, words, initialWord }: { detail: Detail; cur
   const baselineWord = selectedWord || project.monthlyReport?.baselineWord || words[0] || "";
   const interest = projectMetricPoints(project, "naver", "daily_search_interest", "");
   const baseline = baselineWord ? metricPoints(project, "naver", "daily_baseline_interest", tagName(baselineWord)) : new Map<string, number>();
-  const optionsForPeriod = periodOptions(project, "");
+  const optionsForPeriod = periodOptions(project, "", baseline.keys());
   const [selectedEnd, setSelectedEnd] = useState("");
   const end = optionsForPeriod.includes(selectedEnd) ? selectedEnd : optionsForPeriod[0];
   const dates = end ? weekEnding(end) : [];

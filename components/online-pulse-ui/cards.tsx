@@ -49,7 +49,7 @@ export function ProjectCard({ project, source }: { project: PulseProjectSummary;
       status={<Badge tone={tone}>{project.status}</Badge>}
       description={open ? `오픈 ${open}` : <Missing />}
       value={value}
-      note={saved ? weeks ? weeks + "주 집계" : "집계 주수 미확인" : interestExplanation(ratio)}
+      note={saved ? (weeks != null ? weeks + "주 집계" : "집계 주수 미확인") + " (날짜는 수집기 연동 후 표시)" : interestExplanation(ratio)}
       period={!saved && ratio.postStart && ratio.postEnd ? "공개 후 " + formatDate(ratio.postStart) + " ~ " + formatDate(ratio.postEnd) : undefined}
       href={projectHref(project.id)}
       linkLabel="프로젝트 보기"

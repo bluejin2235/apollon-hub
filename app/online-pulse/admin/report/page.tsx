@@ -7,8 +7,8 @@ import { Badge, Channel, formatDate, Missing, SampleBadge, Title, ValueLegend, V
 import { collectionChannels } from "@/components/online-pulse-ui/collection-status";
 import { ProjectData, type Detail } from "@/components/online-pulse-ui/project-data";
 import { usePulse } from "@/lib/online-pulse/client";
-import { average, collectionFailureDays, dailyTotals, methodVersion, periodOptions, projectMetricPoints, selectedInterest, selectedInterestExplanation, weekEnding } from "@/lib/online-pulse/period";
-import { projectPath, projectTags } from "@/lib/online-pulse/tags";
+import { average, collectionFailureDays, dailyTotals, latestPeriodPoint, methodVersion, periodOptions, projectMetricPoints, selectedInterest, selectedInterestExplanation, weekEnding } from "@/lib/online-pulse/period";
+import { projectPath, projectTags, tagName } from "@/lib/online-pulse/tags";
 
 const metrics = [
   ["naver", "daily_search_interest", "검색 관심 일평균", "점", 0, average],
@@ -41,11 +41,14 @@ function Report({ detail, selector }: { detail: Detail; selector: React.ReactNod
   const period = end ? `${formatDate(days[0])} ~ ${formatDate(end)}` : null;
   const missed = collectionChannels.flatMap(([channel, label]) => {
     const failures = collectionFailureDays(project, channel);
-    return days.filter((date) => failures.has(date)).map((date) => ({ channel, label, date }));
+    return days.flatMap((date) => {
+      const failure = failures.get(date);
+      return failure ? [{ channel, label, date, inferred: failure.inferred }] : [];
+    });
   });
-  const waiting = !missed.length && !!tag && project.enabledTags?.includes(tag) && !channels.some(({ points }) => points.size) &&
-    !projectMetricPoints(project, "naver", "daily_blog_results", tag).size &&
-    !projectMetricPoints(project, "naver", "weekly_search_interest", tag).size;
+  const waiting = !!tag && project.enabledTags?.includes(tag) &&
+    !project.series?.some(({ metric, term, points }) =>
+      metric !== "daily_baseline_interest" && tagName(term ?? "") === tag && points.length > 0);
   const summary = new URLSearchParams();
   if (tag) summary.set("태그", tag);
   if (end) summary.set("끝", end);
@@ -90,23 +93,23 @@ function Report({ detail, selector }: { detail: Detail; selector: React.ReactNod
         <p>네이버 블로그 7일 일별 결과 합계 {formatValue(totals.reviews.value, "건")} · {totals.reviews.count}일 집계 · 같은 글이 여러 날에 잡힐 수 있습니다.</p></div>
         <div className="channel-list">{channels.map(({ id, label, unit, kind, aggregate, points }) => {
           const values = days.map((date) => points.get(date));
-          const value = aggregate === "likes" ? totals.likes.value : aggregate === "latest" ? values.filter((value) => value !== undefined).at(-1) : aggregate(values);
+          const value = aggregate === "likes" ? totals.likes.value : aggregate === "latest" ? latestPeriodPoint(points, days).value : aggregate(values);
           return <div className="between rule channel-row" key={id + label}>
             <div className="row"><Channel id={id} /><span className="muted">{label}{aggregate === "likes" ? " · " + (totals.likes.count ? totals.likes.count + "일 집계" : "일별 합계 자료 없음") : ""}</span></div>
             <div className="row"><Badge tone={kind === 0 ? "tint" : kind === 2 ? "weekly" : undefined}>{VALUE_KINDS[kind]}</Badge><strong className="num">{formatValue(value, unit)}</strong></div>
           </div>;
         })}</div>
-        {missed.length > 0 && <div className="notice warn compact-notice"><strong>수집 안 됨</strong>
-          <div className="pulse-wrap">{missed.map(({ channel, label, date }) => {
-            const query = new URLSearchParams(summary);
-            query.set("채널", channel);
-            query.set("누락", date);
-            return <Link key={channel + date} className="text-link" href={projectPath(project.id) + "/empty?" + query}>
-              {label} · {formatDate(date)}
-            </Link>;
-          })}</div>
-        </div>}
       </div>
+      {missed.length > 0 && <div className="notice warn compact-notice"><strong>수집 안 됨</strong>
+        <div className="pulse-wrap">{missed.map(({ channel, label, date, inferred }) => {
+          const query = new URLSearchParams(summary);
+          query.set("채널", channel);
+          query.set("누락", date);
+          return <Link key={channel + date} className="text-link" href={projectPath(project.id) + "/empty?" + query}>
+            {label} · {formatDate(date)}{inferred ? " · 자료일 추정" : ""}
+          </Link>;
+        })}</div>
+      </div>}
       <div id="report-wait" hidden={!waiting}><div className="notice warn"><div><strong>첫 정기 수집 대기</strong>
         <p>#{tag}의 첫 정기 수집이 끝나면 값이 표시됩니다.</p>
       </div></div></div>

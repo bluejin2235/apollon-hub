@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requirePulseUser } from "@/lib/online-pulse/auth";
-import { legacyCollection, loadOutbox, loadProjectDetails, loadProjectsFile } from "@/lib/online-pulse/store";
+import { legacyCollection, loadOutbox, loadProjectDetails, loadProjectsFile, mergeCollection } from "@/lib/online-pulse/store";
 
 import { collectionDataDay } from "@/lib/online-pulse/period";
 
@@ -24,20 +24,21 @@ export async function GET(request: NextRequest) {
       loadProjectDetails(gate.admin, list.data.projects, list.source)
     ]);
     const projects = list.data.projects.map((project) => {
-      const detail = details.get(project.id);
-      if (!detail) return project;
-      const collection = project.collection?.length ? project.collection : legacyCollection(detail);
+      const snapshot = details.get(project.id);
+      if (!snapshot) return project;
+      const detail = mergeCollection(snapshot, project);
+      const collection = legacyCollection(detail);
       const recentFailures = detail.recentFailures?.map((failure) => ({
         ...failure,
         dataDate: collectionDataDay(detail, failure.channel, failure.date ?? detail.lastFailedAt ?? "", failure.dataDate),
-        inferred: failure.dataDate === undefined
+        inferred: failure.inferred || failure.dataDate === undefined
       }));
       return {
         ...project,
         collection: collection.map((state) => ({
           ...state,
           lastFailureDataDate: collectionDataDay(detail, state.channel, state.lastFailure ?? "", state.lastFailureDataDate),
-          inferred: state.lastFailureDataDate === undefined
+          inferred: state.inferred || state.lastFailureDataDate === undefined
         })),
         recentFailures
       };

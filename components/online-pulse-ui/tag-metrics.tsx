@@ -6,7 +6,7 @@ import { Badge, Channel, formatDate, Mark, Missing, SampleBadge, Title, ProjectT
 import { ChartValues } from "./chart-values";
 import { ProjectData, useTagRequests, type Detail } from "./project-data";
 import { usePulse } from "@/lib/online-pulse/client";
-import { addDays, average, dailyTotals, collectionDataDay, methodVersion, periodOptions, projectMetricPoints, selectedInterest, selectedInterestExplanation, todayInSeoul, validDay, weekEnding } from "@/lib/online-pulse/period";
+import { addDays, average, dailyTotals, collectionFailureDays, latestPeriodPoint, methodVersion, periodOptions, projectMetricPoints, selectedInterest, selectedInterestExplanation, todayInSeoul, validDay, weekEnding } from "@/lib/online-pulse/period";
 import { decodePathSegment, projectPath, tagName } from "@/lib/online-pulse/tags";
 
 type Screen = (typeof PROJECT_METRIC_TABS)[number][0] | "empty";
@@ -108,11 +108,7 @@ function Metrics({ detail, screen, query }: { detail: Detail; screen: Screen; qu
     const values = points(channel, metric);
     return dates.map((date) => ({ date, value: values.get(date) }));
   };
-  const latestEntry = (channel: string, metric: string) => {
-    const values = points(channel, metric);
-    const date = [...dates].reverse().find((day) => values.has(day));
-    return { date, value: date ? values.get(date) : undefined };
-  };
+  const latestEntry = (channel: string, metric: string) => latestPeriodPoint(points(channel, metric), dates);
   const latest = (channel: string, metric: string) => latestEntry(channel, metric).value;
 
   const interest = daily("naver", "daily_search_interest");
@@ -158,11 +154,21 @@ function Metrics({ detail, screen, query }: { detail: Detail; screen: Screen; qu
   const chosenGap = requestedDay && requestedChannel ? { date: requestedDay, row: requestedChannel } : gap;
   const hasValues = tracked.some(({ days, weekly }) => weekly !== undefined || days.some(({ value }) => value !== undefined));
   const nearby = chosenGap ? points(chosenGap.row.id, chosenGap.row.metric) : undefined;
-  const hasRequestedValue = !!chosenGap && !!nearby?.has(chosenGap.date);
+  const weeklyGap = chosenGap?.row.metric === "weekly_top_posts";
+  const weeklyPoint = weeklyGap && nearby ? latestPeriodPoint(nearby, dates) : undefined;
+  const hasRequestedValue = weeklyGap ? weeklyPoint?.value !== undefined : !!chosenGap && !!nearby?.has(chosenGap.date);
+  const failure = chosenGap && collectionFailureDays(project, chosenGap.row.key).get(chosenGap.date);
+  const shownChannels = screen === "reactions" ? ["youtube", "instagram", "facebook", "tiktok"] :
+    screen === "interest" ? ["naver"] : screen === "reviews" ? ["blog"] : tracked.map(({ key }) => key);
+  const inferred = shownChannels.some((channel) => {
+    const failures = collectionFailureDays(project, channel);
+    return dates.some((date) => failures.get(date)?.inferred);
+  });
   const channelName = chosenGap ? ({ naver: "네이버", blog: "네이버", news: "네이버", youtube: "유튜브",
     instagram: "인스타그램", facebook: "페이스북", tiktok: "틱톡" }[chosenGap.row.key]) : undefined;
   const gapLabel = chosenGap ? [channelName, chosenGap.row.label, shortDate.format(new Date(chosenGap.date))].filter(Boolean).join(" · ") +
-    (hasRequestedValue ? " 자료 있음" : " 값이 비어 있음") : missingWeekly.length ? missingWeekly.join("·") + " 주간 표본이 없습니다." : "수집 자료 없음";
+    (weeklyGap ? hasRequestedValue ? " · 선택 기간 자료 있음" : " · 선택 기간 값이 비어 있음" :
+      hasRequestedValue ? " 자료 있음" : " 값이 비어 있음") : missingWeekly.length ? missingWeekly.join("·") + " 주간 표본이 없습니다." : "수집 자료 없음";
   const title = screen === "empty" ? "수집 자료 확인" : screen === "summary" ? "태그 요약" : PROJECT_METRIC_TABS.find(([id]) => id === screen)?.[1] ?? "";
   const request = requests?.tags.find((item) => item.tag === tag);
   const enabling = request?.phase === "enabling" || (!requests && query["켜기"] === "1" && !!tag);
@@ -189,20 +195,20 @@ function Metrics({ detail, screen, query }: { detail: Detail; screen: Screen; qu
   ] as const;
 
   const tabs = <ProjectTabs screen={screen} href={(page, day) => href(page, day, day ? chosenGap?.row.key : undefined)} gap={chosenGap?.date} />;
-  const failure = chosenGap && project.recentFailures?.find(({ channel, date, dataDate }) =>
-    channel === chosenGap.row.key && collectionDataDay(project, channel, date ?? project.lastFailedAt ?? "", dataDate) === chosenGap.date);
 
   if (screen === "empty") return <>
     <Title title={title} description={project.name} />
     {tabs}
+    {inferred && !failure?.inferred && <p className="muted">자료일 추정 · 실제 자료일이 없는 실패 기록은 실행일 전날을 기준으로 빈칸을 표시합니다.</p>}
     <div className={hasValues && !gap ? "notice" : "notice warn"}><strong>{!hasValues ? "선택 기간에 확인할 수집 자료가 없습니다." : gap ? "선택 기간에 비어 있는 값이 있습니다." : "채널별 자료 상태를 아래에서 확인합니다."}</strong></div>
     <div className="actions pulse-space"><Link className="btn alt" href={href(query["돌아가기"] === "반응" ? "reactions" : "summary")}>{query["돌아가기"] === "반응" ? "반응" : "요약"}으로 돌아가기</Link>{role === "admin" && <Link className="btn" href={"/online-pulse/admin/status" + (chosenGap ? "?" + new URLSearchParams({ 채널: chosenGap.row.key }) : "")}>수집 기록 보기</Link>}</div>
     {chosenGap && <section className="card stack pulse-space"><h2>{gapLabel}</h2>
-      <p>{hasRequestedValue ? "이 날짜의 자료가 있습니다." : failure?.status && !/[a-z]/i.test(failure.status) ? failure.status : failure ? "수집 실패 · 상세 사유 없음" : "수집 실패 사유가 기록되지 않았습니다."}</p>
-      <div className="pulse-days">{[-2, -1, 0, 1, 2].map((offset) => {
+      {failure && <p>수집 안 됨 · {failure.status || "상세 사유 없음"}{failure.inferred ? " · 자료일 추정" : ""}</p>}
+      {!failure && !weeklyGap && <p>{hasRequestedValue ? "이 날짜의 자료가 있습니다." : "수집 실패 사유가 기록되지 않았습니다."}</p>}
+      {weeklyGap ? <p>선택 기간 최신 주간 표본 · {weeklyPoint?.date && formatDate(weeklyPoint.date) + " · "}<Value value={weeklyPoint?.value} unit="건" /></p> : <div className="pulse-days">{[-2, -1, 0, 1, 2].map((offset) => {
         const day = addDays(chosenGap.date, offset);
         return <div key={day}><span>{formatDate(day)}</span><strong><Value value={nearby?.get(day)} unit={chosenGap.row.key === "naver" ? "점" : chosenGap.row.key === "youtube" ? "개" : "건"} /></strong></div>;
-      })}</div>
+      })}</div>}
     </section>}
     <section className="card stack pulse-space"><h2>채널별 빈칸 안내</h2>
       {tracked.map(({ id, key, label, days, weekly, enabled }) => {
@@ -230,6 +236,7 @@ function Metrics({ detail, screen, query }: { detail: Detail; screen: Screen; qu
       <Badge>{kind ?? "모든 값 종류"}</Badge><SampleBadge source={source} />
     </div>
     {tabs}
+    {inferred && <p className="muted">자료일 추정 · 실제 자료일이 없는 실패 기록은 실행일 전날을 기준으로 빈칸을 표시합니다.</p>}
     {firstCollection && provisional === undefined ? <div className="notice warn"><div><strong>{enabling ? "켜는 중 · 첫 정기 수집 대기" : "첫 정기 수집 대기"}</strong><p>#{tag}의 첫 정기 수집이 끝나면 값이 표시됩니다.</p></div></div> : !showScreen ? <div className="notice"><div><strong>선택한 값 종류의 지표가 이 화면에 없습니다.</strong><p><Link className="text-link" href={href("summary")}>태그 요약 보기</Link></p></div></div> :
       <div className="stack" id="tag-values">
         {screen === "summary" && <>

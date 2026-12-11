@@ -8,6 +8,7 @@ export type RatioToBaseline = { value: number | null; reason?: string; postWeeks
 export type CollectionState = {
   channel: string;
   lastSuccess: string | null;
+  lastSuccessDataDate?: string;
   lastFailure: string | null;
   lastFailureDataDate?: string;
   inferred?: boolean;
@@ -44,7 +45,7 @@ export type PulseProjectsFile = {
   baselineCards?: Record<string, { projectId?: string; dates: string[]; value?: number }>;
 };
 
-export type SeriesPoint = { date: string; value: number };
+export type SeriesPoint = { date: string; value: number; collectedAt?: string };
 export type PulseSeries = { channel: string; metric: string; term?: string; points: SeriesPoint[] };
 
 export type PulseHotPost = {
@@ -68,6 +69,7 @@ export type PulseProjectDetail = PulseProjectSummary & {
   hotPosts?: PulseHotPost[];
   language?: { value: null; note?: string };
   recentFailures?: { channel: string; status: string; date?: string; dataDate?: string; inferred?: boolean }[];
+  recentSuccesses?: { channel: string; date: string; dataDate?: string }[];
   notes?: string[];
   referenceNote?: string;
   monthlyReport?: {

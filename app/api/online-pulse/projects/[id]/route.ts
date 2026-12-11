@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requirePulseUser } from "@/lib/online-pulse/auth";
 import { projectAccess } from "@/lib/online-pulse/access";
-import { applyTagRequests, loadProjectDetail, loadProjectsFile } from "@/lib/online-pulse/store";
+import { applyTagRequests, loadProjectDetail, loadProjectsFile, mergeCollection } from "@/lib/online-pulse/store";
 
 import { decodePathSegment } from "@/lib/online-pulse/tags";
 
@@ -20,7 +20,8 @@ export async function GET(request: NextRequest, ctx: Ctx) {
     const list = await loadProjectsFile(gate.admin);
     const { data, source, uploadedAt } = await loadProjectDetail(gate.admin, id, list.source);
     if (!data) return NextResponse.json({ error: "프로젝트를 찾을 수 없습니다." }, { status: 404 });
-    const project = source === "live" ? await applyTagRequests(gate.admin, data) : data;
+    const detail = mergeCollection(data, list.data.projects.find((item) => item.id === id));
+    const project = source === "live" ? await applyTagRequests(gate.admin, detail) : detail;
     return NextResponse.json({ role: gate.role, source, uploadedAt, project, canEdit: gate.role === "admin" || access?.get(id) === "editor" });
   } catch (err) {
     console.error("[online-pulse/project]", err);

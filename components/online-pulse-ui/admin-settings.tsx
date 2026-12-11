@@ -17,14 +17,14 @@ export function AdminSettings({ mode }: { mode: Mode }) {
   const [version, setVersion] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
-    void pulseJson<PulseSettings>("/api/online-pulse/admin/settings", { signal: controller.signal })
+    void pulseJson<PulseSettings>("/api/online-pulse/admin/settings" + (mode === "assign" ? "?invites" : ""), { signal: controller.signal })
       .then((response) => {
         if (controller.signal.aborted) return;
         if (response.ok) setData(response.data);
         else setLoadError(true);
       }).catch(() => { if (!controller.signal.aborted) setLoadError(true); });
     return () => controller.abort();
-  }, [version]);
+  }, [mode, version]);
   return <>
   {mode === "assign" && data && <PeopleOverview data={data} />}
   <section className="card stack">
@@ -43,6 +43,12 @@ function PeopleOverview({ data }: { data: PulseSettings }) {
         return <div key={role}><dt>{role === "editor" ? "편집자" : "열람자"}</dt>
           <dd>{data.assignments ? ids.length ? ids.map((id) => names.get(id) ?? "이름 미확인").join(", ") : "배정 없음" : <Missing />}</dd></div>;
       })}</dl>
+    {data.inviteStatusesUnavailable && <p role="status">초대 후 첫 로그인 상태를 불러오지 못했습니다.</p>}
+    {!!data.invitedPeople?.length && <div className="details stack"><h3>허브 초대 상태</h3>
+      {data.invitedPeople.map(({ id, name, status }) => <div className="between" key={id}>
+        <span>{name}</span><Badge tone={status === "before" ? "warn" : "good"}>{status === "before" ? "초대 후 첫 로그인 전" : "초대 후 첫 로그인 완료"}</Badge>
+      </div>)}
+    </div>}
     {file?.projects.map(({ id, name }) => {
       const assigned = data.assignments?.filter((row) => row.project_id === id);
       return <div className="details stack" key={id}><div className="between"><strong>{name}</strong><Badge>{assigned ? assigned.length + "명 배정" : "배정 미확인"}</Badge></div>
