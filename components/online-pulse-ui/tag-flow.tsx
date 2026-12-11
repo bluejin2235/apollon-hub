@@ -12,10 +12,10 @@ type Screen = "new" | "pending" | "check" | "enable" | "delete";
 const STEPS = ["요청 저장", "시험 수집", "잡힌 건수 확인", "켜기"];
 const LABELS = ["네이버 블로그 검색 결과", "유튜브 영상", "시험 수집의 표본 건수"];
 
-function Steps({ current }: { current: number }) {
+function Steps({ current, failed = false }: { current: number; failed?: boolean }) {
   return <div className="steps" aria-label="태그 수집 진행">{STEPS.map((step, index) => (
     <Fragment key={step}>{index > 0 && <span className="line" />}
-      <span className={index === current ? "current" : index < current ? "done" : undefined} aria-current={index === current ? "step" : undefined}>{step}</span>
+      <span className={index === current ? "current" : index < current ? "done" : undefined} aria-current={index === current ? "step" : undefined}>{failed && index === current ? "시험 수집 실패" : step}</span>
     </Fragment>
   ))}</div>;
 }
@@ -46,7 +46,7 @@ function Confirm({ tag, project, deleting, back, busy, error, submit }: {
       <Mark name="warning" tone="warn" />
       <h2 id="dialog-title">{deleting ? "이 태그를 삭제할까요?" : "이 태그를 켤까요?"}</h2>
       <div className="details"><strong>#{tag}</strong><p>{project}{!deleting && " · 잡힌 건수 확인 완료"}</p></div>
-      <p>{deleting ? "삭제하면 다음 수집에서 제외됩니다. 이 동작은 되돌릴 수 없습니다." : "켜면 다음 정기 수집에 포함됩니다."}</p>
+      <p>{deleting ? "삭제하면 다음 수집에서 제외됩니다. 이 동작은 되돌릴 수 없습니다." : "켜면 다음 정기 수집에 포함됩니다. 이 동작은 되돌릴 수 없습니다."}</p>
       <div className="actions">
         {busy ? <button className="btn alt" disabled>돌아가기</button> : <Link className="btn alt" href={back}>{deleting ? "그대로 두기" : "돌아가기"}</Link>}
         <button className="btn danger" disabled={busy} onClick={submit}>{deleting ? "태그 삭제" : "태그 켜기"}</button>
@@ -108,12 +108,21 @@ function Flow({ detail, screen, tag, fromAdmin }: { detail: Detail; screen: Scre
   </>;
   if (!states || states.error) return <p role="status">{states?.error || "태그 요청을 불러오는 중"}</p>;
   const ready = request?.phase === "checked";
+  const failed = request?.phase === "failed";
   if (screen === "delete" && (request?.phase === "enabled" || request?.phase === "enabling" || (!request && projectTags(project).includes(tag)))) return <>
     <Title title="수집 태그" description={project.name + " · 프로젝트 설정"} />
     <section className="card stack"><h2>태그 상태</h2><div className="between rule"><strong>#{tag}</strong><Badge tone="tint">{request?.phase === "enabling" ? "켜는 중" : "켜짐"}</Badge></div></section>
     <Confirm tag={tag} project={project.name} deleting back={settings} busy={busy} error={error} submit={() => void save("delete", tag)} />
   </>;
   if (!request || screen === "delete") return <p role="status">이 태그의 요청을 진행할 수 없습니다. <Link className="text-link" href={root}>프로젝트로</Link></p>;
+  if (screen === "pending" && failed) return <>
+    <Steps current={1} failed /><Title title="시험 수집 실패" description={project.name + " · #" + tag} />
+    <div className="notice warn"><p>시험 수집에 성공한 채널이 없습니다. 태그를 다시 요청할 수 있습니다.</p></div>
+    <section className="card stack accrual pulse-accrual"><h2>요청 진행</h2><ol>
+      <li><strong>{formatDate(request.requestedAt, "time")}</strong><span>요청 저장 완료</span></li>
+      <li className="next-accrual"><strong>{formatDate(request.checkedAt, "time") || "수집 시각 미확인"}</strong><span>시험 수집 실패</span></li>
+    </ol><div className="actions"><Link className="btn alt" href={base + "/check"}>시험 수집 결과 보기</Link><Link className="btn" href={root + "/tags/new"}>다시 요청하기</Link></div></section>
+  </>;
   if (screen === "pending") return <>
     <Steps current={ready ? 2 : 1} /><Title title={ready ? "시험 수집이 끝났습니다" : request.phase === "pending" ? "시험 수집을 기다리는 중" : "태그 요청 진행"} description={project.name + " · #" + tag} />
     <div className={ready ? "notice" : "notice waiting"}><div><strong>{ready ? "시험 수집 완료" : "태그 요청을 저장했습니다"}</strong><p>{ready ? "채널별로 잡힌 건수를 확인해 주세요." : "다음 수집 때 채널별 건수를 확인합니다."}</p></div></div>
@@ -130,7 +139,7 @@ function Flow({ detail, screen, tag, fromAdmin }: { detail: Detail; screen: Scre
     <Confirm tag={tag} project={project.name} deleting={false} back={base + "/check"} busy={busy} error={error} submit={() => void save("enable", tag)} />
   </>;
   return <>
-    <Steps current={request.phase === "pending" ? 1 : 2} /><Title title="잡힌 건수를 확인해 주세요" description={<>{ "#" + tag} · {formatDate(request.checkedAt, "time") || <Missing />}</>} />
+    <Steps current={request.phase === "pending" || failed ? 1 : 2} failed={failed} /><Title title={failed ? "시험 수집 실패" : "잡힌 건수를 확인해 주세요"} description={<>{ "#" + tag} · {formatDate(request.checkedAt, "time") || <Missing />}</>} />
     <div className="grid pulse-form">
       <section className="card stack"><h2>채널별로 잡힌 건수</h2><Counts counts={request.counts} /></section>
       <section className="card stack"><Mark name={ready ? "check" : "calendar"} tone={ready ? "good" : undefined} />

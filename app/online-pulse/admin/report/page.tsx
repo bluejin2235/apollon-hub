@@ -6,7 +6,7 @@ import { useRef, useState } from "react";
 import { Badge, Channel, formatDate, Missing, SampleBadge, Title, ValueLegend, VALUE_KINDS } from "@/components/online-pulse-ui/base";
 import { ProjectData, type Detail } from "@/components/online-pulse-ui/project-data";
 import { usePulse } from "@/lib/online-pulse/client";
-import { average, collectionDataDay, dailyTotals, methodVersion, periodOptions, projectMetricPoints, selectedInterest, selectedInterestExplanation, weekEnding } from "@/lib/online-pulse/period";
+import { average, collectionFailureDays, dailyTotals, methodVersion, periodOptions, projectMetricPoints, selectedInterest, selectedInterestExplanation, weekEnding } from "@/lib/online-pulse/period";
 import { projectPath, projectTags } from "@/lib/online-pulse/tags";
 
 const metrics = [
@@ -38,17 +38,9 @@ function Report({ detail, selector }: { detail: Detail; selector: React.ReactNod
   const end = dates.includes(selectedEnd) ? selectedEnd : dates[0];
   const days = end ? weekEnding(end) : [];
   const period = end ? `${formatDate(days[0])} ~ ${formatDate(end)}` : null;
-  const youtubeRecord = project.collection?.find(({ channel }) => channel === "youtube");
-  const failures = [...(project.recentFailures ?? [])];
-  if (youtubeRecord?.lastFailure) failures.push({ channel: "youtube", date: youtubeRecord.lastFailure, dataDate: youtubeRecord.lastFailureDataDate, status: "" });
-  const confirmedFailures = new Set(failures.flatMap(({ channel, date, dataDate }) => {
-    const timestamp = date ?? project.lastFailedAt;
-    const day = channel === "youtube" && timestamp ? collectionDataDay(project, channel, timestamp, dataDate, tag) : undefined;
-    return day ? [day] : [];
-  }));
-  const missed = days.filter((date) => confirmedFailures.has(date) &&
-    !channels.some(({ id, points }) => id === "youtube" && points.has(date)));
-  const waiting = !!tag && project.enabledTags?.includes(tag) && !channels.some(({ points }) => points.size) &&
+  const confirmedFailures = collectionFailureDays(project, "youtube");
+  const missed = days.filter((date) => confirmedFailures.has(date));
+  const waiting = !missed.length && !!tag && project.enabledTags?.includes(tag) && !channels.some(({ points }) => points.size) &&
     !projectMetricPoints(project, "naver", "daily_blog_results", tag).size &&
     !projectMetricPoints(project, "naver", "weekly_search_interest", tag).size;
   const summary = new URLSearchParams();

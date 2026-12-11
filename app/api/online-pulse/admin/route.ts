@@ -36,8 +36,7 @@ export async function GET(request: NextRequest) {
         ...project,
         collection: collection.map((state) => ({
           ...state,
-          lastFailureDataDate: state.lastFailure
-            ? collectionDataDay(detail, state.channel, state.lastFailure, state.lastFailureDataDate) : undefined,
+          lastFailureDataDate: collectionDataDay(detail, state.channel, state.lastFailure ?? "", state.lastFailureDataDate),
           inferred: state.lastFailureDataDate === undefined
         })),
         recentFailures

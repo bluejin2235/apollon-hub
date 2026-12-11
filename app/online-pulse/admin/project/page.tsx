@@ -6,7 +6,7 @@ import { Badge, formatDate, Mark, Missing, SampleBadge, Title } from "@/componen
 import { ProjectData, useTagRequests, type Detail } from "@/components/online-pulse-ui/project-data";
 import { methodVersion } from "@/lib/online-pulse/period";
 import { usePulse } from "@/lib/online-pulse/client";
-import { projectPath, projectTags, tagPath } from "@/lib/online-pulse/tags";
+import { projectPath, projectTags, tagName, tagPath } from "@/lib/online-pulse/tags";
 
 function Settings({ detail }: { detail: Detail }) {
   const { project, source } = detail;
@@ -31,7 +31,7 @@ function Settings({ detail }: { detail: Detail }) {
         {tags.length ? tags.map((tag) => {
           const phase = requests?.tags.find((request) => request.tag === tag)?.phase;
           if (phase === "deleted") return null;
-          const status = phase === "enabling" ? "켜는 중" : phase === "deleting" ? "삭제 대기" : phase === "enabled" || project.enabledTags?.includes(tag) ? "켜짐" : "";
+          const status = phase === "enabling" ? "켜는 중" : phase === "deleting" ? "삭제 대기" : phase === "enabled" || project.enabledTags?.includes(tag) || project.workTags?.some((name) => tagName(name) === tag) ? "켜짐" : "";
           return <div className="between rule" key={tag}><strong>#{tag}</strong>{status ? <Badge tone={status === "켜짐" ? "good" : "tint"}>{status}</Badge> : <Missing />}
             {editable && requests && !requests.error && (!phase || phase === "enabled" || phase === "enabling") && <Link className="btn danger-outline" href={tagPath(project.id, tag) + "/delete?" + new URLSearchParams({ 관리: "1" })}>삭제 확인</Link>}
           </div>;

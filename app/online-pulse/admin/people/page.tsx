@@ -11,6 +11,7 @@ function Invite({ onInvited }: { onInvited: () => void }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [temporary, setTemporary] = useState("");
+  const [invited, setInvited] = useState<{ name: string; email: string }>();
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -23,6 +24,7 @@ function Invite({ onInvited }: { onInvited: () => void }) {
     setBusy(true);
     setMessage("");
     setTemporary("");
+    setInvited(undefined);
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) { setMessage("허브 세션이 만료되었습니다."); return; }
@@ -34,6 +36,7 @@ function Invite({ onInvited }: { onInvited: () => void }) {
       if (result.ok && result.data.temporaryPassword) {
         form.reset();
         setTemporary(result.data.temporaryPassword);
+        setInvited({ name: String(fields.get("name") ?? "").trim(), email });
         onInvited();
         setMessage("허브 계정을 만들었습니다. 임시 비밀번호를 복사해 초대받은 사람에게 전달하세요.");
       } else setMessage(result.status === 409 || result.status === 422 ? "이미 등록된 회사 메일인지 확인해 주세요." : "허브 초대를 완료하지 못했습니다.");
@@ -59,6 +62,10 @@ function Invite({ onInvited }: { onInvited: () => void }) {
       <label className="stack">소속<input className="field" name="department" required maxLength={80} /></label>
       <div><button className="btn" disabled={busy}>사람 초대</button></div>
     </form>
+    {invited && <div className="details"><h3>최근 초대한 사람</h3>
+      <p><strong>{invited.name}</strong> · {invited.email} · 계정 생성 완료</p>
+      <p className="muted">임시 비밀번호 전달 필요</p>
+    </div>}
     {temporary && <div><button className="btn alt" type="button" onClick={() => void copy()}>임시 비밀번호 복사</button></div>}
     {message && <p role="status">{message}</p>}
   </section>;

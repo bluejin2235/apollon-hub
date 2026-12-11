@@ -118,6 +118,8 @@ function Metrics({ detail, screen, query }: { detail: Detail; screen: Screen; qu
   const interest = daily("naver", "daily_search_interest");
   const reviews = daily("naver", "daily_blog_results");
   const likes = daily("youtube", "daily_likes");
+  const provisional = screen === "reactions" && show(1) && (!end || end === addDays(today, -1))
+    ? projectMetricPoints(project, "youtube", "daily_likes", tag, true).get(today) : undefined;
   const interestAverage = average(interest.map(({ value }) => value));
   const calculation = selectedInterest(project, tag, end);
   const dailyInterest = points("naver", "daily_search_interest");
@@ -188,7 +190,7 @@ function Metrics({ detail, screen, query }: { detail: Detail; screen: Screen; qu
 
   const tabs = <ProjectTabs screen={screen} href={(page, day) => href(page, day, day ? chosenGap?.row.key : undefined)} gap={chosenGap?.date} />;
   const failure = chosenGap && project.recentFailures?.find(({ channel, date, dataDate }) =>
-    channel === chosenGap.row.key && collectionDataDay(project, channel, date ?? project.lastFailedAt ?? "", dataDate, tag) === chosenGap.date);
+    channel === chosenGap.row.key && collectionDataDay(project, channel, date ?? project.lastFailedAt ?? "", dataDate) === chosenGap.date);
 
   if (screen === "empty") return <>
     <Title title={title} description={project.name} />
@@ -228,7 +230,7 @@ function Metrics({ detail, screen, query }: { detail: Detail; screen: Screen; qu
       <Badge>{kind ?? "모든 값 종류"}</Badge><SampleBadge source={source} />
     </div>
     {tabs}
-    {firstCollection ? <div className="notice warn"><div><strong>{enabling ? "켜는 중 · 첫 정기 수집 대기" : "첫 정기 수집 대기"}</strong><p>#{tag}의 첫 정기 수집이 끝나면 값이 표시됩니다.</p></div></div> : !showScreen ? <div className="notice"><div><strong>선택한 값 종류의 지표가 이 화면에 없습니다.</strong><p><Link className="text-link" href={href("summary")}>태그 요약 보기</Link></p></div></div> :
+    {firstCollection && provisional === undefined ? <div className="notice warn"><div><strong>{enabling ? "켜는 중 · 첫 정기 수집 대기" : "첫 정기 수집 대기"}</strong><p>#{tag}의 첫 정기 수집이 끝나면 값이 표시됩니다.</p></div></div> : !showScreen ? <div className="notice"><div><strong>선택한 값 종류의 지표가 이 화면에 없습니다.</strong><p><Link className="text-link" href={href("summary")}>태그 요약 보기</Link></p></div></div> :
       <div className="stack" id="tag-values">
         {screen === "summary" && <>
           {(show(0) || show(1)) && <div className="grid columns">
@@ -260,7 +262,10 @@ function Metrics({ detail, screen, query }: { detail: Detail; screen: Screen; qu
           </section>
         </>}
         {screen === "reactions" && <>
-          {show(1) && <div className="grid split"><div className="stack"><ChartCard title="유튜브 일별 좋아요" days={likes} unit="개" reaction />{(gap || !hasValues || missingWeekly.length > 0) && <GapNotice />}</div>
+          {show(1) && <div className="grid split"><div className="stack"><ChartCard title="유튜브 일별 좋아요" days={likes} unit="개" reaction />{provisional !== undefined && <div className="details between">
+              <span>{formatDate(today)} 오전 <Badge tone="tint">임시</Badge></span>
+              <strong><Value value={provisional} unit="개" /></strong><span className="muted">합계 제외</span>
+            </div>}{(gap || !hasValues || missingWeekly.length > 0) && <GapNotice />}</div>
             <div className="stack"><MetricCard title="유튜브 좋아요" value={likesTotal} unit="개" kind={1}><p>{likesNote}</p>{likesSnapshot !== undefined && <p>최근 영상 표본 좋아요 <Value value={likesSnapshot} unit="개" /></p>}</MetricCard>
               <section className="card stack"><div className="between"><Channel id="instagram" /><Kind index={1} /></div><h2>표본 지수 <Value value={instagram} unit="점" /></h2><p>게시물 표본 <Value value={instagramPosts} unit="건" /></p><p className="muted">인스타그램 표본 지수는 대표 배수 계산에서 제외합니다.</p></section>
             </div>

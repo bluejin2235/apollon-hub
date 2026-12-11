@@ -10,7 +10,9 @@ export default function OnlinePulseHome() {
   const { file, source, role, loading, error } = usePulse();
   const baselineWords = file?.baselineWords ?? [];
   const projects = file?.projects ?? [];
-  const failed = projects.filter(({ collection }) => collection?.some(({ latest }) => latest === "failure"));
+  const failed = projects.flatMap(({ id, name, collection }) => (collection ?? [])
+    .filter(({ latest }) => latest === "failure")
+    .map(({ channel, lastFailureDataDate }) => ({ id, name, channel, dataDate: lastFailureDataDate })));
   const lastSuccess = projects.reduce<string | null>((latest, { lastCollectedAt }) =>
     lastCollectedAt && (!latest || Date.parse(lastCollectedAt) > Date.parse(latest)) ? lastCollectedAt : latest, null);
   const lastSuccessText = formatDate(lastSuccess, "time");
@@ -25,7 +27,12 @@ export default function OnlinePulseHome() {
         <>
           {failed.length ? (
             <div className="upcoming between">
-              <span className="row"><Icon name="warning" /><strong>최근 수집 실패 · {failed.map(({ name }) => name).join(" · ")}</strong> <SampleBadge source={source} /></span>
+              <div className="stack">
+                <span className="row"><Icon name="warning" /><strong>최근 수집 실패</strong> <SampleBadge source={source} /></span>
+                <ul>{failed.map(({ id, name, channel, dataDate }) => <li key={id + ":" + channel}>
+                  {name} · {collectionChannels.find(([key]) => key === channel)?.[1] ?? "기타 채널"} · {dataDate ? formatDate(dataDate) + " 자료 없음" : "자료일 미확인"}
+                </li>)}</ul>
+              </div>
               {role === "admin" ? <Link className="text-link" href="/online-pulse/admin/status">수집 기록 보기</Link> : null}
             </div>
           ) : null}

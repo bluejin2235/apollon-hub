@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { Badge, formatDate, Missing, SampleBadge, Title, ProjectTabs, VALUE_KINDS } from "@/components/online-pulse-ui/base";
 import { ProjectData, useTagRequests, type Detail } from "@/components/online-pulse-ui/project-data";
 import { pulseJson } from "@/lib/online-pulse/client";
-import { decodePathSegment, projectPath, projectTags, tagPath, type TagRequest } from "@/lib/online-pulse/tags";
+import { decodePathSegment, projectPath, projectTags, tagName, tagPath, type TagRequest } from "@/lib/online-pulse/tags";
 import { addDays, periodOptions } from "@/lib/online-pulse/period";
 import type { PulseProjectDetail } from "@/lib/online-pulse/types";
 
@@ -96,7 +96,7 @@ function ProjectView({ data, query }: { data: Detail; query: Query }) {
             {tags.map((name) => (
               <label className="tag-choice" key={name}>
                 <input type="radio" name="태그" value={name} checked={tag === name} onChange={() => { setTag(name); setEnd(""); }} />
-                <span>#{name} · {statuses.get(name) ?? (project.enabledTags?.includes(name) ? "켜짐" : "상태 미확인")}</span>
+                <span>#{name} · {statuses.get(name) ?? ((project.enabledTags?.includes(name) || project.workTags?.some((tag) => tagName(tag) === name)) ? "켜짐" : "상태 미확인")}</span>
               </label>
             ))}
             {editable ? <Link className="btn alt" href={root + "/tags/new"}>+ 추가</Link> : null}

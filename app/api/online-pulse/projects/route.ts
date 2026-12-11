@@ -3,7 +3,7 @@ import { requirePulseUser } from "@/lib/online-pulse/auth";
 import { projectAccess } from "@/lib/online-pulse/access";
 import { legacyCollection, loadProjectDetails, loadProjectsFile } from "@/lib/online-pulse/store";
 
-import { addDays, baselineWeek, tagInterest, todayInSeoul, weekEnding } from "@/lib/online-pulse/period";
+import { addDays, baselineWeek, collectionDataDay, tagInterest, todayInSeoul, weekEnding } from "@/lib/online-pulse/period";
 
 export const runtime = "nodejs";
 
@@ -44,7 +44,15 @@ export async function GET(request: NextRequest) {
       }));
       data.projects = data.projects.map((project) => {
         const detail = details?.get(project.id);
-        return detail ? { ...project, collection: project.collection?.length ? project.collection : legacyCollection(detail), interestCalculation: tagInterest(detail, "") } : project;
+        const collection = project.collection?.length ? project.collection : detail ? legacyCollection(detail) : [];
+        return {
+          ...project,
+          collection: collection.map((state) => ({
+            ...state,
+            lastFailureDataDate: collectionDataDay(detail ?? project, state.channel, state.lastFailure ?? "", state.lastFailureDataDate)
+          })),
+          interestCalculation: detail ? tagInterest(detail, "") : undefined
+        };
       });
     } else {
       data.baselineWords = undefined;

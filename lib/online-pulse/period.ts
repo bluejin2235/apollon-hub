@@ -10,56 +10,74 @@ export const seoulDay = (timestamp: number) => new Date(timestamp + 9 * 3600000)
 export const todayInSeoul = () => seoulDay(Date.now());
 export const weekEnding = (end: string) => Array.from({ length: 7 }, (_, index) => addDays(end, index - 6));
 
-export function metricPoints(project: PulseProjectDetail, channel: string, metric: string, term = "") {
+const dailyCollectionMetrics = new Set(["daily_search_interest", "daily_blog_results", "daily_likes", "ig_posts_merged", "news_total"]);
+const dailyCollectionChannels = new Set(["naver", "blog", "news", "youtube", "instagram"]);
+
+function metricTerms(project: PulseProjectDetail, metric: string, tag: string) {
+  if (tag) return [tag];
+  const keywords = [...new Set((project.keywords ?? []).map(tagName).filter(Boolean))];
+  const weekly = metric === "weekly_index_last" || metric === "weekly_search_interest";
+  return [...new Set(["", ...(weekly ? [tagName(project.id)] : []), ...(keywords.length === 1 ? keywords : [])])];
+}
+
+export function metricPoints(project: PulseProjectDetail, channel: string, metric: string, term = "", onlyToday = false) {
   const today = todayInSeoul();
   const source = metric === "daily_blog_results" ? "blog" : channel;
-  const failedDays = new Set((project.recentFailures ?? [])
-    .filter((entry) => entry.channel === source)
-    .flatMap((entry) => validDay(entry.dataDate) ? [entry.dataDate] : []));
+  const failedDays = dailyCollectionMetrics.has(metric) ? collectionFailureDays(project, source) : undefined;
   return new Map((project.series ?? [])
     .filter((entry) => entry.channel === channel && entry.metric === metric && tagName(entry.term ?? "") === term)
     .flatMap(({ points }) => points)
-    .filter(({ date, value }) => validDay(date) && date < today && (!["daily_search_interest", "daily_blog_results", "daily_likes", "ig_posts_merged", "news_total"].includes(metric) || !failedDays.has(date)) && Number.isFinite(value) && value >= 0)
+    .filter(({ date, value }) => validDay(date) && (onlyToday ? date === today : date < today) &&
+      !failedDays?.has(date) && Number.isFinite(value) && value >= 0)
     .map(({ date, value }) => [date, value]));
 }
 
-export function projectMetricPoints(project: PulseProjectDetail, channel: string, metric: string, tag: string) {
-  const exact = metricPoints(project, channel, metric, tag);
-  if (tag || exact.size) return exact;
-  const terms = [...new Set((project.keywords ?? []).map(tagName).filter(Boolean))];
-  const term = metric === "weekly_index_last" || metric === "weekly_search_interest" ? project.id :
-    terms.length === 1 ? terms[0] : "";
-  return term ? metricPoints(project, channel, metric, term) : exact;
+export function projectMetricPoints(project: PulseProjectDetail, channel: string, metric: string, tag: string, onlyToday = false) {
+  for (const term of metricTerms(project, metric, tag)) {
+    const points = metricPoints(project, channel, metric, term, onlyToday);
+    if (points.size) return points;
+  }
+  return new Map<string, number>();
 }
 
-export function collectionDataDay(project: PulseProjectDetail, channel: string, timestamp: string, explicit?: string, tag?: string) {
+export function collectionDataDay(project: PulseProjectDetail, channel: string, timestamp: string, explicit?: string) {
   if (validDay(explicit)) return explicit;
-  if (channel === "facebook" || channel === "tiktok") return undefined;
+  if (!dailyCollectionChannels.has(channel)) return undefined;
   const time = Date.parse(timestamp);
   if (!Number.isFinite(time)) return undefined;
+  const explicitDay = project.recentFailures?.find((failure) => failure.channel === channel &&
+    validDay(failure.dataDate) && Date.parse(failure.date ?? project.lastFailedAt ?? "") === time)?.dataDate ??
+    project.collection?.find((state) => state.channel === channel && validDay(state.lastFailureDataDate) &&
+      Date.parse(state.lastFailure ?? "") === time)?.lastFailureDataDate;
+  if (explicitDay) return explicitDay;
   const day = addDays(seoulDay(time), -1);
   if (validDay(project.collectStart) && day < project.collectStart ||
       validDay(project.collectEnd) && day > project.collectEnd) return undefined;
-  const metrics: Record<string, string[]> = {
-    naver: ["daily_search_interest"], blog: ["daily_blog_results"], news: ["news_total"],
-    youtube: ["daily_likes", "yt_likes", "yt_posts"], instagram: ["ig_posts_merged"]
-  };
-  const observed = (project.series ?? []).some(({ metric, term, points }) =>
-    metrics[channel]?.includes(metric) && (tag === undefined || !tag || tagName(term ?? "") === tag) &&
-    points.some((point) => point.date === day && Number.isFinite(point.value) && point.value >= 0));
-  return metrics[channel] && !observed ? day : undefined;
+  return day;
+}
+
+export function collectionFailureDays(project: PulseProjectDetail, channel: string) {
+  const days = new Set<string>();
+  for (const failure of project.recentFailures ?? []) {
+    if (failure.channel !== channel) continue;
+    const day = collectionDataDay(project, channel, failure.date ?? project.lastFailedAt ?? "", failure.dataDate);
+    if (day) days.add(day);
+  }
+  for (const state of project.collection ?? []) {
+    if (state.channel !== channel) continue;
+    const day = collectionDataDay(project, channel, state.lastFailure ?? "", state.lastFailureDataDate);
+    if (day) days.add(day);
+  }
+  return days;
 }
 
 export function periodOptions(project: PulseProjectDetail, tag: string) {
   const today = todayInSeoul();
-  const terms = [...new Set((project.keywords ?? []).map(tagName).filter(Boolean))];
-  const dates = (project.series ?? []).filter(({ term, metric }) => {
-    const name = tagName(term ?? "");
-    if (tag) return name === tag;
-    const weekly = metric === "weekly_search_interest" || metric === "weekly_index_last";
-    return !name || (weekly ? name === project.id : terms.length === 1 && name === terms[0]);
-  }).flatMap(({ metric, points }) => points.flatMap(({ date }) =>
-    validDay(date) ? [metric === "weekly_search_interest" ? addDays(date, 6) : date] : []));
+  const dates = (project.series ?? [])
+    .filter(({ term, metric }) => metricTerms(project, metric, tag).includes(tagName(term ?? "")))
+    .flatMap(({ metric, points }) => points.flatMap(({ date }) =>
+      validDay(date) ? [metric === "weekly_search_interest" ? addDays(date, 6) : date] : []));
+  if (project.channels.includes("youtube")) dates.push(...collectionFailureDays(project, "youtube"));
   const collecting = project.status === "수집 중" || project.status === "곧 종료";
   if (collecting) dates.push(addDays(today, -1));
   return [...new Set(dates.filter((date) => date < today))].sort().reverse();
