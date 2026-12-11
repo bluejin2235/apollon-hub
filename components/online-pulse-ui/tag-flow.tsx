@@ -8,6 +8,8 @@ import { ProjectData, tagsApi, useTagRequests, type Detail } from "./project-dat
 import { pulseJson } from "@/lib/online-pulse/client";
 import { decodePathSegment, projectPath, projectTags, tagName, tagPath, TRIAL_CHANNELS, type TrialCounts } from "@/lib/online-pulse/tags";
 
+type TrialChannel = (typeof TRIAL_CHANNELS)[number];
+
 type Screen = "new" | "pending" | "check" | "enable" | "delete";
 const STEPS = ["요청 저장", "시험 수집", "잡힌 건수 확인", "켜기"];
 const LABELS = ["네이버 블로그 검색 결과", "유튜브 영상", "시험 수집의 표본 건수"];
@@ -20,15 +22,21 @@ function Steps({ current, failed = false }: { current: number; failed?: boolean 
   ))}</div>;
 }
 
-function Counts({ counts, compact = false }: { counts?: TrialCounts; compact?: boolean }) {
-  return compact ? <dl className="facts">{TRIAL_CHANNELS.map((id) => (
-    <div key={id}><dt><Channel id={id} /></dt><dd>{counts?.[id] == null ? <Missing /> : counts[id].toLocaleString("ko-KR") + "건"}</dd></div>
-  ))}</dl> : TRIAL_CHANNELS.map((id, index) => (
-    <div className="between rule" key={id}>
-      <div className="stack"><Channel id={id} /><span className="muted">{LABELS[index]}</span></div>
-      <div className="row"><Badge tone="tint">{VALUE_KINDS[0]}</Badge><strong className="big">{counts?.[id] == null ? "" : counts[id].toLocaleString("ko-KR") + "건"}</strong>{counts?.[id] == null && <Missing />}</div>
-    </div>
-  ));
+function Counts({ counts, targets, compact = false }: { counts?: TrialCounts; targets: TrialChannel[]; compact?: boolean }) {
+  const rows = targets.map((id) => {
+    const count = counts?.[id];
+    const value = count == null ? "결과 없음" : count.toLocaleString("ko-KR") + "건";
+    return compact ? <div key={id}><dt><Channel id={id} /></dt><dd>{value}</dd></div> :
+      <div className="between rule" key={id}>
+        <div className="stack"><Channel id={id} /><span className="muted">{LABELS[TRIAL_CHANNELS.indexOf(id)]}</span></div>
+        <div className="row"><Badge tone="tint">{VALUE_KINDS[0]}</Badge><strong className="big">{value}</strong></div>
+      </div>;
+  });
+  const excluded = TRIAL_CHANNELS.filter((id) => !targets.includes(id));
+  return <>
+    {targets.length ? compact ? <dl className="facts">{rows}</dl> : rows : <p>시험 수집 대상 채널이 없습니다.</p>}
+    {excluded.length > 0 && <div className="pulse-wrap"><span className="muted">시험 수집 대상 아님</span>{excluded.map((id) => <Channel id={id} key={id} />)}</div>}
+  </>;
 }
 
 function Confirm({ tag, project, deleting, back, busy, error, submit }: {
@@ -58,6 +66,7 @@ function Confirm({ tag, project, deleting, back, busy, error, submit }: {
 
 function Flow({ detail, screen, tag, fromAdmin }: { detail: Detail; screen: Screen; tag: string; fromAdmin: boolean }) {
   const { project, source } = detail;
+  const targets = TRIAL_CHANNELS.filter((id) => project.channels.includes(id));
   const router = useRouter();
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -94,7 +103,7 @@ function Flow({ detail, screen, tag, fromAdmin }: { detail: Detail; screen: Scre
       <section className="card stack"><h2>태그 정보</h2>
         <form className="stack" onSubmit={(event: FormEvent<HTMLFormElement>) => { event.preventDefault(); void save("request", tagName(name)); }}>
           <label className="stack"><strong>태그 이름</strong><input className="field" value={name} onChange={(event) => setName(event.target.value)} required maxLength={41} /></label>
-          <div className="stack"><h3>확인할 채널</h3><div className="pulse-wrap">{TRIAL_CHANNELS.map((id) => <Channel id={id} key={id} />)}</div>
+          <div className="stack"><h3>확인할 채널</h3>{targets.length ? <div className="pulse-wrap">{targets.map((id) => <Channel id={id} key={id} />)}</div> : <p>시험 수집 대상 채널이 없습니다.</p>}
             <p className="muted small">페이스북·틱톡은 주간 사람 표본이라 태그 건수를 따로 잡지 않습니다.</p>
           </div>
           <div className="actions"><Link className="btn alt" href={root}>돌아가기</Link><button className="btn" disabled={busy || !tagName(name)}>요청 저장</button></div>
@@ -135,13 +144,13 @@ function Flow({ detail, screen, tag, fromAdmin }: { detail: Detail; screen: Scre
   </>;
   if (screen === "enable" && ready) return <>
     <Steps current={3} /><Title title="태그" description={project.name + " · #" + tag} />
-    <section className="card stack"><h2>시험 건수</h2><Counts counts={request.counts} compact /></section>
+    <section className="card stack"><h2>시험 건수</h2><Counts counts={request.counts} targets={targets} compact /></section>
     <Confirm tag={tag} project={project.name} deleting={false} back={base + "/check"} busy={busy} error={error} submit={() => void save("enable", tag)} />
   </>;
   return <>
     <Steps current={request.phase === "pending" || failed ? 1 : 2} failed={failed} /><Title title={failed ? "시험 수집 실패" : "잡힌 건수를 확인해 주세요"} description={<>{ "#" + tag} · {formatDate(request.checkedAt, "time") || <Missing />}</>} />
     <div className="grid pulse-form">
-      <section className="card stack"><h2>채널별로 잡힌 건수</h2><Counts counts={request.counts} /></section>
+      <section className="card stack"><h2>채널별로 잡힌 건수</h2><Counts counts={request.counts} targets={targets} /></section>
       <section className="card stack"><Mark name={ready ? "check" : "calendar"} tone={ready ? "good" : undefined} />
         <h2>{request.phase === "failed" ? "시험 수집 실패" : request.checkedAt ? "시험 수집 완료" : "시험 수집 대기"}</h2>
         <p>페이스북·틱톡은 주간 사람 표본이라 태그 건수를 따로 잡지 않습니다.</p>

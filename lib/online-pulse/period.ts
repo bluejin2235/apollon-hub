@@ -26,12 +26,13 @@ function metricTerms(project: PulseProjectDetail, metric: string, tag: string) {
 
 export function metricPoints(project: PulseProjectDetail, channel: string, metric: string, term = "", onlyToday = false) {
   const today = todayInSeoul();
-  const failedDays = isDailyMetric(metric) ? collectionFailureDays(project, collectionSource(channel, metric)) : undefined;
+  const failedDays = collectionFailureDays(project, collectionSource(channel, metric));
+  const daily = isDailyMetric(metric);
   return new Map((project.series ?? [])
     .filter((entry) => entry.channel === channel && entry.metric === metric && tagName(entry.term ?? "") === term)
     .flatMap(({ points }) => points)
     .filter(({ date, value }) => validDay(date) && (onlyToday ? date === today : date < today) &&
-      !failedDays?.has(date) && validMetricValue(value))
+      !(daily ? failedDays.has(date) : failedDays.get(date)?.inferred === false) && validMetricValue(value))
     .map(({ date, value }) => [date, value]));
 }
 
@@ -41,6 +42,16 @@ export function projectMetricPoints(project: PulseProjectDetail, channel: string
     if (points.size) return points;
   }
   return new Map<string, number>();
+}
+
+export function inferredMetricGaps(project: PulseProjectDetail, channel: string, metric: string, tag: string) {
+  const failures = collectionFailureDays(project, collectionSource(channel, metric));
+  const terms = metricTerms(project, metric, tag);
+  return new Set((project.series ?? [])
+    .filter((entry) => entry.channel === channel && entry.metric === metric && terms.includes(tagName(entry.term ?? "")))
+    .flatMap(({ points }) => points)
+    .filter(({ date, value }) => failures.get(date)?.inferred && validMetricValue(value))
+    .map(({ date }) => date));
 }
 
 export function collectionDataDay(project: PulseProjectDetail, channel: string, timestamp: string, explicit?: string) {

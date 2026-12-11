@@ -6,7 +6,7 @@ import { Badge, Channel, formatDate, Missing, SampleBadge, Title, ValueLegend, V
 import { ChartValues } from "@/components/online-pulse-ui/chart-values";
 import { ProjectData, type Detail } from "@/components/online-pulse-ui/project-data";
 import { usePulse } from "@/lib/online-pulse/client";
-import { addDays, average, metricPoints, periodOptions, projectMetricPoints, selectedInterest, selectedInterestExplanation, todayInSeoul, validDay, weekEnding } from "@/lib/online-pulse/period";
+import { addDays, average, inferredMetricGaps, metricPoints, periodOptions, projectMetricPoints, selectedInterest, selectedInterestExplanation, todayInSeoul, validDay, weekEnding } from "@/lib/online-pulse/period";
 import { tagName } from "@/lib/online-pulse/tags";
 
 const number = (value: number) => value.toLocaleString("ko-KR", { maximumFractionDigits: 2 });
@@ -48,6 +48,8 @@ function Comparison({ detail, curve, words, initialWord }: { detail: Detail; cur
   const baselineWord = selectedWord || project.monthlyReport?.baselineWord || words[0] || "";
   const interest = projectMetricPoints(project, "naver", "daily_search_interest", "");
   const baseline = baselineWord ? metricPoints(project, "naver", "daily_baseline_interest", tagName(baselineWord)) : new Map<string, number>();
+  const interestGaps = inferredMetricGaps(project, "naver", "daily_search_interest", "");
+  const baselineGaps = baselineWord ? inferredMetricGaps(project, "naver", "daily_baseline_interest", tagName(baselineWord)) : undefined;
   const optionsForPeriod = periodOptions(project, "", baseline.keys());
   const [selectedEnd, setSelectedEnd] = useState("");
   const end = optionsForPeriod.includes(selectedEnd) ? selectedEnd : optionsForPeriod[0];
@@ -99,8 +101,8 @@ function Comparison({ detail, curve, words, initialWord }: { detail: Detail; cur
         ]} />}
         <div className="pulse-wrap"><span className="row"><i className="pulse-key" />{project.name}</span><span className="row"><i className="pulse-key secondary" />{baselineWord || "기준어"}</span>{missing && <Missing />}</div>
         {missing && <div className="pulse-days">{dates.map((date, index) => projectValues[index] === undefined || baselineValues[index] === undefined ? (
-          <div key={date}><span>{shortDate.format(new Date(date))}</span>{projectValues[index] === undefined && <span>{project.name} <Missing /></span>}
-            {baselineValues[index] === undefined && <span>{baselineWord || "기준어"} <Missing /></span>}</div>
+          <div key={date}><span>{shortDate.format(new Date(date))}</span>{projectValues[index] === undefined && <span>{project.name} {interestGaps.has(date) ? "자료일 추정으로 빈칸" : <Missing />}</span>}
+            {baselineValues[index] === undefined && <span>{baselineWord || "기준어"} {baselineGaps?.has(date) ? "자료일 추정으로 빈칸" : <Missing />}</span>}</div>
         ) : null)}</div>}
       </section>
     </div>

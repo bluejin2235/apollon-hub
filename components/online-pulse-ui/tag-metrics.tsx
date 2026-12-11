@@ -156,8 +156,8 @@ function Metrics({ detail, screen, query }: { detail: Detail; screen: Screen; qu
   const nearby = chosenGap ? points(chosenGap.row.id, chosenGap.row.metric) : undefined;
   const weeklyGap = chosenGap?.row.metric === "weekly_top_posts";
   const weeklyPoint = weeklyGap && nearby ? latestPeriodPoint(nearby, dates) : undefined;
-  const hasRequestedValue = weeklyGap ? weeklyPoint?.value !== undefined : !!chosenGap && !!nearby?.has(chosenGap.date);
   const failure = chosenGap && collectionFailureDays(project, chosenGap.row.key).get(chosenGap.date);
+  const hasRequestedValue = weeklyGap ? !failure && weeklyPoint?.value !== undefined : !!chosenGap && !!nearby?.has(chosenGap.date);
   const shownChannels = screen === "reactions" ? ["youtube", "instagram", "facebook", "tiktok"] :
     screen === "interest" ? ["naver"] : screen === "reviews" ? ["blog"] : tracked.map(({ key }) => key);
   const inferred = shownChannels.some((channel) => {
@@ -205,7 +205,7 @@ function Metrics({ detail, screen, query }: { detail: Detail; screen: Screen; qu
     {chosenGap && <section className="card stack pulse-space"><h2>{gapLabel}</h2>
       {failure && <p>수집 안 됨 · {failure.status || "상세 사유 없음"}{failure.inferred ? " · 자료일 추정" : ""}</p>}
       {!failure && !weeklyGap && <p>{hasRequestedValue ? "이 날짜의 자료가 있습니다." : "수집 실패 사유가 기록되지 않았습니다."}</p>}
-      {weeklyGap ? <p>선택 기간 최신 주간 표본 · {weeklyPoint?.date && formatDate(weeklyPoint.date) + " · "}<Value value={weeklyPoint?.value} unit="건" /></p> : <div className="pulse-days">{[-2, -1, 0, 1, 2].map((offset) => {
+      {weeklyGap ? !failure && <p>선택 기간 최신 주간 표본 · {weeklyPoint?.date && formatDate(weeklyPoint.date) + " · "}<Value value={weeklyPoint?.value} unit="건" /></p> : <div className="pulse-days">{[-2, -1, 0, 1, 2].map((offset) => {
         const day = addDays(chosenGap.date, offset);
         return <div key={day}><span>{formatDate(day)}</span><strong><Value value={nearby?.get(day)} unit={chosenGap.row.key === "naver" ? "점" : chosenGap.row.key === "youtube" ? "개" : "건"} /></strong></div>;
       })}</div>}
@@ -214,13 +214,16 @@ function Metrics({ detail, screen, query }: { detail: Detail; screen: Screen; qu
       {tracked.map(({ id, key, label, days, weekly, enabled }) => {
         const missing = days.filter(({ value }) => value === undefined);
         const manual = id === "facebook" || id === "tiktok";
+        const failures = manual ? collectionFailureDays(project, key) : undefined;
+        const weeklyFailures = dates.filter((date) => failures?.has(date));
         const reason = !enabled ? "프로젝트에서 채널을 켜지 않았습니다." :
           weekly !== undefined ? "주간 자료가 있습니다." :
-          manual ? "사람이 확인한 주간 표본이 아직 없습니다." :
+          manual ? weeklyFailures.length ? "" : "사람이 확인한 주간 표본이 아직 없습니다." :
           !days.some(({ value }) => value !== undefined) ? "선택 기간에 해당 지표가 들어오지 않았습니다." :
           missing.length ? "아래 날짜의 값이 비어 있습니다." :
           "선택한 일별 값이 모두 있습니다.";
-        return <div className="between rule" key={id + label}><div><Channel id={id} /> · {label}</div><div><p>{(manual ? weekly === undefined : !days.length || missing.length > 0) && weekly === undefined && <Missing />} {reason}</p>
+        return <div className="between rule" key={id + label}><div><Channel id={id} /> · {label}</div><div>{reason && <p>{(manual ? weekly === undefined : !days.length || missing.length > 0) && <Missing />} {reason}</p>}
+          {weeklyFailures.length > 0 && <div className="pulse-wrap">{weeklyFailures.map((date) => <Link key={date} className="text-link" href={href("empty", date, key)}>{shortDate.format(new Date(date))} · 수집 안 됨</Link>)}</div>}
           {enabled && <div className="pulse-wrap">{missing.map(({ date }) => <Link key={date} className="text-link" href={href("empty", date, key)} aria-current={chosenGap?.date === date && chosenGap.row.key === key ? "true" : undefined}>{shortDate.format(new Date(date))}</Link>)}</div>}
         </div></div>;
       })}
