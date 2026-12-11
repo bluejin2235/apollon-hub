@@ -41,7 +41,10 @@ export function ProjectCard({ project, source }: { project: PulseProjectSummary;
   const representative = ratio.value ?? project.ratioToBaseline.value;
   const value = representative == null ? undefined : `${representative.toLocaleString("ko-KR", { maximumFractionDigits: 2 })}배`;
   const open = formatDate(project.openDate);
-  const weeks = project.ratioToBaseline.postWeeksUsed;
+  const weekDates = saved ? project.ratioToBaseline.postWeekDates : ratio.postWeekDates;
+  const weeks = weekDates?.length || (saved ? project.ratioToBaseline.postWeeksUsed : ratio.weeks);
+  const weekNote = (weeks != null ? weeks + "주 집계" : "집계 주수 미확인") +
+    " (" + (weekDates?.length ? weekDates.join(", ") : "날짜는 수집기 연동 후 표시") + ")";
   const tone = project.status === "수집 중" ? "good" : ["곧 종료", "설정 오류"].includes(project.status) ? "warn" : undefined;
   return (
     <SearchCard
@@ -49,7 +52,7 @@ export function ProjectCard({ project, source }: { project: PulseProjectSummary;
       status={<Badge tone={tone}>{project.status}</Badge>}
       description={open ? `오픈 ${open}` : <Missing />}
       value={value}
-      note={saved ? (weeks != null ? weeks + "주 집계" : "집계 주수 미확인") + " (날짜는 수집기 연동 후 표시)" : interestExplanation(ratio)}
+      note={saved || value !== undefined ? weekNote : interestExplanation(ratio)}
       period={!saved && ratio.postStart && ratio.postEnd ? "공개 후 " + formatDate(ratio.postStart) + " ~ " + formatDate(ratio.postEnd) : undefined}
       href={projectHref(project.id)}
       linkLabel="프로젝트 보기"

@@ -3,7 +3,7 @@
 export type PulseStatus = "준비" | "수집 중" | "곧 종료" | "종료" | "참고" | "설정 오류";
 export type PulseChannel = "instagram" | "naver" | "youtube";
 
-export type RatioToBaseline = { value: number | null; reason?: string; postWeeksUsed?: number };
+export type RatioToBaseline = { value: number | null; reason?: string; postWeeksUsed?: number; postWeekDates?: string[] };
 
 export type CollectionState = {
   channel: string;
@@ -68,8 +68,8 @@ export type PulseProjectDetail = PulseProjectSummary & {
   series?: PulseSeries[];
   hotPosts?: PulseHotPost[];
   language?: { value: null; note?: string };
-  recentFailures?: { channel: string; status: string; date?: string; dataDate?: string; inferred?: boolean }[];
-  recentSuccesses?: { channel: string; date: string; dataDate?: string }[];
+  recentFailures?: { channel: string; metric?: string; status: string; date?: string; dataDate?: string; inferred?: boolean }[];
+  recentSuccesses?: { channel: string; metric?: string; date: string; dataDate?: string }[];
   notes?: string[];
   referenceNote?: string;
   monthlyReport?: {

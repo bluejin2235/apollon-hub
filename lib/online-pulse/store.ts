@@ -67,7 +67,8 @@ export function cleanSummary(raw: unknown): PulseProjectSummary | null {
     ratioToBaseline: {
       value: num(rb.value),
       reason: str(rb.reason, 120) ?? undefined,
-      postWeeksUsed: num(rb.postWeeksUsed) ?? undefined
+      postWeeksUsed: num(rb.postWeeksUsed) ?? undefined,
+      postWeekDates: Array.isArray(rb.postWeekDates) ? rb.postWeekDates.filter(validDay) : undefined
     },
     lastCollectedAt: str(r.lastCollectedAt, 40),
     lastFailedAt: str(r.lastFailedAt, 40),
@@ -80,8 +81,38 @@ export function cleanSummary(raw: unknown): PulseProjectSummary | null {
 const INSTAGRAM_AGGREGATE_METRICS = new Set(["daily_sample_index", "ig_posts_merged", "ig_likes_merged", "ig_comments_merged"]);
 
 const collectionChannel = (channel: string) => channel === "datalab" ? "naver" : channel;
+const collectionMetric = (value: unknown) => {
+  if (typeof value !== "string" || !/^[a-z0-9_]{1,40}$/.test(value)) return undefined;
+  return value === "blog_total" || value === "blog_tag_total" ? "daily_blog_results" : value;
+};
 const timestamp = (value: unknown) => typeof value === "string" &&
   value.length <= 40 && Number.isFinite(Date.parse(value)) ? value : null;
+
+function cleanFailures(raw: Record<string, unknown>, lastFailedAt: string | null) {
+  function clean(item: unknown) {
+    const failure = obj(item);
+    const channel = str(failure.channel, 20);
+    const date = failure.date ?? lastFailedAt;
+    if (!channel || typeof date !== "string" || !Number.isFinite(Date.parse(date))) return [];
+    const rawReason = str(failure.reason ?? failure.status, 120);
+    const localized = rawReason && /^[가-힣0-9 (),·.\s-]+$/.test(rawReason) ? rawReason : undefined;
+    return [{
+      channel: collectionChannel(channel), metric: collectionMetric(failure.metric), date,
+      status: localized ?? "상세 실패 사유 없음",
+      dataDate: validDay(failure.dataDate) ? failure.dataDate : undefined,
+      inferred: failure.inferred === true ? true : undefined
+    }];
+  }
+  const failures = asArr(raw.recentFailures).flatMap(clean);
+  const attempts = asArr(raw.collectionAttempts).flatMap(clean).filter(({ metric }) => metric);
+  const eventKey = ({ channel, date, dataDate }: (typeof failures)[number]) =>
+    JSON.stringify([channel, Date.parse(date), dataDate]);
+  const scopedEvents = new Set(attempts.map(eventKey));
+  return [
+    ...failures.filter((failure) => failure.metric || !scopedEvents.has(eventKey(failure))),
+    ...attempts
+  ];
+}
 
 function cleanCollection(raw: unknown): CollectionState[] {
   return asArr(raw).flatMap((item) => {
@@ -212,22 +243,13 @@ export function cleanDetail(raw: unknown): PulseProjectDetail | null {
         ];
       }),
     language: { value: null, note: str(obj(r.language).note, 200) ?? undefined },
-    recentFailures: asArr(r.recentFailures).flatMap((item) => {
-      const failure = obj(item);
-      const channel = str(failure.channel, 20);
-      const date = failure.date ?? base.lastFailedAt;
-      const rawReason = str(failure.reason ?? failure.status, 120);
-      const localized = rawReason && /^[가-힣0-9 (),·.\s-]+$/.test(rawReason) ? rawReason : undefined;
-      const status = localized ?? "상세 실패 사유 없음";
-      return channel && typeof date === "string" && Number.isFinite(Date.parse(date))
-        ? [{ channel: collectionChannel(channel), date, status, dataDate: validDay(failure.dataDate) ? failure.dataDate : undefined,
-          inferred: failure.inferred === true ? true : undefined }] : [];
-    }),
+    recentFailures: cleanFailures(r, base.lastFailedAt),
     recentSuccesses: asArr(r.recentSuccesses).flatMap((item) => {
-      const { channel, date, dataDate } = obj(item);
+      const { channel, metric, date, dataDate } = obj(item);
       const at = timestamp(date);
       return typeof channel === "string" && /^[a-z_]{1,20}$/.test(channel) && at
-        ? [{ channel: collectionChannel(channel), date: at, dataDate: validDay(dataDate) ? dataDate : undefined }] : [];
+        ? [{ channel: collectionChannel(channel), metric: collectionMetric(metric), date: at,
+          dataDate: validDay(dataDate) ? dataDate : undefined }] : [];
     }),
     notes: asArr(r.notes)
       .filter((n): n is string => typeof n === "string")

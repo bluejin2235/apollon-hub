@@ -26,7 +26,7 @@ function metricTerms(project: PulseProjectDetail, metric: string, tag: string) {
 
 export function metricPoints(project: PulseProjectDetail, channel: string, metric: string, term = "", onlyToday = false) {
   const today = todayInSeoul();
-  const failedDays = collectionFailureDays(project, collectionSource(channel, metric));
+  const failedDays = collectionFailureDays(project, collectionSource(channel, metric), metric);
   const daily = isDailyMetric(metric);
   return new Map((project.series ?? [])
     .filter((entry) => entry.channel === channel && entry.metric === metric && tagName(entry.term ?? "") === term)
@@ -45,7 +45,7 @@ export function projectMetricPoints(project: PulseProjectDetail, channel: string
 }
 
 export function inferredMetricGaps(project: PulseProjectDetail, channel: string, metric: string, tag: string) {
-  const failures = collectionFailureDays(project, collectionSource(channel, metric));
+  const failures = collectionFailureDays(project, collectionSource(channel, metric), metric);
   const terms = metricTerms(project, metric, tag);
   return new Set((project.series ?? [])
     .filter((entry) => entry.channel === channel && entry.metric === metric && terms.includes(tagName(entry.term ?? "")))
@@ -60,47 +60,56 @@ export function collectionDataDay(project: PulseProjectDetail, channel: string, 
   if (!Number.isFinite(time)) return undefined;
   const explicitDay = explicitFailureDay(project, channel, time);
   if (explicitDay) return explicitDay;
-  if (!dailyCollectionChannels.has(channel)) return undefined;
+  return inferredFailureDay(project, channel, time);
+}
+
+function inferredFailureDay(project: PulseProjectDetail, channel: string, time: number) {
+  if (!Number.isFinite(time) || !dailyCollectionChannels.has(channel)) return undefined;
   const day = addDays(seoulDay(time), -1);
   if (validDay(project.collectStart) && day < project.collectStart ||
       validDay(project.collectEnd) && day > project.collectEnd) return undefined;
   return day;
 }
 
-function explicitFailureDay(project: PulseProjectDetail, channel: string, time: number) {
+function explicitFailureDay(project: PulseProjectDetail, channel: string, time: number, metric?: string) {
   return project.recentFailures?.find((failure) => failure.channel === channel &&
+    (!metric || !failure.metric || failure.metric === metric) &&
     !failure.inferred && validDay(failure.dataDate) && Date.parse(failure.date ?? project.lastFailedAt ?? "") === time)?.dataDate ??
     project.collection?.find((state) => state.channel === channel && !state.inferred && validDay(state.lastFailureDataDate) &&
       Date.parse(state.lastFailure ?? "") === time)?.lastFailureDataDate;
 }
 
-export function collectionFailureDays(project: PulseProjectDetail, channel: string) {
+export function collectionFailureDays(project: PulseProjectDetail, channel: string, metric?: string) {
   const days = new Map<string, { inferred: boolean; status?: string }>();
   const states = project.collection?.filter((state) => state.channel === channel) ?? [];
+  const failures = project.recentFailures?.filter((failure) => failure.channel === channel) ?? [];
+  const recentSuccesses = project.recentSuccesses?.filter((success) => success.channel === channel) ?? [];
   const successes = new Map<number, string | undefined>();
   for (const success of [
     ...states.map(({ lastSuccess, lastSuccessDataDate }) => ({ date: lastSuccess ?? "", dataDate: lastSuccessDataDate })),
-    ...(project.recentSuccesses ?? []).filter((success) => success.channel === channel)
+    ...recentSuccesses.filter((success) => !metric || !success.metric || success.metric === metric)
   ]) {
     const at = Date.parse(success.date);
     if (Number.isFinite(at)) successes.set(at, success.dataDate ?? successes.get(at));
   }
 
-  function record(timestamp: string, dataDate?: string, inferred?: boolean, status?: string) {
+  function record(timestamp: string, dataDate?: string, inferred?: boolean, status?: string, failedMetric?: string) {
     const time = Date.parse(timestamp);
-    const explicit = !inferred && validDay(dataDate) ? dataDate : explicitFailureDay(project, channel, time);
-    const day = explicit ?? collectionDataDay(project, channel, timestamp);
+    const explicit = !inferred && validDay(dataDate) ? dataDate : explicitFailureDay(project, channel, time, failedMetric ?? metric);
+    const day = explicit ?? inferredFailureDay(project, channel, time);
     if (!day) return;
 
     // 명시된 자료일은 이후 같은 채널 성공 기록의 자료일이 일치할 때만 복구한다.
     // 구형 기록은 해당 일자의 값에 이후 같은 채널 성공 실행의 수집 시각이 있어야 복구한다.
     // 다음 날 정상 수집이나 기존 값의 존재만 확인되면 추정일을 빈칸으로 둔다.
-    const recovered = [...successes].some(([at, successDay]) => {
+    const recovered = (failedMetric && recentSuccesses.some((success) => success.metric === failedMetric &&
+      success.dataDate === day && Date.parse(success.date) > time)) || [...successes].some(([at, successDay]) => {
       if (!(at > time)) return false;
-      if (explicit) return successDay === explicit;
+      if (explicit && !failedMetric) return successDay === explicit;
       if (validDay(successDay) && successDay !== day) return false;
-      return project.series?.some(({ channel: id, metric, points }) => isDailyMetric(metric) &&
-        collectionSource(id, metric) === channel && points.some(({ date, value, collectedAt }) =>
+      return project.series?.some(({ channel: id, metric: pointMetric, points }) =>
+        (failedMetric ? pointMetric === failedMetric : isDailyMetric(pointMetric)) &&
+        collectionSource(id, pointMetric) === channel && points.some(({ date, value, collectedAt }) =>
           date === day && validMetricValue(value) && !!collectedAt?.includes("T") && Date.parse(collectedAt) === at));
     });
     if (recovered) return;
@@ -108,10 +117,14 @@ export function collectionFailureDays(project: PulseProjectDetail, channel: stri
     days.set(day, { inferred: !explicit && (previous?.inferred ?? true), status: status ?? previous?.status });
   }
 
-  for (const failure of project.recentFailures ?? []) {
-    if (failure.channel === channel) record(failure.date ?? project.lastFailedAt ?? "", failure.dataDate, failure.inferred, failure.status);
+  for (const failure of failures) {
+    if (metric && failure.metric && failure.metric !== metric) continue;
+    record(failure.date ?? project.lastFailedAt ?? "", failure.dataDate, failure.inferred, failure.status, failure.metric);
   }
   for (const state of states) {
+    if (failures.some((failure) => failure.metric &&
+      Date.parse(failure.date ?? project.lastFailedAt ?? "") === Date.parse(state.lastFailure ?? "") &&
+      (!state.lastFailureDataDate || !failure.dataDate || failure.dataDate === state.lastFailureDataDate))) continue;
     record(state.lastFailure ?? "", state.lastFailureDataDate, state.inferred);
   }
   return days;
@@ -188,7 +201,7 @@ export function average(values: (number | undefined)[]) {
 }
 
 export function tagInterest(project: PulseProjectDetail, term: string): {
-  start?: string; end?: string; pre?: number; post?: number; weeks?: number; postStart?: string; postEnd?: string; value?: number; reason?: string;
+  start?: string; end?: string; pre?: number; post?: number; weeks?: number; postWeekDates?: string[]; postStart?: string; postEnd?: string; value?: number; reason?: string;
 } {
   const points = projectMetricPoints(project, "naver", "weekly_search_interest", term);
   if (!validDay(project.openDate)) return { reason: "첫 공개일이 없습니다." };
@@ -208,7 +221,10 @@ export function tagInterest(project: PulseProjectDetail, term: string): {
   const post = average(after.map(({ value }) => value));
   const weeks = after.length;
   const lastWeek = after.at(-1)?.week;
-  const postPeriod = { postStart: after[0]?.week, postEnd: lastWeek ? addDays(lastWeek, 6) : undefined };
+  const postPeriod = {
+    postStart: after[0]?.week, postEnd: lastWeek ? addDays(lastWeek, 6) : undefined,
+    postWeekDates: after.map(({ week }) => week)
+  };
   const pre = baseline.every((value) => value !== undefined) ? average(baseline) : undefined;
   if (pre === undefined) return { ...period, ...postPeriod, post, weeks, reason: "첫 공개 전 12주의 검색 관심 자료가 충분하지 않습니다." };
   if (!pre) return { ...period, ...postPeriod, pre, post, weeks, reason: "첫 공개 전 평균이 0이라 나눌 수 없습니다." };
