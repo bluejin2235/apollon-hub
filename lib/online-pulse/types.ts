@@ -68,7 +68,7 @@ export type PulseProjectDetail = PulseProjectSummary & {
   series?: PulseSeries[];
   hotPosts?: PulseHotPost[];
   language?: { value: null; note?: string };
-  recentFailures?: { channel: string; metric?: string; status: string; date?: string; dataDate?: string; inferred?: boolean }[];
+  recentFailures?: { channel: string; metric?: string; term?: string; status: string; date?: string; dataDate?: string; inferred?: boolean }[];
   recentSuccesses?: { channel: string; metric?: string; date: string; dataDate?: string }[];
   notes?: string[];
   referenceNote?: string;

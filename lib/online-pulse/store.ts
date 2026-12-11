@@ -98,6 +98,7 @@ function cleanFailures(raw: Record<string, unknown>, lastFailedAt: string | null
     const localized = rawReason && /^[가-힣0-9 (),·.\s-]+$/.test(rawReason) ? rawReason : undefined;
     return [{
       channel: collectionChannel(channel), metric: collectionMetric(failure.metric), date,
+      term: str(failure.term, 40) ?? undefined,
       status: localized ?? "상세 실패 사유 없음",
       dataDate: validDay(failure.dataDate) ? failure.dataDate : undefined,
       inferred: failure.inferred === true ? true : undefined

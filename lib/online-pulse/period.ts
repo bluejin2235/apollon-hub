@@ -26,7 +26,7 @@ function metricTerms(project: PulseProjectDetail, metric: string, tag: string) {
 
 export function metricPoints(project: PulseProjectDetail, channel: string, metric: string, term = "", onlyToday = false) {
   const today = todayInSeoul();
-  const failedDays = collectionFailureDays(project, collectionSource(channel, metric), metric);
+  const failedDays = collectionFailureDays(project, collectionSource(channel, metric), metric, term);
   const daily = isDailyMetric(metric);
   return new Map((project.series ?? [])
     .filter((entry) => entry.channel === channel && entry.metric === metric && tagName(entry.term ?? "") === term)
@@ -45,13 +45,14 @@ export function projectMetricPoints(project: PulseProjectDetail, channel: string
 }
 
 export function inferredMetricGaps(project: PulseProjectDetail, channel: string, metric: string, tag: string) {
-  const failures = collectionFailureDays(project, collectionSource(channel, metric), metric);
-  const terms = metricTerms(project, metric, tag);
-  return new Set((project.series ?? [])
-    .filter((entry) => entry.channel === channel && entry.metric === metric && terms.includes(tagName(entry.term ?? "")))
-    .flatMap(({ points }) => points)
-    .filter(({ date, value }) => failures.get(date)?.inferred && validMetricValue(value))
-    .map(({ date }) => date));
+  return new Set(metricTerms(project, metric, tag).flatMap((term) => {
+    const failures = collectionFailureDays(project, collectionSource(channel, metric), metric, term);
+    return (project.series ?? [])
+      .filter((entry) => entry.channel === channel && entry.metric === metric && tagName(entry.term ?? "") === term)
+      .flatMap(({ points }) => points)
+      .filter(({ date, value }) => failures.get(date)?.inferred && validMetricValue(value))
+      .map(({ date }) => date);
+  }));
 }
 
 export function collectionDataDay(project: PulseProjectDetail, channel: string, timestamp: string, explicit?: string) {
@@ -71,15 +72,21 @@ function inferredFailureDay(project: PulseProjectDetail, channel: string, time: 
   return day;
 }
 
-function explicitFailureDay(project: PulseProjectDetail, channel: string, time: number, metric?: string) {
+function explicitFailureDay(project: PulseProjectDetail, channel: string, time: number, metric?: string, term?: string) {
   return project.recentFailures?.find((failure) => failure.channel === channel &&
     (!metric || !failure.metric || failure.metric === metric) &&
+    matchesFailureTerm(failure.term, term) &&
     !failure.inferred && validDay(failure.dataDate) && Date.parse(failure.date ?? project.lastFailedAt ?? "") === time)?.dataDate ??
     project.collection?.find((state) => state.channel === channel && !state.inferred && validDay(state.lastFailureDataDate) &&
       Date.parse(state.lastFailure ?? "") === time)?.lastFailureDataDate;
 }
 
-export function collectionFailureDays(project: PulseProjectDetail, channel: string, metric?: string) {
+function matchesFailureTerm(failedTerm?: string, term?: string) {
+  const scopedTerm = tagName(failedTerm ?? "");
+  return term === undefined || !scopedTerm || scopedTerm === term;
+}
+
+export function collectionFailureDays(project: PulseProjectDetail, channel: string, metric?: string, term?: string) {
   const days = new Map<string, { inferred: boolean; status?: string }>();
   const states = project.collection?.filter((state) => state.channel === channel) ?? [];
   const failures = project.recentFailures?.filter((failure) => failure.channel === channel) ?? [];
@@ -93,23 +100,24 @@ export function collectionFailureDays(project: PulseProjectDetail, channel: stri
     if (Number.isFinite(at)) successes.set(at, success.dataDate ?? successes.get(at));
   }
 
-  function record(timestamp: string, dataDate?: string, inferred?: boolean, status?: string, failedMetric?: string) {
+  function record(timestamp: string, dataDate?: string, inferred?: boolean, status?: string, failedMetric?: string, failedTerm?: string) {
     const time = Date.parse(timestamp);
-    const explicit = !inferred && validDay(dataDate) ? dataDate : explicitFailureDay(project, channel, time, failedMetric ?? metric);
+    const explicit = !inferred && validDay(dataDate) ? dataDate : explicitFailureDay(project, channel, time, failedMetric ?? metric, failedTerm ?? term);
     const day = explicit ?? inferredFailureDay(project, channel, time);
     if (!day) return;
 
     // 명시된 자료일은 이후 같은 채널 성공 기록의 자료일이 일치할 때만 복구한다.
     // 구형 기록은 해당 일자의 값에 이후 같은 채널 성공 실행의 수집 시각이 있어야 복구한다.
     // 다음 날 정상 수집이나 기존 값의 존재만 확인되면 추정일을 빈칸으로 둔다.
-    const recovered = (failedMetric && recentSuccesses.some((success) => success.metric === failedMetric &&
+    const recovered = (!failedTerm && failedMetric && recentSuccesses.some((success) => success.metric === failedMetric &&
       success.dataDate === day && Date.parse(success.date) > time)) || [...successes].some(([at, successDay]) => {
       if (!(at > time)) return false;
       if (explicit && !failedMetric) return successDay === explicit;
       if (validDay(successDay) && successDay !== day) return false;
-      return project.series?.some(({ channel: id, metric: pointMetric, points }) =>
+      return project.series?.some(({ channel: id, metric: pointMetric, term: pointTerm, points }) =>
         (failedMetric ? pointMetric === failedMetric : isDailyMetric(pointMetric)) &&
-        collectionSource(id, pointMetric) === channel && points.some(({ date, value, collectedAt }) =>
+        collectionSource(id, pointMetric) === channel && matchesFailureTerm(failedTerm, tagName(pointTerm ?? "")) &&
+        points.some(({ date, value, collectedAt }) =>
           date === day && validMetricValue(value) && !!collectedAt?.includes("T") && Date.parse(collectedAt) === at));
     });
     if (recovered) return;
@@ -119,7 +127,9 @@ export function collectionFailureDays(project: PulseProjectDetail, channel: stri
 
   for (const failure of failures) {
     if (metric && failure.metric && failure.metric !== metric) continue;
-    record(failure.date ?? project.lastFailedAt ?? "", failure.dataDate, failure.inferred, failure.status, failure.metric);
+    const failedTerm = tagName(failure.term ?? "") || undefined;
+    if (!matchesFailureTerm(failedTerm, term)) continue;
+    record(failure.date ?? project.lastFailedAt ?? "", failure.dataDate, failure.inferred, failure.status, failure.metric, failedTerm);
   }
   for (const state of states) {
     if (failures.some((failure) => failure.metric &&
