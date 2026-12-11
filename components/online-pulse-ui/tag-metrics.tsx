@@ -95,11 +95,12 @@ function Metrics({ detail, screen, query }: { detail: Detail; screen: Screen; qu
   if (kind) context.set("값", kind);
   if (end) context.set("끝", end);
   if (query["켜기"] === "1") context.set("켜기", "1");
+  const returnToReactions = screen === "reactions" || (screen === "empty" && query["돌아가기"] === "반응");
   const href = (page: string, day?: string, channel?: string) => {
     const params = new URLSearchParams(context);
     if (day) params.set("누락", day);
     if (channel) params.set("채널", channel);
-    if (page === "empty" && screen === "reactions") params.set("돌아가기", "반응");
+    if (page === "empty" && returnToReactions) params.set("돌아가기", "반응");
     return root + (page ? "/" + page : "") + (params.size ? "?" + params : "");
   };
 
@@ -201,7 +202,7 @@ function Metrics({ detail, screen, query }: { detail: Detail; screen: Screen; qu
     {tabs}
     {inferred && !failure?.inferred && <p className="muted">자료일 추정 · 실제 자료일이 없는 실패 기록은 실행일 전날을 기준으로 빈칸을 표시합니다.</p>}
     <div className={hasValues && !gap ? "notice" : "notice warn"}><strong>{!hasValues ? "선택 기간에 확인할 수집 자료가 없습니다." : gap ? "선택 기간에 비어 있는 값이 있습니다." : "채널별 자료 상태를 아래에서 확인합니다."}</strong></div>
-    <div className="actions pulse-space"><Link className="btn alt" href={href(query["돌아가기"] === "반응" ? "reactions" : "summary")}>{query["돌아가기"] === "반응" ? "반응" : "요약"}으로 돌아가기</Link>{role === "admin" && <Link className="btn" href={"/online-pulse/admin/status" + (chosenGap ? "?" + new URLSearchParams({ 채널: chosenGap.row.key }) : "")}>수집 기록 보기</Link>}</div>
+    <div className="actions pulse-space"><Link className="btn alt" href={href(returnToReactions ? "reactions" : "summary")}>{returnToReactions ? "반응" : "요약"}으로 돌아가기</Link>{role === "admin" && <Link className="btn" href={"/online-pulse/admin/status" + (chosenGap ? "?" + new URLSearchParams({ 채널: chosenGap.row.key }) : "")}>수집 기록 보기</Link>}</div>
     {chosenGap && <section className="card stack pulse-space"><h2>{gapLabel}</h2>
       {failure && <p>수집 안 됨 · {failure.status || "상세 사유 없음"}{failure.inferred ? " · 자료일 추정" : ""}</p>}
       {!failure && !weeklyGap && <p>{hasRequestedValue ? "이 날짜의 자료가 있습니다." : "수집 실패 사유가 기록되지 않았습니다."}</p>}

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, use, useState } from "react";
+import { Fragment, use, useState, useSyncExternalStore } from "react";
 import { Badge, Channel, formatDate, Missing, SampleBadge, Title, ValueLegend, VALUE_KINDS } from "@/components/online-pulse-ui/base";
 import { ChartValues } from "@/components/online-pulse-ui/chart-values";
 import { ProjectData, type Detail } from "@/components/online-pulse-ui/project-data";
@@ -11,6 +11,14 @@ import { tagName } from "@/lib/online-pulse/tags";
 
 const number = (value: number) => value.toLocaleString("ko-KR", { maximumFractionDigits: 2 });
 const shortDate = new Intl.DateTimeFormat("ko-KR", { month: "long", day: "numeric", timeZone: "Asia/Seoul" });
+
+function subscribeToHash(onChange: () => void) {
+  window.addEventListener("hashchange", onChange);
+  return () => window.removeEventListener("hashchange", onChange);
+}
+
+const isCurveHash = () => window.location.hash === "#curve";
+const getServerCurve = () => false;
 
 function Value({ value, unit }: { value?: number; unit: string }) {
   return value === undefined ? <Missing /> : <>{number(value)}{unit}</>;
@@ -121,7 +129,7 @@ export default function ComparePage({ searchParams }: { searchParams: Promise<Re
   const query = use(searchParams);
   const { file, loading } = usePulse();
   const [selected, setSelected] = useState(query["프로젝트"] ?? "");
-  const [curve, setCurve] = useState(false);
+  const curve = useSyncExternalStore(subscribeToHash, isCurveHash, getServerCurve);
   const projects = file?.projects ?? [];
   const id = projects.find((project) => project.id === selected)?.id || projects.find(({ name }) => name === "노원달빛산책")?.id || projects[0]?.id;
   return <>
@@ -131,8 +139,8 @@ export default function ComparePage({ searchParams }: { searchParams: Promise<Re
       {projects.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
     </select></label>}
     <nav className="history-tabs" aria-label="비교 기준">
-      <a href="#interest" aria-current={!curve ? "page" : undefined} onClick={(event) => { event.preventDefault(); setCurve(false); }}>검색 관심 비교</a>
-      <a href="#curve" aria-current={curve ? "page" : undefined} onClick={(event) => { event.preventDefault(); setCurve(true); }}>사랑 곡선</a>
+      <a href="#interest" aria-current={!curve ? "page" : undefined}>검색 관심 비교</a>
+      <a href="#curve" aria-current={curve ? "page" : undefined}>사랑 곡선</a>
     </nav>
     {id ? <ProjectData key={id} id={id} showLegend={false}>{(detail) => <Comparison detail={detail} curve={curve} words={file?.baselineWords ?? []} initialWord={file?.baselineWords?.find((word) => word === query["기준어"]) ?? ""} />}</ProjectData>
       : loading ? <p role="status">불러오는 중</p> : <Missing />}
