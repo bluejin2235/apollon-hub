@@ -33,6 +33,7 @@ export type StaffBalance = {
   grant: number;
   carryGiven: number;
   refreshRemaining: number;
+  refreshGiven: number; // 장부에 있는 리프레시 전체 일수(쓴 것 포함)
   used: number;
 };
 

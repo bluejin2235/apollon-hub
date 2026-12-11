@@ -17,7 +17,7 @@ export default function AnnualLayout({ children }: { children: ReactNode }) {
       <AnnualProvider>
         {(ctx) => (
           <div className="lv">
-            <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col px-4 sm:px-6">
+            <div className="flex w-full flex-1 flex-col">
               {ctx.error ? (
                 <p className="card" style={{ margin: 40 }}>{ctx.error}</p>
               ) : !ctx.data ? (

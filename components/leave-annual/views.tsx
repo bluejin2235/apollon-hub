@@ -72,6 +72,7 @@ const EVENT_LABEL = {
   birthday: "생일"
 } satisfies Record<TeamEvent["kind"] | "birthday", string>;
 type EventKind = keyof typeof EVENT_LABEL;
+const EVENT_SHORT: Record<EventKind, string> = { whole: "연차", morning: "오전", afternoon: "오후", sick: "병가", congrats: "경조", birthday_half: "생반", refresh: "리프", other: "기타", birthday: "생일" };
 const EVENT_ORDER = Object.keys(EVENT_LABEL) as EventKind[];
 type CalItem = { key: string; start: string; end: string; lane: number; cls: EventKind; label: string; title: string };
 /** 팀 일정(날짜별)과 생일을 막대 목록으로 묶는다. 같은 사람의 연차는 주말·공휴일만 사이에 끼면 한 막대. 겹치면 줄을 나눈다. */
@@ -82,7 +83,7 @@ function buildCalItems(data: AnnualOverview, ym: [number, number], hol: Map<stri
     if (e.kind === "whole") byUser.set(e.userId, [...(byUser.get(e.userId) ?? []), e]);
     else {
       const label = EVENT_LABEL[e.kind];
-      raw.push({ key: `${e.userId}-${e.date}-${e.kind}-${index}`, start: e.date, end: e.date, cls: e.kind, label: `${givenName(e.name)} ${label}`, title: `${e.name} ${label}` });
+      raw.push({ key: `${e.userId}-${e.date}-${e.kind}-${index}`, start: e.date, end: e.date, cls: e.kind, label: `${givenName(e.name)} ${EVENT_SHORT[e.kind]}`, title: `${e.name} ${label}` });
     }
   }
   const offDay = (d: string) => dowOf(d) === 0 || dowOf(d) === 6 || hol.has(d);
@@ -137,7 +138,7 @@ const STAFF_METRICS = [
   ["남은 연차", "remaining"],
   ["올해 부여", "grant"],
   ["전년 이월", "carryGiven"],
-  ["리프레시", "refreshRemaining"],
+  ["리프레시", "refreshGiven"],
   ["사용", "used"]
 ] as const;
 

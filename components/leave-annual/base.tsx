@@ -142,7 +142,7 @@ export function Shell({ active, data, crumb, children }: { active: NavKey | null
           <span className="avatar">{me.name.slice(0, 1)}</span>
           <div>
             <strong>{me.name}</strong>
-            <div className="small muted">{[me.dept, me.position].filter(Boolean).join(" ")}</div>
+            <div className="small muted">{[...new Set([me.dept, me.position].filter(Boolean))].join(" ")}</div>
           </div>
         </div>
       </aside>

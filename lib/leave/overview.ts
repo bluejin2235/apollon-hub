@@ -38,6 +38,7 @@ function summarizeLedger(ledger: LeaveLedger | null, year: string) {
     grant: lots.filter((lot) => lot.kind === "annual" && lot.grantedOn.slice(0, 4) === year).reduce((sum, lot) => sum + lot.days, 0),
     carryGiven: carryLots.reduce((sum, lot) => sum + lot.days, 0),
     refreshRemaining: lots.filter((lot) => lot.kind === "refresh").reduce((sum, lot) => sum + lot.remaining, 0),
+    refreshGiven: lots.filter((lot) => lot.kind === "refresh").reduce((sum, lot) => sum + lot.days, 0),
     used: uses.reduce((sum, use) => sum + use.days, 0)
   };
 }
