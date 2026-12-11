@@ -1,15 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { Channel, CHANNELS, formatDate, Icon, Mark, Missing, SampleBadge, Title, ValueLegend } from "@/components/online-pulse-ui/base";
+import { Badge, formatDate, Icon, Mark, Missing, SampleBadge, Title, ValueLegend } from "@/components/online-pulse-ui/base";
 import { BaselineCard, ProjectCard } from "@/components/online-pulse-ui/cards";
+import { CollectionChannel, collectionChannels, weeklyChannel } from "@/components/online-pulse-ui/collection-status";
 import { usePulse } from "@/lib/online-pulse/client";
 
 export default function OnlinePulseHome() {
   const { file, source, role, loading, error } = usePulse();
   const baselineWords = file?.baselineWords ?? [];
   const projects = file?.projects ?? [];
-  const failed = projects.filter(({ lastFailedAt, lastCollectedAt }) => lastFailedAt && (!lastCollectedAt || Date.parse(lastFailedAt) > Date.parse(lastCollectedAt)));
+  const failed = projects.filter(({ collection }) => collection?.some(({ latest }) => latest === "failure"));
   const lastSuccess = projects.reduce<string | null>((latest, { lastCollectedAt }) =>
     lastCollectedAt && (!latest || Date.parse(lastCollectedAt) > Date.parse(latest)) ? lastCollectedAt : latest, null);
   const lastSuccessText = formatDate(lastSuccess, "time");
@@ -25,7 +26,7 @@ export default function OnlinePulseHome() {
           {failed.length ? (
             <div className="upcoming between">
               <span className="row"><Icon name="warning" /><strong>최근 수집 실패 · {failed.map(({ name }) => name).join(" · ")}</strong> <SampleBadge source={source} /></span>
-              {role === "admin" ? <Link className="text-link" href="/online-pulse/admin">수집 기록 보기</Link> : null}
+              {role === "admin" ? <Link className="text-link" href="/online-pulse/admin/status">수집 기록 보기</Link> : null}
             </div>
           ) : null}
           <div className="grid split">
@@ -33,7 +34,7 @@ export default function OnlinePulseHome() {
               <div className="between"><h2>프로젝트와 기준어</h2></div>
               <div className="grid pulse-two">
                 {running.map((project) => <ProjectCard key={project.id} project={project} source={source} />)}
-                {baselineWords.length ? baselineWords.map((name) => <BaselineCard key={name} name={name} source={source} />) : <BaselineCard source={source} />}
+                {baselineWords.length ? baselineWords.map((name) => <BaselineCard key={name} name={name} data={file?.baselineCards?.[name]} source={source} />) : <BaselineCard source={source} />}
               </div>
               {!running.length ? <p className="muted">수집 중인 프로젝트가 없습니다.</p> : null}
             </div>
@@ -47,7 +48,18 @@ export default function OnlinePulseHome() {
                     <p className="muted">{lastSuccessText || <Missing />}</p>
                   </div>
                 </div>
-                {CHANNELS.map(({ id }) => <div className="between rule" key={id}><Channel id={id} /><Missing /></div>)}
+                {collectionChannels.map(([id, label]) => {
+                  const records = projects.flatMap(({ collection }) => collection?.filter((row) => row.channel === id) ?? []);
+                  const latest = (key: "lastSuccess" | "lastFailure") => records.flatMap((row) => row[key] ?? []).sort((a, b) => Date.parse(b) - Date.parse(a))[0];
+                  const success = latest("lastSuccess");
+                  const failure = latest("lastFailure");
+                  return <div className="details stack" key={id}>
+                    <div className="between"><CollectionChannel channel={id} label={label} />
+                      {weeklyChannel(id) && <Badge tone="weekly">주간 표본</Badge>}</div>
+                    <p>최근 {weeklyChannel(id) ? "확인" : "갱신"} · {formatDate(success, "time") || <Missing />}</p>
+                    {failure && <p className="warning">최근 실패 · {formatDate(failure, "time")}</p>}
+                  </div>;
+                })}
               </section>
               <Link className="btn alt" href="/online-pulse/compare">기준어와 비교</Link>
             </div>

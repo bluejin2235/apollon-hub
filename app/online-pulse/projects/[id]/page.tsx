@@ -7,6 +7,7 @@ import { Badge, formatDate, Missing, SampleBadge, Title, ProjectTabs, VALUE_KIND
 import { ProjectData, useTagRequests, type Detail } from "@/components/online-pulse-ui/project-data";
 import { pulseJson } from "@/lib/online-pulse/client";
 import { decodePathSegment, projectPath, projectTags, tagPath, type TagRequest } from "@/lib/online-pulse/tags";
+import { addDays, todayInSeoul, validDay } from "@/lib/online-pulse/period";
 import type { PulseProjectDetail } from "@/lib/online-pulse/types";
 
 type Kind = "" | (typeof VALUE_KINDS)[number];
@@ -62,8 +63,12 @@ function ProjectView({ data, query }: { data: Detail; query: Query }) {
   const editable = data.canEdit && source === "live" && !project.readOnly && project.status !== "참고";
   const requests = useTagRequests(project.id, editable, true);
   const storedTags = projectTags(project);
-  const tags = [...new Set([...storedTags, ...(requests?.tags.filter(({ phase }) => phase === "enabled").map(({ tag }) => tag) ?? [])])];
-  const dates = [...new Set((project.series ?? []).flatMap(({ points }) => points.map((point) => point.date)))].filter((date) => !!formatDate(date)).sort().reverse();
+  const tags = [...new Set([...storedTags, ...(requests?.tags.filter(({ phase }) => ["enabling", "enabled", "deleting"].includes(phase)).map(({ tag }) => tag) ?? [])])];
+  const today = todayInSeoul();
+  const dates = [...new Set((project.series ?? []).flatMap(({ metric, points }) => points.map(({ date }) =>
+    metric === "weekly_search_interest" && validDay(date) ? addDays(date, 6) : date)))].filter((date) => validDay(date) && date < today).sort().reverse();
+  const defaultEnd = ["수집 중", "곧 종료"].includes(project.status) ? addDays(today, -1) : dates[0];
+  const dateRange = (date: string) => formatDate(addDays(date, -6)) + " ~ " + formatDate(date);
   const [end, setEnd] = useState(typeof query["끝"] === "string" && dates.includes(query["끝"]) ? query["끝"] : "");
   const open = formatDate(project.openDate);
   const refreshed = formatDate(project.generatedAt ?? uploadedAt, "time");
@@ -71,7 +76,7 @@ function ProjectView({ data, query }: { data: Detail; query: Query }) {
     const params = new URLSearchParams();
     if (tag && tags.includes(tag)) params.set("태그", tag);
     if (kind) params.set("값", kind);
-    if (end) params.set("끝", end);
+    if (end || defaultEnd) params.set("끝", end || defaultEnd);
     return root + (page ? "/" + page : "") + (params.size ? "?" + params : "");
   }
 
@@ -92,7 +97,7 @@ function ProjectView({ data, query }: { data: Detail; query: Query }) {
             {tags.map((name) => (
               <label className="tag-choice" key={name}>
                 <input type="radio" name="태그" value={name} checked={tag === name} onChange={() => setTag(name)} />
-                <span>#{name}</span>
+                <span>#{name} · {PHASES[requests?.tags.find((request) => request.tag === name)?.phase ?? "enabled"]}</span>
               </label>
             ))}
             {editable ? <Link className="btn alt" href={root + "/tags/new"}>+ 추가</Link> : null}
@@ -103,11 +108,11 @@ function ProjectView({ data, query }: { data: Detail; query: Query }) {
             <h2>기간과 값 종류</h2>
             <label className="stack">
               <strong>기간 · 끝 날짜까지 7일</strong>
-              <select className="field" name="기간" disabled={!dates.length} value={end} onChange={(event) => setEnd(event.target.value)}>
-                <option value="">{dates.length ? "최근 7일" : ""}</option>
-                {dates.map((date) => <option value={date} key={date}>{formatDate(date)}</option>)}
+              <select className="field" name="기간" disabled={!defaultEnd} value={end} onChange={(event) => setEnd(event.target.value)}>
+                <option value="">{defaultEnd ? dateRange(defaultEnd) : ""}</option>
+                {dates.map((date) => <option value={date} key={date}>{dateRange(date)}</option>)}
               </select>
-              {!dates.length && <span><Missing /></span>}
+              {!defaultEnd && <span><Missing /></span>}
             </label>
             <label className="stack">
               <strong>값 종류</strong>
@@ -143,7 +148,7 @@ function ProjectView({ data, query }: { data: Detail; query: Query }) {
         <section className="card stack"><h2>수집 태그</h2>
           {tags.filter((name) => {
             const state = requests?.tags.find(({ tag }) => tag === name);
-            return requests && !requests.error && (!state || state.phase === "enabled");
+            return requests && !requests.error && (!state || ["enabling", "enabled"].includes(state.phase));
           }).map((name) => <div className="between rule" key={name}><strong>#{name}</strong><Link className="text-link" href={tagPath(project.id, name) + "/delete"}>태그 삭제</Link></div>)}
         </section>
       </>}

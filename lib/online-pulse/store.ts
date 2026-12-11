@@ -109,7 +109,8 @@ export function legacyCollection(project: PulseProjectDetail): CollectionState[]
     if (latest) record(channel, latest, true);
   }
   for (const failure of project.recentFailures ?? []) {
-    if (failure.date) record(failure.channel, failure.date, false);
+    const date = failure.date ?? project.lastFailedAt;
+    if (date) record(failure.channel, date, false);
   }
   return [...states.values()];
 }
@@ -168,7 +169,7 @@ export function cleanDetail(raw: unknown): PulseProjectDetail | null {
         if (!rawChannel || !rawMetric) return [];
         const blog = (rawChannel === "blog" || rawChannel === "naver") && (rawMetric === "blog_total" || rawMetric === "daily_blog_results");
         const ch = blog ? "naver" : collectionChannel(rawChannel);
-        const me = blog ? "daily_blog_results" : ch === "youtube" && rawMetric === "yt_likes" ? "daily_likes" : rawMetric;
+        const me = blog ? "daily_blog_results" : rawMetric;
         // 인스타그램은 게시물별 저장 금지(집계만): 허용한 집계 지표 이름만 서버에서 받는다
         if (ch === "instagram" && !INSTAGRAM_AGGREGATE_METRICS.has(me)) return [];
         const points = asArr(o.points)
@@ -202,7 +203,11 @@ export function cleanDetail(raw: unknown): PulseProjectDetail | null {
       const failure = obj(item);
       const channel = str(failure.channel, 20);
       const date = failure.date ?? base.lastFailedAt;
-      return channel && isIsoDate(date) ? [{ channel: collectionChannel(channel), date, status: "수집 실패" }] : [];
+      const rawReason = str(failure.reason ?? failure.status, 120);
+      const localized = rawReason && /^[가-힣0-9 (),·.\s-]+$/.test(rawReason) ? rawReason : undefined;
+      const status = localized ?? "상세 실패 사유 없음";
+      return channel && typeof date === "string" && Number.isFinite(Date.parse(date))
+        ? [{ channel: collectionChannel(channel), date, status }] : [];
     }),
     notes: asArr(r.notes)
       .filter((n): n is string => typeof n === "string")
@@ -240,30 +245,28 @@ export async function loadProjectsFile(
   return { data: cleanProjectsFile(data.payload), source: "live", uploadedAt: data.uploaded_at as string };
 }
 
-/** 프로젝트 상세 스냅샷에서 공개 가능한 비교 기준어 이름만 읽는다. */
-export async function loadBaselineWords(admin: SupabaseClient, projects: PulseProjectSummary[], source: PulseDataSource): Promise<string[]> {
-  if (!projects.length) return [];
-  const words = new Set<string>();
+/** 접근 가능한 프로젝트의 상세 스냅샷을 묶어서 읽는다. */
+export async function loadProjectDetails(admin: SupabaseClient, projects: PulseProjectSummary[], source: PulseDataSource) {
+  const details = new Map<string, PulseProjectDetail>();
   if (source === "sample") {
     for (const project of projects) {
-      const word = sampleDetail(project.id)?.monthlyReport?.baselineWord?.trim();
-      if (word) words.add(word);
+      const detail = sampleDetail(project.id);
+      if (detail) details.set(project.id, detail);
     }
-    return [...words];
+    return details;
   }
-
-  const ids = projects.map((project) => `project:${project.id}`);
+  const ids = projects.map(({ id }) => "project:" + id);
   for (let offset = 0; offset < ids.length; offset += 50) {
     const { data, error } = await admin.from("online_pulse_snapshots")
-      .select("word:payload->monthlyReport->>baselineWord")
+      .select("id, payload")
       .in("id", ids.slice(offset, offset + 50));
     if (error) throw new Error(error.message);
     for (const row of data ?? []) {
-      const word = str(row.word, 40)?.trim();
-      if (word) words.add(word);
+      const detail = cleanDetail(row.payload);
+      if (detail) details.set(row.id.slice("project:".length), detail);
     }
   }
-  return [...words];
+  return details;
 }
 
 export async function loadProjectDetail(

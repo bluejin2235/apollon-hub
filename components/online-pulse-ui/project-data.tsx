@@ -5,24 +5,40 @@ import { useEffect, useState, type ReactNode } from "react";
 import { ValueLegend } from "./base";
 import { pulseJson } from "@/lib/online-pulse/client";
 import type { PulseDataSource, PulseProjectDetail } from "@/lib/online-pulse/types";
-import type { TagRequest } from "@/lib/online-pulse/tags";
+import { tagName, type TagRequest } from "@/lib/online-pulse/tags";
 
 export type Detail = { project: PulseProjectDetail; source: PulseDataSource; uploadedAt: string | null; canEdit: boolean };
 
-export function ProjectData({ id, children, showLegend = true, loadingControls }: { id: string; showLegend?: boolean; loadingControls?: ReactNode; children: (detail: Detail) => ReactNode }) {
+export function ProjectData({ id, children, showLegend = true, loadingControls, refreshTag }: { id: string; showLegend?: boolean; loadingControls?: ReactNode; refreshTag?: string; children: (detail: Detail) => ReactNode }) {
   const [data, setData] = useState<Detail>();
   const [error, setError] = useState("");
   useEffect(() => {
     const controller = new AbortController();
-    void pulseJson<Detail>("/api/online-pulse/projects/" + encodeURIComponent(id), { signal: controller.signal })
-      .then((response) => {
+    let timer: number | undefined;
+    async function load() {
+      try {
+        const response = await pulseJson<Detail>("/api/online-pulse/projects/" + encodeURIComponent(id), { signal: controller.signal, cache: "no-store" });
         if (controller.signal.aborted) return;
-        if (response.ok) setData(response.data);
-        else setError(response.status === 404 ? "프로젝트를 찾을 수 없습니다." : "프로젝트를 불러오지 못했습니다.");
-      })
-      .catch(() => { if (!controller.signal.aborted) setError("프로젝트를 불러오지 못했습니다."); });
-    return () => controller.abort();
-  }, [id]);
+        if (response.ok) {
+          setData(response.data);
+          setError("");
+          if (refreshTag && response.data.project.series?.some(({ term, points }) => tagName(term ?? "") === refreshTag && points.length)) return;
+        } else {
+          setError(response.status === 404 ? "프로젝트를 찾을 수 없습니다." : "프로젝트를 불러오지 못했습니다.");
+          if (response.status < 500) return;
+        }
+      } catch {
+        if (controller.signal.aborted) return;
+        setError("프로젝트를 불러오지 못했습니다.");
+      }
+      if (refreshTag) timer = window.setTimeout(load, 15000);
+    }
+    void load();
+    return () => {
+      controller.abort();
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [id, refreshTag]);
   return <>{showLegend && <ValueLegend />}{!data && loadingControls}{error ? <p role="status">{error} <Link className="text-link" href="/online-pulse/projects">목록으로</Link></p> : data ? children(data) : <p role="status">불러오는 중</p>}</>;
 }
 

@@ -56,7 +56,7 @@ function Confirm({ tag, project, deleting, back, busy, error, submit }: {
   </dialog>;
 }
 
-function Flow({ detail, screen, tag }: { detail: Detail; screen: Screen; tag: string }) {
+function Flow({ detail, screen, tag, fromAdmin }: { detail: Detail; screen: Screen; tag: string; fromAdmin: boolean }) {
   const { project, source } = detail;
   const router = useRouter();
   const [name, setName] = useState("");
@@ -67,6 +67,7 @@ function Flow({ detail, screen, tag }: { detail: Detail; screen: Screen; tag: st
   const request = states?.tags.find((item) => item.tag === tag);
   const root = projectPath(project.id);
   const base = tagPath(project.id, tag);
+  const settings = fromAdmin ? "/online-pulse/admin/project?" + new URLSearchParams({ 프로젝트: project.id }) : root + "?설정=1";
 
   async function save(action: "request" | "enable" | "delete", value: string) {
     setBusy(true);
@@ -77,7 +78,7 @@ function Flow({ detail, screen, tag }: { detail: Detail; screen: Screen; tag: st
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action, tag: value, revision: request?.revision })
       });
-      if (response.ok) router.push(action === "request" ? tagPath(project.id, value) + "/pending" : root + (action === "delete" ? "?설정=1" : ""));
+      if (response.ok) router.push(action === "request" ? tagPath(project.id, value) + "/pending" : action === "delete" ? settings : root + "/summary?" + new URLSearchParams({ 태그: value, 켜기: "1" }));
       else setError(response.data.error ?? "요청을 저장하지 못했습니다.");
     } catch {
       setError("요청을 저장하지 못했습니다.");
@@ -107,10 +108,10 @@ function Flow({ detail, screen, tag }: { detail: Detail; screen: Screen; tag: st
   </>;
   if (!states || states.error) return <p role="status">{states?.error || "태그 요청을 불러오는 중"}</p>;
   const ready = request?.phase === "checked";
-  if (screen === "delete" && (request?.phase === "enabled" || (!request && projectTags(project).includes(tag)))) return <>
+  if (screen === "delete" && (request?.phase === "enabled" || request?.phase === "enabling" || (!request && projectTags(project).includes(tag)))) return <>
     <Title title="수집 태그" description={project.name + " · 프로젝트 설정"} />
-    <section className="card stack"><h2>태그 상태</h2><div className="between rule"><strong>#{tag}</strong><Badge tone="tint">켜짐</Badge></div></section>
-    <Confirm tag={tag} project={project.name} deleting back={root + "?설정=1"} busy={busy} error={error} submit={() => void save("delete", tag)} />
+    <section className="card stack"><h2>태그 상태</h2><div className="between rule"><strong>#{tag}</strong><Badge tone="tint">{request?.phase === "enabling" ? "켜는 중" : "켜짐"}</Badge></div></section>
+    <Confirm tag={tag} project={project.name} deleting back={settings} busy={busy} error={error} submit={() => void save("delete", tag)} />
   </>;
   if (!request || screen === "delete") return <p role="status">이 태그의 요청을 진행할 수 없습니다. <Link className="text-link" href={root}>프로젝트로</Link></p>;
   if (screen === "pending") return <>
@@ -142,9 +143,9 @@ function Flow({ detail, screen, tag }: { detail: Detail; screen: Screen; tag: st
   </>;
 }
 
-export function TagFlowPage({ params, screen }: { params: Promise<{ id: string; tagId?: string }>; screen: Screen }) {
+export function TagFlowPage({ params, screen, fromAdmin = false }: { params: Promise<{ id: string; tagId?: string }>; screen: Screen; fromAdmin?: boolean }) {
   const { id: segment, tagId } = use(params);
   const id = decodePathSegment(segment);
   const tag = tagName(decodePathSegment(tagId ?? "").replace(/^@/, ""));
-  return <ProjectData key={id} id={id}>{(detail) => <Flow key={screen + ":" + tag} detail={detail} screen={screen} tag={tag} />}</ProjectData>;
+  return <ProjectData key={id} id={id}>{(detail) => <Flow key={screen + ":" + tag} detail={detail} screen={screen} tag={tag} fromAdmin={fromAdmin} />}</ProjectData>;
 }

@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { AdminSettings } from "@/components/online-pulse-ui/admin-settings";
-import { Title } from "@/components/online-pulse-ui/base";
-import { pulseJson } from "@/lib/online-pulse/client";
+import { Badge, Missing, Title } from "@/components/online-pulse-ui/base";
+import { pulseJson, usePulse } from "@/lib/online-pulse/client";
 import { supabase } from "@/lib/supabase/client";
 
 function Invite({ onInvited }: { onInvited: () => void }) {
@@ -65,9 +65,14 @@ function Invite({ onInvited }: { onInvited: () => void }) {
 }
 
 export default function PeoplePage() {
+  const { file } = usePulse();
   const [revision, setRevision] = useState(0);
   return <>
     <Title title="사람" description="허브 멤버를 초대하고 프로젝트를 배정합니다." action={<Link className="btn alt" href="/online-pulse/admin/permissions">역할별 권한 보기</Link>} />
+    <section className="card stack pulse-space"><h2>프로젝트와 기준어</h2>
+      {file?.projects.map(({ id, name }) => <div className="between rule" key={id}><strong>{name}</strong><Link className="text-link" href={"/online-pulse/admin/project?" + new URLSearchParams({ 프로젝트: id })}>프로젝트 설정 보기</Link></div>)}
+      {file?.baselineWords?.length ? file.baselineWords.map((word) => <div className="between rule" key={word}><strong>{word}</strong><Badge>비교 기준어</Badge></div>) : <p>비교 기준어 · <Missing /></p>}
+    </section>
     <div className="grid pulse-two"><Invite onInvited={() => setRevision((value) => value + 1)} /><AdminSettings key={revision} mode="assign" /></div>
   </>;
 }

@@ -1,11 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, useState } from "react";
+import { Fragment, use, useState } from "react";
 import { Badge, Channel, formatDate, Missing, SampleBadge, Title, ValueLegend, VALUE_KINDS } from "@/components/online-pulse-ui/base";
 import { ProjectData, type Detail } from "@/components/online-pulse-ui/project-data";
 import { usePulse } from "@/lib/online-pulse/client";
-import { addDays, average, metricPoints, todayInSeoul, validDay, weekEnding } from "@/lib/online-pulse/period";
+import { addDays, baselineWeek, interestExplanation, metricPoints, projectMetricPoints, tagInterest, todayInSeoul, validDay } from "@/lib/online-pulse/period";
 import { tagName } from "@/lib/online-pulse/tags";
 
 const number = (value: number) => value.toLocaleString("ko-KR", { maximumFractionDigits: 2 });
@@ -21,7 +21,7 @@ function Chart({ labels, series, title }: { labels: string[]; series: (number | 
   const top = Math.max(2, Math.ceil(Math.max(...values) / 2) * 2);
   const x = (index: number) => 60 + 624 * index / Math.max(1, labels.length - 1);
   const y = (value: number) => 164 - 144 * value / top;
-  return <svg className="pulse-chart" viewBox="0 0 720 201" role="img" aria-label={title}>
+  return <div className="pulse-chart-scroll" tabIndex={0} role="region" aria-label={title}><svg className="pulse-chart" viewBox="0 0 720 201" role="img" aria-label={title}>
     {[20, 92, 164].map((line, index) => <Fragment key={line}>
       <path d={`M60 ${line}H684`} stroke="var(--line)" />
       <text className="pulse-axis-value" x="48" y={line + 4} textAnchor="end">{number(top * (1 - index / 2))}</text>
@@ -32,31 +32,29 @@ function Chart({ labels, series, title }: { labels: string[]; series: (number | 
           const previous = points[index - 1];
           return value === undefined ? null : <g key={index}>
             {previous !== undefined && <line x1={x(index - 1)} y1={y(previous)} x2={x(index)} y2={y(value)} />}
-            <circle cx={x(index)} cy={y(value)} r="4"><title>{labels[index]} · {number(value)}</title></circle>
+            <circle cx={x(index)} cy={y(value)} r="4"><title>{labels[index] + " · " + number(value)}</title></circle>
           </g>;
         })}
       </g>
     ))}
     {labels.map((label, index) => <text key={label} className={index === labels.length - 1 ? "pulse-axis-end" : labels.length > 3 && index % 2 === 1 ? "pulse-axis-intermediate" : undefined} x={x(index)} y="190" textAnchor="middle">{label}</text>)}
-  </svg>;
+  </svg></div>;
 }
 
-function Comparison({ detail, curve, words }: { detail: Detail; curve: boolean; words: string[] }) {
+function Comparison({ detail, curve, words, initialWord }: { detail: Detail; curve: boolean; words: string[]; initialWord: string }) {
   const { project, source } = detail;
-  const [selectedWord, setSelectedWord] = useState("");
+  const [selectedWord, setSelectedWord] = useState(initialWord);
   const baselineWord = selectedWord || project.monthlyReport?.baselineWord || words[0] || "";
-  const interest = metricPoints(project, "naver", "daily_search_interest");
+  const interest = projectMetricPoints(project, "naver", "daily_search_interest", "");
   const baseline = baselineWord ? metricPoints(project, "naver", "daily_baseline_interest", tagName(baselineWord)) : new Map<string, number>();
-  const end = [ ...interest.keys(), ...baseline.keys() ].sort().at(-1);
-  const dates = end ? weekEnding(end) : [];
+  const { dates, value: baselineAverage } = baselineWeek(project, baselineWord);
+  const end = dates.at(-1);
   const projectValues = dates.map((date) => interest.get(date));
   const baselineValues = dates.map((date) => baseline.get(date));
   const open = validDay(project.openDate) ? project.openDate : undefined;
   const today = todayInSeoul();
-  const preOpen = open ? Array.from({ length: 84 }, (_, index) => interest.get(addDays(open, index - 84))) : [];
-  const preAverage = preOpen.length && preOpen.every((value) => value !== undefined) ? average(preOpen) : undefined;
-  const current = average(projectValues);
-  const ratio = preAverage && current !== undefined ? current / preAverage : undefined;
+  const calculation = tagInterest(project, "");
+  const ratio = calculation.value;
   const weeks = [4, 12, 52];
   const curveByWeek = new Map((project.loveCurve ?? []).filter(({ percent }) => Number.isFinite(percent) && percent >= 0)
     .map(({ weekFromOpen, percent }) => [weekFromOpen, percent]));
@@ -79,10 +77,10 @@ function Comparison({ detail, curve, words }: { detail: Detail; curve: boolean; 
       <div className="grid pulse-two">
         <section className="card stack"><div className="row"><Channel id="naver" /><Badge tone="tint">{VALUE_KINDS[0]}</Badge></div>
           <h2>{project.name}</h2><div><strong className="big accent">{ratio === undefined ? "" : number(ratio) + "배"}</strong>{ratio === undefined && <Missing />}</div>
-          <p>현재 검색 관심 일평균 <Value value={current} unit="점" /> · 오픈 전 12주 평균 <Value value={preAverage} unit="점" /> 대비</p>
+          <p>{interestExplanation(calculation)}</p>
         </section>
         <section className="card stack"><div className="row"><Channel id="naver" /><Badge tone="tint">{VALUE_KINDS[0]}</Badge></div>
-          <h2>{baselineWord || "기준어"}</h2><div><strong className="big accent"><Value value={average(baselineValues)} unit="점" /></strong></div>
+          <h2>{baselineWord || "기준어"}</h2><div><strong className="big accent"><Value value={baselineAverage} unit="점" /></strong></div>
           <p>기준어의 최근 7일 검색 관심 일평균</p>
         </section>
       </div>
@@ -105,9 +103,10 @@ function Comparison({ detail, curve, words }: { detail: Detail; curve: boolean; 
   </>;
 }
 
-export default function ComparePage() {
+export default function ComparePage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+  const query = use(searchParams);
   const { file, loading } = usePulse();
-  const [selected, setSelected] = useState("");
+  const [selected, setSelected] = useState(query["프로젝트"] ?? "");
   const [curve, setCurve] = useState(false);
   const projects = file?.projects ?? [];
   const id = projects.find((project) => project.id === selected)?.id || projects.find(({ name }) => name === "노원달빛산책")?.id || projects[0]?.id;
@@ -121,7 +120,7 @@ export default function ComparePage() {
       <a href="#interest" aria-current={!curve ? "page" : undefined} onClick={(event) => { event.preventDefault(); setCurve(false); }}>검색 관심 비교</a>
       <a href="#curve" aria-current={curve ? "page" : undefined} onClick={(event) => { event.preventDefault(); setCurve(true); }}>사랑 곡선</a>
     </nav>
-    {id ? <ProjectData key={id} id={id} showLegend={false}>{(detail) => <Comparison detail={detail} curve={curve} words={file?.baselineWords ?? []} />}</ProjectData>
+    {id ? <ProjectData key={id} id={id} showLegend={false}>{(detail) => <Comparison detail={detail} curve={curve} words={file?.baselineWords ?? []} initialWord={file?.baselineWords?.find((word) => word === query["기준어"]) ?? ""} />}</ProjectData>
       : loading ? <p role="status">불러오는 중</p> : <Missing />}
   </>;
 }

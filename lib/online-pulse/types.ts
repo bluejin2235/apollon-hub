@@ -25,6 +25,7 @@ export type PulseProjectSummary = {
   admins: string[]; // 가려진 메일
   tagCount: number | null;
   ratioToBaseline: RatioToBaseline;
+  interestCalculation?: ReturnType<typeof import("./period").tagInterest>;
   lastCollectedAt: string | null;
   lastFailedAt: string | null;
   collection?: CollectionState[];
@@ -37,6 +38,7 @@ export type PulseProjectsFile = {
   card: { runningProjects: number; endingSoon: number; topRatio: number | null };
   projects: PulseProjectSummary[];
   baselineWords?: string[];
+  baselineCards?: Record<string, { projectId?: string; dates: string[]; value?: number }>;
 };
 
 export type SeriesPoint = { date: string; value: number };

@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { use, useState } from "react";
 import { Badge, formatDate, Mark, Missing, SampleBadge, Title } from "@/components/online-pulse-ui/base";
 import { ProjectData, useTagRequests, type Detail } from "@/components/online-pulse-ui/project-data";
+import { methodVersion } from "@/lib/online-pulse/period";
 import { usePulse } from "@/lib/online-pulse/client";
 import { projectPath, projectTags, tagPath } from "@/lib/online-pulse/tags";
 
@@ -21,17 +22,18 @@ function Settings({ detail }: { detail: Detail }) {
         <label className="stack"><strong>프로젝트 이름</strong><input className="field" value={project.name} readOnly /></label>
         <label className="stack"><strong>오픈일</strong><input className="field" value={formatDate(project.openDate)} readOnly />{!formatDate(project.openDate) && <span><Missing /></span>}</label>
         <label className="stack"><strong>수집 종료일</strong><input className="field" value={formatDate(project.collectEnd) || "종료일 없음"} readOnly /></label>
-        <dl className="facts"><div><dt>측정 방법</dt><dd><Missing /></dd></div><div><dt>담당자</dt><dd>{project.admins.join(", ") || <Missing />}</dd></div></dl>
+        <dl className="facts"><div><dt>측정 방법</dt><dd>{methodVersion(project.monthlyReport?.version) ?? <Missing />}</dd></div><div><dt>담당자</dt><dd>{project.admins.join(", ") || <Missing />}</dd></div></dl>
         {editable && <Link className="text-link" href={root + "?" + new URLSearchParams({ 설정: "1" }) + "#project-settings"}>종료일 변경 요청</Link>}
       </section>
       <section className="card stack"><div className="between"><h2>수집 태그</h2>{editable && <Link className="text-link" href={root + "/tags/new"}>태그 추가</Link>}</div>
+        {requests?.tags.filter(({ phase }) => phase === "deleted").map(({ tag }) => <p role="status" key={tag}>#{tag} · 삭제 완료</p>)}
         {requests?.error && <p role="status">{requests.error}</p>}
         {tags.length ? tags.map((tag) => {
           const phase = requests?.tags.find((request) => request.tag === tag)?.phase;
           if (phase === "deleted") return null;
           const status = phase === "enabling" ? "켜는 중" : phase === "deleting" ? "삭제 대기" : phase === "enabled" || project.enabledTags?.includes(tag) ? "켜짐" : "";
           return <div className="between rule" key={tag}><strong>#{tag}</strong>{status ? <Badge tone={status === "켜짐" ? "good" : "tint"}>{status}</Badge> : <Missing />}
-            {editable && requests && !requests.error && (!phase || phase === "enabled") && <Link className="btn danger-outline" href={tagPath(project.id, tag) + "/delete"}>삭제 확인</Link>}
+            {editable && requests && !requests.error && (!phase || phase === "enabled" || phase === "enabling") && <Link className="btn danger-outline" href={tagPath(project.id, tag) + "/delete?" + new URLSearchParams({ 관리: "1" })}>삭제 확인</Link>}
           </div>;
         }) : <p><Missing /></p>}
         {project.channels.includes("instagram") && <dl className="facts"><div><dt>인스타그램 최근 7일 태그 사용량</dt>
@@ -44,9 +46,10 @@ function Settings({ detail }: { detail: Detail }) {
   </>;
 }
 
-export default function ProjectSettingsPage() {
+export default function ProjectSettingsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+  const query = use(searchParams);
   const { file } = usePulse();
-  const [selected, setSelected] = useState("");
+  const [selected, setSelected] = useState(query["프로젝트"] ?? "");
   const projects = file?.projects ?? [];
   const id = projects.find((project) => project.id === selected)?.id || projects.find(({ name }) => name === "노원달빛산책")?.id || projects[0]?.id;
   return <>

@@ -90,7 +90,7 @@ export async function POST(request: NextRequest, { params }: Context) {
         next = { tag, phase: "pending", requestedAt: now };
       } else if (body.action === "enable" && current?.phase === "checked") {
         next = { ...current, phase: "enabling" };
-      } else if (body.action === "delete" && (current?.phase === "enabled" || (!current && exists))) {
+      } else if (body.action === "delete" && (current?.phase === "enabled" || current?.phase === "enabling" || (!current && exists))) {
         next = { tag, phase: "deleting", requestedAt: now };
       } else {
         return error("이미 등록된 태그이거나 요청 상태가 바뀌었습니다.", 409);

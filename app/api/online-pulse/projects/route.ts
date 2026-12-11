@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requirePulseUser } from "@/lib/online-pulse/auth";
 import { projectAccess } from "@/lib/online-pulse/access";
-import { loadBaselineWords, loadProjectsFile } from "@/lib/online-pulse/store";
+import { legacyCollection, loadProjectDetails, loadProjectsFile } from "@/lib/online-pulse/store";
+
+import { addDays, baselineWeek, tagInterest, todayInSeoul, weekEnding } from "@/lib/online-pulse/period";
 
 export const runtime = "nodejs";
 
@@ -21,16 +23,33 @@ export async function GET(request: NextRequest) {
       const ratios = active.flatMap(({ ratioToBaseline }) => ratioToBaseline.value === null ? [] : [ratioToBaseline.value]);
       data.card = { runningProjects: active.length, endingSoon: active.filter(({ status }) => status === "곧 종료").length, topRatio: ratios.length ? Math.max(...ratios) : null };
     }
-    const baselineWords = request.nextUrl.searchParams.has("baselineWords")
-      ? await loadBaselineWords(gate.admin, data.projects, source).catch((error: unknown) => {
-          console.error("[online-pulse/baseline-words]", error);
-          return undefined;
-        })
-      : undefined;
-    const words = request.nextUrl.searchParams.has("baselineWords")
-      ? [...new Set([...(data.baselineWords ?? []), ...(baselineWords ?? [])])]
-      : undefined;
-    return NextResponse.json({ ...data, baselineWords: words, role: gate.role, source, uploadedAt });
+    if (request.nextUrl.searchParams.has("baselineWords")) {
+      const details = await loadProjectDetails(gate.admin, data.projects, source).catch((error: unknown) => {
+        console.error("[online-pulse/project-cards]", error);
+        return undefined;
+      });
+      const ordered = data.projects.flatMap(({ id }) => details?.get(id) ?? []);
+      const words = [...new Set([...(data.baselineWords ?? []), ...ordered.flatMap((detail) => {
+        const word = detail?.monthlyReport?.baselineWord?.trim();
+        return word ? [word] : [];
+      })])];
+      const dates = weekEnding(addDays(todayInSeoul(), -1));
+      data.baselineWords = words;
+      data.baselineCards = Object.fromEntries(words.map((word) => {
+        for (const detail of ordered) {
+          const week = baselineWeek(detail, word);
+          if (week.value !== undefined) return [word, { projectId: detail.id, ...week }];
+        }
+        return [word, { dates }];
+      }));
+      data.projects = data.projects.map((project) => {
+        const detail = details?.get(project.id);
+        return detail ? { ...project, collection: project.collection?.length ? project.collection : legacyCollection(detail), interestCalculation: tagInterest(detail, "") } : project;
+      });
+    } else {
+      data.baselineWords = undefined;
+    }
+    return NextResponse.json({ ...data, role: gate.role, source, uploadedAt });
   } catch (err) {
     console.error("[online-pulse/projects]", err);
     return NextResponse.json({ error: "프로젝트를 불러오지 못했습니다." }, { status: 500 });

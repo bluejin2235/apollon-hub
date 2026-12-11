@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requirePulseUser } from "@/lib/online-pulse/auth";
-import { legacyCollection, loadOutbox, loadProjectDetail, loadProjectsFile } from "@/lib/online-pulse/store";
+import { legacyCollection, loadOutbox, loadProjectDetails, loadProjectsFile } from "@/lib/online-pulse/store";
 
 export const runtime = "nodejs";
 
@@ -16,15 +16,19 @@ export async function GET(request: NextRequest) {
       .select("id, kind, project_id, status, error, requested_by_name, requested_at, applied_at")
       .order("requested_at", { ascending: false })
       .limit(30);
-    const [outbox, { data: reqs, error }, projects] = await Promise.all([
+    const [outbox, { data: reqs, error }, details] = await Promise.all([
       loadOutbox(gate.admin, list.source),
       requestsQuery,
-      Promise.all(list.data.projects.map(async (project) => {
-        if (list.source !== "live" || project.collection?.length) return project;
-        const { data } = await loadProjectDetail(gate.admin, project.id, list.source);
-        return { ...project, collection: data ? legacyCollection(data) : [] };
-      }))
+      loadProjectDetails(gate.admin, list.data.projects, list.source)
     ]);
+    const projects = list.data.projects.map((project) => {
+      const detail = details.get(project.id);
+      return detail ? {
+        ...project,
+        collection: project.collection?.length ? project.collection : legacyCollection(detail),
+        recentFailures: detail.recentFailures
+      } : project;
+    });
     const requests = error ? [] : reqs ?? [];
     return NextResponse.json({
       source: list.source,

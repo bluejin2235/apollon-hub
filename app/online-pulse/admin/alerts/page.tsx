@@ -11,7 +11,7 @@ const statuses: Record<string, string> = { pending: "반영 대기", applied: "�
 
 export default function AlertsPage() {
   return <>
-    <Title title="알림" description="회사 메일 알림 조건과 발송 기록을 확인합니다." />
+    <Title title="알림" description="수집 누락과 프로젝트 종료 안내의 조건, 회사 메일 발송 기록을 확인합니다." />
     <AdminData>{(data) => {
       const names = new Map(data?.projects.map(({ id, name }) => [id, name]));
       return <>

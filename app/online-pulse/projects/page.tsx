@@ -219,7 +219,7 @@ function ListInner() {
           </div>
           <div className="grid pulse-two">
             {rows.map((project) => <div key={project.id} data-project={project.name}><ProjectCard project={project} source={source} /></div>)}
-            {matchingWords.map((name) => <div key={name} data-project={name}><BaselineCard name={name} source={source} /></div>)}
+            {matchingWords.map((name) => <div key={name} data-project={name}><BaselineCard name={name} data={file?.baselineCards?.[name]} source={source} /></div>)}
             {!search && !baselineWords.length ? <BaselineCard source={source} /> : null}
           </div>
           <p id="no-results" className="muted" hidden={!search || rows.length > 0 || matchingWords.length > 0}>입력한 이름과 일치하는 프로젝트나 기준어가 없습니다.</p>

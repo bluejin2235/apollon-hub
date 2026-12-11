@@ -1,20 +1,55 @@
 "use client";
 
 import Link from "next/link";
+import { use } from "react";
 import { AdminData } from "@/components/online-pulse-ui/admin-data";
-import { formatDate, Missing, Title } from "@/components/online-pulse-ui/base";
-import { CollectionChannel, CollectionRows, collectionChannels } from "@/components/online-pulse-ui/collection-status";
+import { Badge, formatDate, Missing, Title } from "@/components/online-pulse-ui/base";
+import { CollectionChannel, collectionChannels, missingCollectionHref, weeklyChannel } from "@/components/online-pulse-ui/collection-status";
+import { seoulDay } from "@/lib/online-pulse/period";
+import type { PulseProjectDetail } from "@/lib/online-pulse/types";
 
-export default function StatusPage() {
+function history(projects: PulseProjectDetail[], filter?: string) {
+  return projects.flatMap((project) => {
+    const events = new Map<string, { date: string; channel: string; failed: boolean; reason?: string }>();
+    function record(date: string | null | undefined, channel: string, failed: boolean, reason?: string) {
+      if (!date || !Number.isFinite(Date.parse(date)) || (filter && filter !== channel)) return;
+      const key = JSON.stringify([channel, seoulDay(Date.parse(date)), failed]);
+      const previous = events.get(key);
+      events.set(key, { date: previous && Date.parse(previous.date) > Date.parse(date) ? previous.date : date, channel, failed, reason: reason ?? previous?.reason });
+    }
+    for (const row of project.collection ?? []) {
+      record(row.lastSuccess, row.channel, false);
+      record(row.lastFailure, row.channel, true);
+    }
+    for (const failure of project.recentFailures ?? []) record(failure.date ?? project.lastFailedAt, failure.channel, true, failure.status);
+    return [...events.values()].map((event) => ({ ...event, project }));
+  }).sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
+}
+
+export default function StatusPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+  const query = use(searchParams);
+  const channel = collectionChannels.find(([id]) => id === query["채널"]);
   return <>
-    <Title title="수집 상태" description="프로젝트와 채널별 마지막 성공·실패를 확인합니다." action={<Link className="btn alt" href="/online-pulse/admin/channels">채널 연결</Link>} />
-    <AdminData>{(data) => <>
-      <p className="muted pulse-space">자료 갱신 · {formatDate(data?.uploadedAt, "time") || <><Missing /> 업로드 기록 없음</>}</p>
-      <p className="muted">다음 정기 수집 · <Missing /> 회사 수집기의 예약 시각이 전달되지 않았습니다.</p>
-      <div className="grid columns pulse-space">{collectionChannels.map(([channel, label]) => <section className="card stack" key={channel}>
-        <h2><CollectionChannel channel={channel} label={label} /></h2>
-        <CollectionRows projects={data?.source === "live" ? data.projects : []} channel={channel} />
-      </section>)}</div>
-    </>}</AdminData>
+    <Title title="수집 상태" description="날짜별 수집 기록과 채널 수집 주기를 확인합니다." action={<Link className="btn alt" href="/online-pulse/admin/channels">채널 연결</Link>} />
+    <AdminData>{(data) => {
+      const events = history(data?.source === "live" ? data.projects : [], channel?.[0])
+        .filter(({ failed }) => query["누락"] !== "1" || failed);
+      return <>
+        <p className="muted pulse-space">자료 갱신 · {formatDate(data?.uploadedAt, "time") || <Missing />}</p>
+        <p className="muted">다음 정기 수집 · <Missing /> 회사 수집기의 예약 시각이 전달되지 않았습니다.</p>
+        <div className="grid split pulse-space"><section className="stack"><h2>{query["누락"] === "1" ? "수집 누락 기록" : "수집 기록"}{channel && " · " + channel[1]}</h2>
+          {channel && <Link className="text-link" href="/online-pulse/admin/status">전체 채널 보기</Link>}
+          {events.length ? <ol className="history-list">{events.map(({ date, channel, failed, reason, project }) => <li className="history-entry" key={JSON.stringify([project.id, date, channel, failed])}>
+            <div className="history-date"><strong>{formatDate(date)}</strong></div>
+            <div className="history-event"><div><h3>{project.name} · {collectionChannels.find(([id]) => id === channel)?.[1] ?? "채널"}</h3>
+              <p>{formatDate(date, "time")} · {failed ? reason && !/[a-z]/i.test(reason) ? reason : "상세 실패 사유 없음" : weeklyChannel(channel) ? "주간 표본 확인" : "자료 갱신"}</p>
+              {failed && <Link className="text-link" href={missingCollectionHref(project.id, channel, date)}>해당 날짜 빈 값 보기</Link>}</div>
+              <Badge tone={failed ? "warn" : "good"}>{failed ? "수집 안 됨" : "완료"}</Badge></div>
+          </li>)}</ol> : <p><Missing /> 수집 기록이 없습니다.</p>}
+        </section><section className="card stack"><h2>채널별 수집 주기</h2>
+          {collectionChannels.map(([id, label]) => <div className="between rule" key={id}><CollectionChannel channel={id} label={label} /><Badge>{weeklyChannel(id) ? "주간 표본" : id === "instagram" ? "매일 표본 집계" : "매일 수집"}</Badge></div>)}
+        </section></div>
+      </>;
+    }}</AdminData>
   </>;
 }

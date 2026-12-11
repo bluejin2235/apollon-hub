@@ -1,3 +1,6 @@
+import Link from "next/link";
+import { projectPath } from "@/lib/online-pulse/tags";
+import { seoulDay } from "@/lib/online-pulse/period";
 import { Badge, Channel, formatDate, Missing } from "./base";
 import type { PulseProjectSummary } from "@/lib/online-pulse/types";
 
@@ -5,6 +8,12 @@ export const collectionChannels = [
   ["naver", "네이버 검색 관심"], ["blog", "네이버 블로그"], ["news", "네이버 뉴스"],
   ["youtube", "유튜브"], ["instagram", "인스타그램"], ["facebook", "페이스북"], ["tiktok", "틱톡"],
 ] as const;
+
+export const weeklyChannel = (channel: string) => channel === "facebook" || channel === "tiktok";
+
+export function missingCollectionHref(id: string, channel: string, timestamp: string) {
+  return projectPath(id) + "/empty?" + new URLSearchParams({ 채널: channel, 누락: seoulDay(Date.parse(timestamp)) });
+}
 
 export function CollectionRows({ projects, channel }: { projects: PulseProjectSummary[]; channel: string }) {
   const records = projects.flatMap((project) => (project.collection ?? [])
@@ -17,6 +26,7 @@ export function CollectionRows({ projects, channel }: { projects: PulseProjectSu
     </div>
     <p>마지막 성공 · {formatDate(record.lastSuccess, "time") || <><Missing /> 성공 기록 없음</>}</p>
     <p>마지막 실패 · {formatDate(record.lastFailure, "time") || <><Missing /> 실패 기록 없음</>}</p>
+    {record.lastFailure && <Link className="text-link" href={missingCollectionHref(record.id, channel, record.lastFailure)}>빈 값 보기</Link>}
   </div>)}</>;
 }
 

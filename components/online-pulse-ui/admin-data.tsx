@@ -3,12 +3,12 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Missing, SampleBadge } from "./base";
 import { pulseJson } from "@/lib/online-pulse/client";
-import type { PulseDataSource, PulseOutboxItem, PulseProjectSummary } from "@/lib/online-pulse/types";
+import type { PulseDataSource, PulseOutboxItem, PulseProjectDetail } from "@/lib/online-pulse/types";
 
 export type AdminSnapshot = {
   source: PulseDataSource;
   uploadedAt: string | null;
-  projects: PulseProjectSummary[];
+  projects: PulseProjectDetail[];
   outbox: (PulseOutboxItem & { logStatus?: string })[];
   requests: { id: string; kind: string; project_id: string; status: string; error: string | null; requested_by_name: string | null; requested_at: string }[];
   requestsUnavailable?: boolean;

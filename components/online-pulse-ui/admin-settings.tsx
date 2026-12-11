@@ -1,9 +1,11 @@
 "use client";
 
+import Link from "next/link";
+import { addDays, validDay } from "@/lib/online-pulse/period";
 import { useEffect, useState, type FormEvent } from "react";
-import { pulseJson } from "@/lib/online-pulse/client";
+import { pulseJson, usePulse } from "@/lib/online-pulse/client";
 import type { PulseSettings } from "@/lib/online-pulse/settings";
-import { Badge } from "./base";
+import { Badge, formatDate, Missing } from "./base";
 
 type Mode = "alerts" | "assign" | "role";
 const titles = { alerts: "알림 설정", assign: "프로젝트 배정", role: "프로젝트 권한" };
@@ -35,6 +37,9 @@ function SettingsForm({ mode, data, reload }: { mode: Mode; data: PulseSettings;
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [waiting, setWaiting] = useState(false);
+  const { file } = usePulse();
+  const project = file?.projects.find(({ id }) => id === projectId);
+  const end = validDay(project?.collectEnd) ? project.collectEnd : undefined;
   const isAlert = mode === "alerts";
   const ready = !waiting && (isAlert ? data.alerts !== null : data.assignments !== null);
   const alert = data.alerts?.find((row) => row.project_id === projectId);
@@ -62,7 +67,7 @@ function SettingsForm({ mode, data, reload }: { mode: Mode; data: PulseSettings;
     }
   }
   return <form className="stack" onSubmit={save}>
-    {!ready && <p role="status"><Badge tone="warn">DB 준비 후 켜짐</Badge> 설정을 저장할 표가 아직 준비되지 않았습니다.</p>}
+    {!ready && <p role="status"><Badge tone="warn">저장 준비 후 켜짐</Badge> 설정을 저장할 표가 아직 준비되지 않았습니다.</p>}
     {ready && !projectId && <p>수집기에서 등록한 프로젝트가 아직 없습니다.</p>}
     {ready && !isAlert && !people.length && <p>{mode === "role" ? "먼저 사람 화면에서 프로젝트에 배정해 주세요." : "배정할 허브 구성원이 없습니다."}</p>}
     <fieldset disabled={!ready || busy}>
@@ -82,6 +87,27 @@ function SettingsForm({ mode, data, reload }: { mode: Mode; data: PulseSettings;
       <button className="btn" disabled={!projectId || (!isAlert && !profileId)}>{buttons[mode]}</button>
     </fieldset>
     {message && <p role="status">{message}</p>}
+    {isAlert && <>
+      <section className="details stack"><h3>수집 누락</h3>
+        <dl className="facts"><div><dt>확인 조건</dt><dd>일별 수집 값이 비어 있을 때</dd></div>
+          <div><dt>확인 시각</dt><dd>오전 8시 · 한국 시간</dd></div><div><dt>확인 담당</dt><dd>측정 운영 담당</dd></div></dl>
+        <p>수집 누락은 화면에서 확인합니다.</p>
+        <Link className="text-link" href="/online-pulse/admin/status">수집 상태 보기</Link>
+      </section>
+      <section className="details stack"><h3>프로젝트 종료</h3>
+        <dl className="facts"><div><dt>수집 종료일</dt><dd>{formatDate(end) || "종료일 없음"}</dd></div>
+          <div><dt>종료 임박 · 14일 전</dt><dd>{end ? formatDate(addDays(end, -14)) : <Missing />}</dd></div>
+          <div><dt>종료 안내 · 종료 다음 날</dt><dd>{end ? formatDate(addDays(end, 1)) : <Missing />}</dd></div>
+          <div><dt>받는 사람</dt><dd>{project?.admins.join(", ") || "프로젝트 담당자"}</dd></div></dl>
+        {project && <Link className="text-link" href={"/online-pulse/admin/project?" + new URLSearchParams({ 프로젝트: project.id })}>종료일 확인</Link>}
+      </section>
+    </>}
+    {mode === "assign" && <div className="details stack"><h3>역할 현황</h3>
+      <dl className="facts"><div><dt>관리자</dt><dd>측정 운영 담당</dd></div>
+        {(["editor", "viewer"] as const).map((role) => <div key={role}><dt>{role === "editor" ? "편집자" : "열람자"}</dt>
+          <dd>{data.assignments ? new Set(data.assignments.filter((row) => row.role === role).map((row) => row.profile_id)).size + "명" : <Missing />}</dd></div>)}
+      </dl>
+    </div>}
     {ready && mode === "assign" && !!assigned.length && <ul>{assigned.map((row) => {
       const person = data.people.find(({ id }) => id === row.profile_id);
       return person ? <li key={row.profile_id}>{person.name} · {row.role === "editor" ? "편집자" : "열람자"}</li> : null;

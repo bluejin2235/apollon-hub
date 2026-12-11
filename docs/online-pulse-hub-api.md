@@ -31,8 +31,11 @@
 | 채널 | 지표 이름 | 값 |
 | --- | --- | --- |
 | `naver` | `daily_search_interest` | 일별 검색 관심 점수 |
+| `naver` | `daily_baseline_interest` | 일별 기준어 검색 관심 점수. 기준어 이름을 `term`에 넣습니다. |
+| `naver` | `weekly_search_interest` | 월요일 날짜로 기록하는 주간 검색 관심 점수. 검색량이 아주 적어 0으로 판단된 주는 0으로 보냅니다. |
 | `naver` | `daily_blog_results` | 일별 블로그 검색 결과 건수 |
-| `youtube` | `daily_likes` | 일별 좋아요 수 |
+| `youtube` | `daily_likes` | 확정된 일별 좋아요 수. 허브는 수집된 날의 값만 합산하고 집계 일수를 표시합니다. |
+| `youtube` | `yt_likes` | 영상 표본의 수집 시점 좋아요 합계. 허브는 일별 합계와 별도로 최근 표본을 표시합니다. |
 | `instagram` | `daily_sample_index` | 일별 표본 집계 지수 |
 | `facebook`, `tiktok` | `weekly_top_posts` | 채널별 주간 상위 게시물 표본 건수 |
 

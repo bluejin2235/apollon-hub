@@ -225,12 +225,12 @@
   .pv .history-tabs{gap:4px;margin-block:12px 16px;padding-inline:0}
   .pv .history-tabs a{display:flex;align-items:center;justify-content:center;text-align:center;padding:6px 8px}
   .pv .pulse-mobile-admin,.pv .pulse-project-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+  .pv .pulse-chart-scroll{overflow-x:auto;padding:4px}
+  .pv .pulse-chart-scroll .pulse-chart{min-width:650px}
+  .pv .pulse-chart-scroll .pulse-chart text{font-size:14px}
   .pv .between.rule{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding-bottom:10px}
   .pv .channel-row .row{justify-content:flex-start}
-  .pv .pulse-chart{overflow:hidden}
-  .pv .pulse-chart text{font-size:24px}
-  .pv .pulse-chart .pulse-axis-value{transform:translateX(-44px);text-anchor:start}
-  .pv .pulse-chart .pulse-axis-end{text-anchor:end}
+
   .pv .pulse-axis-intermediate{display:none}
   .pv .pulse-key,.pv .missing-key{flex:none}
   .pv .cancel-dialog{max-height:calc(100dvh - 32px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px))}
