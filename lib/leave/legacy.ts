@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { kstToday, loadLedger } from "@/lib/leave/ledger-db";
 import { nameMap } from "@/lib/leave/names";
+import { congratsReason } from "@/lib/leave/congrats";
 
 /** 이전 연차대장(2022~2025) 과거 기록. 허브 잔여 계산에는 쓰지 않고 연도별 보기 전용이다. */
 export type LegacyRefreshRow = {
@@ -27,7 +28,7 @@ export type LegacyDaily = {
 };
 
 export type LegacyYear = {
-  dailyOnly?: boolean; // 엑셀 연도 요약은 없고 플로우 날짜별 기록만 있는 해
+  dailyOnly?: boolean; // 연도 요약 없이 날짜별 기록만 있는 해
   daily: LegacyDaily[];
   year: number;
   source: "legacy" | "current";
@@ -96,10 +97,10 @@ export async function loadLegacyYears(admin: SupabaseClient, userId: string): Pr
     const y = Number(String(d.start_on).slice(0, 4));
     const list = daily.get(y) ?? [];
     const kind = String(d.kind);
-    const privateTitle = kind.startsWith("sick") || kind === "congrats";
+    const personal = String(d.user_id) === userId;
     list.push({
       kind,
-      title: privateTitle ? null : (d.title as string | null) ?? null,
+      title: personal || kind === "company_holiday" ? (d.title as string | null) ?? null : null,
       startOn: String(d.start_on),
       endOn: String(d.end_on),
       days: Number(d.days),
@@ -134,6 +135,34 @@ export async function loadLegacyYears(admin: SupabaseClient, userId: string): Pr
   }
   return base.sort((a, b) => b.year - a.year);
 }
+async function loadPrivateRequestDays(admin: SupabaseClient, target: string): Promise<Map<number, LegacyDaily[]>> {
+  const byYear = new Map<number, LegacyDaily[]>();
+  const pageSize = 500;
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await admin.from("leave_requests")
+      .select("leave_type, start_on, end_on, days, reason, congrats_kind")
+      .eq("user_id", target).eq("status", "confirmed").in("leave_type", ["sick_work", "sick_other", "congrats", "birthday_half"])
+      .order("start_on").order("id").range(offset, offset + pageSize - 1);
+    if (error) throw error;
+    for (const r of data) {
+      const year = Number(r.start_on.slice(0, 4));
+      const daily = byYear.get(year) ?? [];
+      daily.push({
+        kind: r.leave_type,
+        title: r.leave_type === "congrats" ? congratsReason(r.congrats_kind, r.reason) : r.reason,
+        startOn: r.start_on,
+        endOn: r.end_on,
+        days: Number(r.days),
+        holidayDays: null,
+        needsCheck: false,
+        note: null
+      });
+      byYear.set(year, daily);
+    }
+    if (data.length < pageSize) return byYear;
+  }
+}
+
 /** 지난 연도 화면 자료 (API 와 미리보기가 같이 쓴다). 직원이 아니면 null. */
 export async function buildLegacyResponse(admin: SupabaseClient, target: string, ceo: boolean): Promise<LegacyResponse | null> {
   const staff = admin.from("leave_staff").select("user_id, dept, position, hire_date");
@@ -155,9 +184,10 @@ export async function buildLegacyResponse(admin: SupabaseClient, target: string,
   // 올해: 지금 원장에서 읽은 요약 (과거 연도와 같은 모양으로 맞춘다)
   const asOf = kstToday();
   const thisYear = Number(asOf.slice(0, 4));
-  const [years, ledger] = await Promise.all([
+  const [years, ledger, requestDaysByYear] = await Promise.all([
     loadLegacyYears(admin, target),
-    loadLedger(admin, target, asOf).catch(() => null)
+    loadLedger(admin, target, asOf).catch(() => null),
+    ceo ? loadPrivateRequestDays(admin, target) : null
   ]);
   if (ledger) {
     const monthly = Array.from({ length: 12 }, () => 0);
@@ -181,5 +211,14 @@ export async function buildLegacyResponse(admin: SupabaseClient, target: string,
       daily: []
     });
   }
+  for (const [year, daily] of requestDaysByYear ?? []) {
+    const entry = years.find((item) => item.year === year);
+    if (entry) {
+      entry.daily = [...entry.daily, ...daily].sort((a, b) => a.startOn.localeCompare(b.startOn));
+    } else {
+      years.push({ year, source: "legacy", dailyOnly: true, carryIn: null, grant: null, extra: null, companyHoliday: null, refresh: null, monthly: Array.from({ length: 12 }, () => 0), used: 0, remaining: null, memo: "이 해는 신청 원장의 날짜별 기록만 있습니다.", refreshRows: [], daily });
+    }
+  }
+  years.sort((a, b) => b.year - a.year);
   return { person, years, ...(ceo ? { people: all } : {}) };
 }

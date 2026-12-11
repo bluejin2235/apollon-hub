@@ -69,7 +69,7 @@ export function CongratsPickView({ picked, onPick, onNext }: { picked: CongratsR
           <div className="details stack">
             <strong>{picked ? `${picked.event} · ${picked.who} ${picked.days}일` : "일수표에서 종류를 골라 주세요"}</strong>
           </div>
-          <p className="muted small">신청한 뒤에는 화면에 경조 사유와 세부 종류가 표시되지 않습니다.</p>
+          <p className="muted small">경조 사유와 세부 종류는 본인과 대표만 볼 수 있습니다.</p>
           <button className="btn full" type="button" disabled={!picked} onClick={onNext}>
             다음
           </button>
@@ -175,8 +175,7 @@ export function BirthSpouseView({
   onStart,
   want,
   onWant,
-  usedDays,
-  usedCount,
+  usage,
   endOn,
   deadline,
   error,
@@ -190,8 +189,7 @@ export function BirthSpouseView({
   onStart: (v: string) => void;
   want: number;
   onWant: (n: number) => void;
-  usedDays: number;
-  usedCount: number;
+  usage: { days: number; count: number } | null;
   endOn: string | null;
   deadline: string | null;
   error: string | null;
@@ -199,7 +197,7 @@ export function BirthSpouseView({
   onSend: () => void;
   onBack: () => void;
 }) {
-  const left = 10 - usedDays;
+  const left = usage ? Math.max(0, 10 - usage.days) : 0;
   const opts = Array.from({ length: Math.max(0, left) }, (_, i) => i + 1);
   return (
     <>
@@ -223,7 +221,8 @@ export function BirthSpouseView({
           </div>
           <label className="stack" style={{ gap: 6 }}>
             <strong className="small">이번에 쓸 일수</strong>
-            <select className="input" value={want} onChange={(e) => onWant(Number(e.target.value))}>
+            <select className="input" value={usage && left > 0 ? want : ""} disabled={!usage || left === 0} onChange={(e) => onWant(Number(e.target.value))}>
+              {!usage || left === 0 ? <option value="">선택할 일수 없음</option> : null}
               {opts.map((n) => (
                 <option key={n} value={n}>
                   {n}일
@@ -259,15 +258,15 @@ export function BirthSpouseView({
           <dl className="facts">
             <div>
               <dt>이미 사용</dt>
-              <dd>{usedDays}일 · {usedCount}회</dd>
+              <dd>{usage ? `${usage.days}일 · ${usage.count}회` : "-"}</dd>
             </div>
             <div>
               <dt>남은 일수</dt>
-              <dd>{left}일</dd>
+              <dd>{usage ? `${left}일` : "-"}</dd>
             </div>
             <div>
               <dt>남은 사용 횟수</dt>
-              <dd>{Math.max(0, BIRTH_MAX_SPLITS - usedCount)}회 · 최대 {BIRTH_MAX_SPLITS}회</dd>
+              <dd>{usage ? `${Math.max(0, BIRTH_MAX_SPLITS - usage.count)}회 · 최대 ${BIRTH_MAX_SPLITS}회` : "-"}</dd>
             </div>
             <div>
               <dt>연차 차감</dt>
@@ -288,7 +287,7 @@ export function BirthSpouseView({
 }
 
 /* ===== 03 완료 ===== */
-export function CongratsDoneView({ startOn, endOn, days, notion, mail }: { startOn: string; endOn: string; days: number; notion: "created" | "failed"; mail: "sent" | "off" }) {
+export function CongratsDoneView({ row, startOn, endOn, days, notion, mail }: { row: CongratsRow; startOn: string; endOn: string; days: number; notion: "created" | "failed"; mail: "sent" | "off" }) {
   const sent = mail === "sent";
   return (
     <>
@@ -333,6 +332,10 @@ export function CongratsDoneView({ startOn, endOn, days, notion, mail }: { start
           <h2>확정된 휴가</h2>
           <dl className="facts">
             <div>
+              <dt>휴가 종류</dt>
+              <dd>{row.event} · {row.who}</dd>
+            </div>
+            <div>
               <dt>휴가 기간</dt>
               <dd>{md(startOn)} ~ {md(endOn)}</dd>
             </div>
@@ -340,18 +343,15 @@ export function CongratsDoneView({ startOn, endOn, days, notion, mail }: { start
               <dt>휴가 일수</dt>
               <dd>{days}일</dd>
             </div>
+            <div>
+              <dt>연차 차감</dt>
+              <dd>0.00일</dd>
+            </div>
           </dl>
         </div>
         <div className="stack">
-          <h2>연차 잔여</h2>
-          <div className="rule">
-            <dl className="facts">
-              <div>
-                <dt>연차 차감</dt>
-                <dd>0.00일</dd>
-              </div>
-            </dl>
-          </div>
+          <h2>공개 범위</h2>
+          <p>경조 사유와 세부 종류는 본인과 대표만 볼 수 있습니다.</p>
         </div>
       </section>
       <div className="actions">

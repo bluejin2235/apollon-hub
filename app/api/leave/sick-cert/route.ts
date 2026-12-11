@@ -17,8 +17,8 @@ export async function POST(request: NextRequest) {
   const file = form?.get("file");
   if (!(file instanceof File)) return NextResponse.json({ error: "파일을 골라 주세요." }, { status: 400 });
   const ext = TYPES[file.type];
-  if (!ext) return NextResponse.json({ error: "PDF · JPG · PNG 파일만 올릴 수 있습니다." }, { status: 400 });
-  if (file.size > MAX || file.size === 0) return NextResponse.json({ error: "파일 크기는 10MB 이하여야 합니다." }, { status: 400 });
+  if (!ext) return NextResponse.json({ error: "피디에프 · 제이피지 · 피엔지 파일만 올릴 수 있습니다." }, { status: 400 });
+  if (file.size > MAX || file.size === 0) return NextResponse.json({ error: "파일 크기는 10메가바이트 이하여야 합니다." }, { status: 400 });
   const path = `${gate.user.id}/${randomUUID()}.${ext}`;
   const { error } = await gate.admin.storage.from(BUCKET).upload(path, Buffer.from(await file.arrayBuffer()), { contentType: file.type, upsert: false });
   if (error) return NextResponse.json({ error: "올리지 못했습니다" }, { status: 500 });
@@ -30,11 +30,11 @@ export async function GET(request: NextRequest) {
   const gate = await requireLeaveUser(request);
   if ("error" in gate) return gate.error;
   const id = request.nextUrl.searchParams.get("id") ?? "";
-  if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: "id 형식" }, { status: 400 });
-  const { data: r } = await gate.admin.from("leave_requests").select("user_id, registered_by, cert_path").eq("id", id).maybeSingle();
-  if (!r || !r.cert_path) return NextResponse.json({ error: "증명서가 없습니다" }, { status: 404 });
-  const owner = r.user_id === gate.user.id;
-  if (!owner && !(await isLeaveCeo(gate.admin, gate.user))) return NextResponse.json({ error: "본인과 대표만 볼 수 있습니다" }, { status: 403 });
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: "신청 번호 형식이 올바르지 않습니다." }, { status: 400 });
+  const ceo = await isLeaveCeo(gate.admin, gate.user);
+  const query = gate.admin.from("leave_requests").select("cert_path").eq("id", id);
+  const { data: r } = await (ceo ? query : query.eq("user_id", gate.user.id)).maybeSingle();
+  if (!r?.cert_path) return NextResponse.json({ error: "증명서가 없습니다" }, { status: 404 });
   const { data, error } = await gate.admin.storage.from(BUCKET).createSignedUrl(String(r.cert_path), 300);
   if (error || !data) return NextResponse.json({ error: "열지 못했습니다" }, { status: 500 });
   return NextResponse.json({ ok: true, url: data.signedUrl });
@@ -53,7 +53,7 @@ export async function PATCH(request: NextRequest) {
   try {
     body = (await request.json()) as Record<string, unknown>;
   } catch {
-    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+    return NextResponse.json({ error: "요청 형식이 올바르지 않습니다." }, { status: 400 });
   }
   const id = String(body.id ?? "");
   const path = String(body.path ?? "");

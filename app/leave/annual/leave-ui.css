@@ -260,7 +260,7 @@
 .lv .lg-history-links a{display:inline-flex;align-items:center;min-height:44px}
 
 /* 팀 달력: 여러 날 휴가 막대 */
-.lv .overview .day{overflow:visible}.lv .bar{align-self:stretch;display:flex;align-items:center;min-height:30px;margin:0 -6px;padding:2px 4px;font-size:11px;line-height:1.15;white-space:normal;overflow-wrap:anywhere;color:var(--accent);background:var(--tint);position:relative;z-index:1}.lv .bar-label{min-width:0}.lv .bar.spacer{background:transparent}.lv .bar.first{margin-left:0;border-radius:4px 0 0 4px}.lv .bar.last{margin-right:0;border-radius:0 4px 4px 0}.lv .bar.first.last{border-radius:4px}
+.lv .overview .day{overflow:visible}.lv .bar{align-self:stretch;display:flex;align-items:center;min-height:30px;margin:0 -6px;padding:2px 4px;font-size:11px;line-height:1.15;white-space:normal;word-break:keep-all;color:var(--accent);background:var(--tint);position:relative;z-index:1}.lv .bar-label{min-width:0;overflow:hidden}.lv .bar-label>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lv .bar-label>span:first-child{display:block}.lv .bar-kind{display:block}.lv .overview .bar:not(.first) .bar-label{margin-inline-start:var(--bar-overhang,6px)}.lv .overview .bar:not(.last) .bar-label{margin-inline-end:var(--bar-overhang,6px)}.lv .bar.spacer{background:transparent}.lv .bar.first{margin-left:0;border-radius:4px 0 0 4px}.lv .bar.last{margin-right:0;border-radius:0 4px 4px 0}.lv .bar.first.last{border-radius:4px}
 .lv :is(.bar,.event).morning{color:#0d6477;background:#e3f5fa}
 .lv :is(.bar,.event).afternoon{color:var(--warning);background:var(--amber)}
 .lv :is(.bar,.event).sick{color:#a32f32;background:#fceaea}
@@ -275,8 +275,12 @@
 
 .lv .overview-layout{grid-template-columns:minmax(0,1fr);align-items:start}
 @media (min-width:1200px){
-  .lv .overview-layout{grid-template-columns:minmax(0,1fr) 280px}
+  .lv .overview-layout{grid-template-columns:minmax(0,1fr) 280px;grid-template-rows:auto 1fr}
+  .lv .own-balance{grid-column:2;grid-row:1}
+  .lv .overview-team{grid-column:1;grid-row:1 / span 2}
+  .lv .overview-accrual{grid-column:2;grid-row:2}
 }
+.lv .private-reason{min-width:0;white-space:pre-wrap;overflow-wrap:break-word}
 .lv .staff-balances-table{width:100%;table-layout:fixed;border-collapse:collapse;text-align:left;font-size:12px;font-variant-numeric:tabular-nums}
 .lv .staff-balances-table th,.lv .staff-balances-table td{padding:8px 4px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 .lv .staff-balances-cards{display:none;padding:0;margin:0;list-style:none}

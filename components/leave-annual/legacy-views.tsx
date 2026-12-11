@@ -80,22 +80,22 @@ function RefreshRecords({ rows }: { rows: LegacyRefreshRow[] }) {
   );
 }
 
-const dailyLabels = ["종류", "날짜", "일수", "제목(플로우 원문)", "확인 필요"];
-const dailyKinds: Record<string, string> = { annual: "연차", half_am: "오전 반차", half_pm: "오후 반차", half: "반차", birthday_half: "생일 반차", congrats: "경조", sick: "병가", menstrual: "생리휴가", refresh_use: "리프레시 사용", health_check: "건강검진", company_holiday: "전사 휴일", other: "기타" };
+const dailyKinds: Record<string, string> = { annual: "연차", half_am: "오전 반차", half_pm: "오후 반차", half: "반차", birthday_half: "생일 반차", congrats: "경조", sick: "병가", sick_work: "업무상 병가", sick_other: "그 외 병가", menstrual: "생리휴가", refresh_use: "리프레시 사용", health_check: "건강검진", company_holiday: "전사 휴일", other: "기타" };
 
-function DailyRecords({ rows }: { rows: LegacyDaily[] }) {
+function DailyRecords({ rows, current }: { rows: LegacyDaily[]; current: boolean }) {
+  const dailyLabels = current ? ["종류", "날짜", "일수", "사유"] : ["종류", "날짜", "일수", "제목(플로우 원문)", "확인 필요"];
   const records = rows.map((row) => [
     dailyKinds[row.kind] ?? "기타",
     row.startOn === row.endOn ? row.startOn : `${row.startOn} ~ ${row.endOn}`,
     row.kind === "company_holiday" ? amount(row.holidayDays) : amount(row.days),
     row.title || "-",
-    formatLegacyCheckNote(row.note, row.needsCheck) ?? "-"
+    ...(current ? [] : [formatLegacyCheckNote(row.note, row.needsCheck) ?? "-"])
   ]);
 
   return (
     <section className="lg-stack">
       <h2>날짜별 기록</h2>
-      <p className="notice">플로우(옛 캘린더)에서 옮긴 날짜별 기록입니다. 일수는 주말·공휴일·전사 휴일을 뺀 값입니다.</p>
+      {current ? null : <p className="notice">플로우(옛 캘린더)에서 옮긴 날짜별 기록입니다. 일수는 주말·공휴일·전사 휴일을 뺀 값입니다.</p>}
       <div className="card lg-refresh-table">
         <table aria-label="날짜별 기록">
           <thead>
@@ -103,7 +103,7 @@ function DailyRecords({ rows }: { rows: LegacyDaily[] }) {
           </thead>
           <tbody>
             {records.map((values, index) => (
-              <tr key={index}>{values.map((value, column) => <td key={dailyLabels[column]}>{value}</td>)}</tr>
+              <tr key={index}>{values.map((value, column) => <td className={column === 3 ? "private-reason" : undefined} key={dailyLabels[column]}>{value}</td>)}</tr>
             ))}
           </tbody>
         </table>
@@ -114,7 +114,7 @@ function DailyRecords({ rows }: { rows: LegacyDaily[] }) {
             {values.map((value, column) => (
               <div key={dailyLabels[column]}>
                 <dt className="small muted">{dailyLabels[column]}</dt>
-                <dd>{value}</dd>
+                <dd className={column === 3 ? "private-reason" : undefined}>{value}</dd>
               </div>
             ))}
           </dl>
@@ -165,7 +165,7 @@ function YearRecord({ year }: { year: LegacyYear }) {
         </dl>
       </section>
       {year.memo && <p className="notice lg-memo">{year.memo}</p>}
-      {year.daily.length > 0 && <DailyRecords rows={year.daily} />}
+      {year.daily.length > 0 && <DailyRecords rows={year.daily} current={year.source === "current"} />}
       {year.refreshRows.length > 0 && <RefreshRecords rows={year.refreshRows} />}
     </>
   );

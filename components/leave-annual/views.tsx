@@ -65,7 +65,7 @@ const EVENT_LABEL = {
 } satisfies Record<TeamEvent["kind"] | "birthday", string>;
 type EventKind = keyof typeof EVENT_LABEL;
 const EVENT_ORDER = Object.keys(EVENT_LABEL) as EventKind[];
-type CalItem = { key: string; start: string; end: string; dates: ReadonlySet<string>; lane: number; cls: EventKind; label: string; title: string };
+type CalItem = { key: string; start: string; end: string; dates: ReadonlySet<string>; lane: number; cls: EventKind; name: string; title: string };
 /** 팀 일정(날짜별)과 생일을 막대 목록으로 묶는다. 같은 사람의 연차는 주말·공휴일만 사이에 끼면 한 막대. 겹치면 줄을 나눈다. */
 function buildCalItems(data: AnnualTeam, ym: [number, number], hol: Map<string, string | null>): { list: CalItem[] } {
   const raw: Omit<CalItem, "lane">[] = [];
@@ -78,7 +78,7 @@ function buildCalItems(data: AnnualTeam, ym: [number, number], hol: Map<string, 
     }
     else {
       const label = EVENT_LABEL[e.kind];
-      raw.push({ key: `${e.userId}-${e.date}-${e.kind}-${index}`, start: e.date, end: e.date, dates: new Set([e.date]), cls: e.kind, label: `${givenName(e.name)} ${label}`, title: `${e.name} ${label}` });
+      raw.push({ key: `${e.userId}-${e.date}-${e.kind}-${index}`, start: e.date, end: e.date, dates: new Set([e.date]), cls: e.kind, name: givenName(e.name), title: `${e.name} ${label}` });
     }
   }
   const offDay = (d: string) => dowOf(d) === 0 || dowOf(d) === 6 || hol.has(d);
@@ -90,7 +90,7 @@ function buildCalItems(data: AnnualTeam, ym: [number, number], hol: Map<string, 
       const a = days[startIndex];
       const b = days[endIndex];
       const nm = evs[0].name;
-      raw.push({ key: `${uid}${a}whole`, start: a, end: b, dates: new Set(days.slice(startIndex, endIndex + 1)), cls: "whole", label: `${givenName(nm)} 연차`, title: `${nm} 연차 ${a === b ? a.slice(5) : `${a.slice(5)} ~ ${b.slice(5)}`}` });
+      raw.push({ key: `${uid}${a}whole`, start: a, end: b, dates: new Set(days.slice(startIndex, endIndex + 1)), cls: "whole", name: givenName(nm), title: `${nm} 연차 ${a === b ? a.slice(5) : `${a.slice(5)} ~ ${b.slice(5)}`}` });
     };
     for (let i = 1; i < days.length; i++) {
       const d = days[i];
@@ -107,7 +107,7 @@ function buildCalItems(data: AnnualTeam, ym: [number, number], hol: Map<string, 
   for (const b of data.birthdays ?? []) {
     for (const y of [ym[0] - 1, ym[0], ym[0] + 1]) {
       const d = `${y}-${String(b.month).padStart(2, "0")}-${String(b.day).padStart(2, "0")}`;
-      raw.push({ key: `${b.userId}${d}bd`, start: d, end: d, dates: new Set([d]), cls: "birthday", label: `${givenName(b.name)} 생일`, title: `${b.name} 생일` });
+      raw.push({ key: `${b.userId}${d}bd`, start: d, end: d, dates: new Set([d]), cls: "birthday", name: givenName(b.name), title: `${b.name} 생일` });
     }
   }
   raw.sort((a, b) => EVENT_ORDER.indexOf(a.cls) - EVENT_ORDER.indexOf(b.cls) || a.start.localeCompare(b.start) || b.end.localeCompare(a.end));
@@ -234,7 +234,10 @@ export function OverviewView({ data, team, teamError, onRetryTeam, ym, onMonth }
                 aria-hidden={!it.dates.has(c.date) || undefined}
               >
                 {it.dates.has(c.date) && (c.date === it.start || monday) ? (
-                  <span className="bar-label"><i className="dot" aria-hidden="true" />{it.label}</span>
+                  <span className="bar-label">
+                    <span><i className="dot" aria-hidden="true" />{it.name}</span>{" "}
+                    <span className="bar-kind">{it.cls === "refresh" ? "리프레시" : EVENT_LABEL[it.cls]}</span>
+                  </span>
                 ) : null}
               </span>
             ) : (
@@ -296,7 +299,48 @@ export function OverviewView({ data, team, teamError, onRetryTeam, ym, onMonth }
         </section>
       ) : null}
       <div className="grid overview-layout">
-        <div className="stack">
+        <section className="card stack own-balance">
+          <div className="row">
+            <Mark name="calendar" />
+            <h2>내 연차</h2>
+          </div>
+          <div>
+            <p className="muted">남은 연차</p>
+            <div className="big num" style={{ marginTop: 8 }}>
+              {b.remaining.toFixed(2)}
+              <small style={{ marginLeft: 8 }}>일</small>
+            </div>
+          </div>
+          <div className="rule">
+            <Facts
+              rows={[
+                ["올해 부여", fmt(b.grant)],
+                ["전년 이월", fmt(b.carryGiven ?? b.carry)],
+                ["리프레시", fmt(b.refreshRemaining)],
+                [
+                  "사용",
+                  <>
+                    {fmt(b.used)}
+                    <br />
+                    <span className="small muted">
+                      지난 {fmt(b.usedPast)} · 예정 {fmt(b.usedPlanned)}
+                    </span>
+                  </>
+                ]
+              ]}
+            />
+          </div>
+          <p className="muted small">
+            {b.grantNote}
+            {b.carryNote ? (
+              <>
+                <br />
+                {b.carryNote}
+              </>
+            ) : null}
+          </p>
+        </section>
+        <div className="stack overview-team">
           <section className="card">
             <div className="between" style={{ marginBottom: 24 }}>
               <div>
@@ -325,9 +369,9 @@ export function OverviewView({ data, team, teamError, onRetryTeam, ym, onMonth }
               <ul className="stack">
                 {expanded?.items.map((it) => (
                   <li key={it.key}>
-                    <span className={"event " + it.cls} title={it.title}>
+                    <span className={"event " + it.cls}>
                       <i className="dot" aria-hidden="true" />
-                      {it.label}
+                      {it.title}
                     </span>
                   </li>
                 ))}
@@ -345,69 +389,26 @@ export function OverviewView({ data, team, teamError, onRetryTeam, ym, onMonth }
           </section>
           {team ? <StaffBalances rows={team.everyone} /> : null}
         </div>
-        <aside className="stack">
-          <section className="card stack own-balance">
-            <div className="row">
-              <Mark name="calendar" />
-              <h2>내 연차</h2>
+        {first && acc ? (
+          <section className="card stack overview-accrual">
+            <div className="between">
+              <h2>월별 연차 발생</h2>
+              <span className="small muted">{+data.asOf.slice(0, 4)}년</span>
             </div>
-            <div>
-              <p className="muted">남은 연차</p>
-              <div className="big num" style={{ marginTop: 8 }}>
-                {b.remaining.toFixed(2)}
-                <small style={{ marginLeft: 8 }}>일</small>
-              </div>
+            <div className="details stack">
+              <strong>다음 발생일</strong>
+              <span>{acc.next ? `${dateFull(acc.next).replace(/ .요일$/, "")} · ${fmt(1)}` : "더 생길 연차가 없습니다"}</span>
             </div>
-            <div className="rule">
-              <Facts
-                rows={[
-                  ["올해 부여", fmt(b.grant)],
-                  ["전년 이월", fmt(b.carryGiven ?? b.carry)],
-                  ["리프레시", fmt(b.refreshRemaining)],
-                  [
-                    "사용",
-                    <>
-                      {fmt(b.used)}
-                      <br />
-                      <span className="small muted">
-                        지난 {fmt(b.usedPast)} · 예정 {fmt(b.usedPlanned)}
-                      </span>
-                    </>
-                  ]
-                ]}
-              />
-            </div>
-            <p className="muted small">
-              {b.grantNote}
-              {b.carryNote ? (
-                <>
-                  <br />
-                  {b.carryNote}
-                </>
-              ) : null}
-            </p>
+            <ul className="history-list">
+              {[hire!, ...accAll].map((d, i) => (
+                <li key={d} className="between" style={{ padding: "6px 0", color: d <= data.asOf ? undefined : "var(--muted)" }}>
+                  <span>{dateShort(d)}</span>
+                  <span>{i === 0 ? "입사일" : d <= data.asOf ? `+${fmt(1)}` : "발생 예정"}</span>
+                </li>
+              ))}
+            </ul>
           </section>
-          {first && acc ? (
-            <section className="card stack">
-              <div className="between">
-                <h2>월별 연차 발생</h2>
-                <span className="small muted">{+data.asOf.slice(0, 4)}년</span>
-              </div>
-              <div className="details stack">
-                <strong>다음 발생일</strong>
-                <span>{acc.next ? `${dateFull(acc.next).replace(/ .요일$/, "")} · ${fmt(1)}` : "더 생길 연차가 없습니다"}</span>
-              </div>
-              <ul className="history-list">
-                {[hire!, ...accAll].map((d, i) => (
-                  <li key={d} className="between" style={{ padding: "6px 0", color: d <= data.asOf ? undefined : "var(--muted)" }}>
-                    <span>{dateShort(d)}</span>
-                    <span>{i === 0 ? "입사일" : d <= data.asOf ? `+${fmt(1)}` : "발생 예정"}</span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ) : null}
-        </aside>
+        ) : null}
       </div>
     </div>
   );
@@ -1048,6 +1049,7 @@ function PastList({ items, onRequest, highlight }: { items: MyLeave[]; onRequest
               </div>
               <p>{rangeFull(m.startOn, m.endOn)}</p>
               <strong>{fmt(m.days)}</strong>
+              {m.requestReason ? <p className="private-reason">신청 사유 {m.requestReason}</p> : null}
             </div>
             <div className="actions">
               {m.changeRequested ? (
@@ -1064,7 +1066,7 @@ function PastList({ items, onRequest, highlight }: { items: MyLeave[]; onRequest
     </ol>
   );
 }
-export function HistoryView({ data, tab, onTab, toast, onCancel, onRequest, sent, onSentBack }: { data: AnnualOverview; tab: "future" | "past"; onTab: (t: "future" | "past") => void; toast: string | null; onCancel: (m: MyLeave) => void; onRequest: (m: MyLeave) => void; sent: string | null; onSentBack: () => void }) {
+export function HistoryView({ data, showEmpty, tab, onTab, toast, onCancel, onRequest, sent, onSentBack }: { data: AnnualOverview; showEmpty: boolean; tab: "future" | "past"; onTab: (t: "future" | "past") => void; toast: string | null; onCancel: (m: MyLeave) => void; onRequest: (m: MyLeave) => void; sent: string | null; onSentBack: () => void }) {
   const future = data.mine.filter((m) => m.startOn >= data.asOf);
   const past = data.mine.filter((m) => m.startOn < data.asOf).reverse();
   if (sent) {
@@ -1117,6 +1119,7 @@ export function HistoryView({ data, tab, onTab, toast, onCancel, onRequest, sent
                       </div>
                       <p>{rangeFull(m.startOn, m.endOn)}</p>
                       <strong>{fmt(m.days)}</strong>
+                      {m.requestReason ? <p className="private-reason">신청 사유 {m.requestReason}</p> : null}
                       {m.status === "rejected" && m.note ? <p className="muted small">반려 사유: {m.note}</p> : null}
                     </div>
                   </article>
@@ -1124,9 +1127,7 @@ export function HistoryView({ data, tab, onTab, toast, onCancel, onRequest, sent
               ))}
             </ol>
           ) : null}
-          {future.length === 0 ? (
-            <p className="card muted">예정된 휴가가 없습니다.</p>
-          ) : (
+          {future.length > 0 ? (
             <ol className="history-list">
               {future.map((m) => (
                 <li key={m.id} className="history-entry">
@@ -1139,6 +1140,7 @@ export function HistoryView({ data, tab, onTab, toast, onCancel, onRequest, sent
                       </div>
                       <p>{rangeFull(m.startOn, m.endOn)}</p>
                       <strong>{fmt(m.days)}</strong>
+                      {m.requestReason ? <p className="private-reason">신청 사유 {m.requestReason}</p> : null}
                     </div>
                     <div className="actions">
                       {m.type === "birthday_half" ? null : (
@@ -1154,7 +1156,7 @@ export function HistoryView({ data, tab, onTab, toast, onCancel, onRequest, sent
                 </li>
               ))}
             </ol>
-          )}
+          ) : showEmpty && data.pending.length === 0 ? <p className="card muted">예정된 휴가가 없습니다.</p> : null}
         </>
       ) : (
         <>
@@ -1162,7 +1164,7 @@ export function HistoryView({ data, tab, onTab, toast, onCancel, onRequest, sent
             <Icon name="lock" />
             <p>지난 휴가 기록은 대표만 수정할 수 있습니다. 수정이 필요하면 해당 기록에서 대표에게 요청해 주세요.</p>
           </div>
-          {past.length === 0 ? <p className="card muted" style={{ marginTop: 16 }}>지난 휴가가 없습니다.</p> : <PastList items={past} onRequest={onRequest} />}
+          {past.length > 0 ? <PastList items={past} onRequest={onRequest} /> : showEmpty ? <p className="card muted" style={{ marginTop: 16 }}>지난 휴가가 없습니다.</p> : null}
         </>
       )}
     </>

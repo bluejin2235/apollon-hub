@@ -48,12 +48,12 @@ export async function buildAnnualPersonal(admin: SupabaseClient, userId: string,
   const [staffQ, profQ, mineQ, holQ, ownLedger, pendQ] = await Promise.all([
     admin.from("leave_staff").select("hire_date, dept, position, birthday_month, birthday_day").eq("user_id", userId).maybeSingle(),
     admin.from("profiles").select("name").eq("id", userId).maybeSingle(),
-    admin.from("leave_requests").select("id, leave_type, start_on, end_on, days").eq("user_id", userId).eq("status", "confirmed").in("leave_type", LIST_TYPES).order("start_on", { ascending: true }),
+    admin.from("leave_requests").select("id, leave_type, start_on, end_on, days, reason").eq("user_id", userId).eq("status", "confirmed").in("leave_type", LIST_TYPES).order("start_on", { ascending: true }),
     admin.from("leave_holidays").select("holiday_on, label, kind"),
     loadLedger(admin, userId, asOf),
     admin
       .from("leave_requests")
-      .select("id, leave_type, start_on, end_on, days, status, decision_note")
+      .select("id, leave_type, start_on, end_on, days, status, decision_note, reason")
       .eq("user_id", userId)
       .in("status", ["requested", "rejected"])
       .in("leave_type", LIST_TYPES)
@@ -68,6 +68,7 @@ export async function buildAnnualPersonal(admin: SupabaseClient, userId: string,
     endOn: String(r.end_on),
     days: Number(r.days),
     status: r.status as "requested" | "rejected",
+    requestReason: r.leave_type === "birthday_half" ? r.reason : null,
     note: (r.decision_note as string | null) ?? null
   }));
   const mineRows = mineQ.data ?? [];
@@ -80,7 +81,8 @@ export async function buildAnnualPersonal(admin: SupabaseClient, userId: string,
     startOn: String(r.start_on),
     endOn: String(r.end_on),
     days: Number(r.days),
-    changeRequested: open.has(String(r.id))
+    changeRequested: open.has(String(r.id)),
+    requestReason: r.leave_type === "birthday_half" ? r.reason : null
   }));
 
   let ledger = ownLedger;

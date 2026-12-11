@@ -30,6 +30,11 @@ export const CONGRATS_TABLE: CongratsRow[] = [
 export const congratsRow = (kind: string): CongratsRow | undefined => CONGRATS_TABLE.find((r) => r.kind === kind);
 export const congratsLabel = (r: CongratsRow): string => `${r.event} · ${r.who} (${r.days}일)`;
 
+export function congratsReason(kind: string | null, reason: string | null): string {
+  const row = kind ? congratsRow(kind) : undefined;
+  return [row ? `${row.event} · ${row.who}` : "", reason].filter(Boolean).join(" · ");
+}
+
 export const BIRTH_MAX_SPLITS = 3; // 배우자 출산휴가 분할 횟수
 export const BIRTH_DEADLINE_DAYS = 120; // 출산일로부터 청구 기한
 

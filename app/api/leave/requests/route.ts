@@ -7,22 +7,41 @@ import { getCalendarSink } from "@/lib/leave/notion-sink";
 import { kstToday, loadLedger } from "@/lib/leave/ledger-db";
 import { recalcCarryAfter } from "@/lib/leave/carry";
 import { accruedMonthly } from "@/lib/leave/calc";
-import { congratsPlan } from "@/lib/leave/congrats";
+import { BIRTH_MAX_SPLITS, congratsPlan, congratsRow } from "@/lib/leave/congrats";
 import { LEAVE_TYPES, LEAVE_TYPE_LABEL, requestDays, type LeaveType } from "@/lib/leave/rules";
 
 export const runtime = "nodejs";
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
+function birthUsage(admin: SupabaseClient, userId: string, eventOn: string) {
+  return admin.from("leave_requests").select("days").eq("user_id", userId)
+    .eq("leave_type", "congrats").eq("status", "confirmed").eq("congrats_kind", "birth_spouse").eq("event_on", eventOn);
+}
+
+function birthTotal(rows: { days: number | null }[]) {
+  return { count: rows.length, days: rows.reduce((sum, row) => sum + Number(row.days ?? 0), 0) };
+}
+
 /** 내 신청 목록 (병가 사유·나눔은 본인 것만 나간다) */
 export async function GET(request: NextRequest) {
   const gate = await requireLeaveUser(request);
   if ("error" in gate) return gate.error;
-  const { data, error } = await gate.admin
+  const birthEvent = request.nextUrl.searchParams.get("birthEvent");
+  if (birthEvent !== null) {
+    if (!DATE_RE.test(birthEvent)) return NextResponse.json({ error: "출산일을 입력해 주세요." }, { status: 400 });
+    const { data, error } = await birthUsage(gate.admin, gate.user.id, birthEvent);
+    if (error) return NextResponse.json({ error: "배우자 출산 휴가 사용 내역을 불러오지 못했습니다." }, { status: 500 });
+    return NextResponse.json({ birthUsed: birthTotal(data ?? []) });
+  }
+  const congrats = request.nextUrl.searchParams.get("kind") === "congrats";
+  const own = gate.admin
     .from("leave_requests")
     .select("id, leave_type, start_on, end_on, days, status, congrats_kind, event_on, annual_days, sick_days, sick_pay_ratio, reason, registered_by, created_at, cert_path, sick_approved_at")
-    .eq("user_id", gate.user.id)
+    .eq("user_id", gate.user.id);
+  const { data, error } = await (congrats ? own.eq("leave_type", "congrats").eq("status", "confirmed") : own)
     .order("start_on", { ascending: false })
     .limit(100);
+  if (error && congrats) return NextResponse.json({ error: "경조 휴가 내역을 불러오지 못했습니다." }, { status: 500 });
   if (error) return NextResponse.json({ requests: [] });
   return NextResponse.json({ requests: data ?? [] });
 }
@@ -40,15 +59,20 @@ export async function POST(request: NextRequest) {
   try {
     body = (await request.json()) as Record<string, unknown>;
   } catch {
-    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+    return NextResponse.json({ error: "요청 형식이 올바르지 않습니다." }, { status: 400 });
   }
   const type = String(body.leaveType ?? "") as LeaveType;
   if (!LEAVE_TYPES.includes(type)) return NextResponse.json({ error: "신청 종류가 올바르지 않습니다." }, { status: 400 });
+
+  const congratsKind = type === "congrats" ? String(body.congratsKind ?? "") : null;
 
   // 누구의 휴가인가 (대신 신청)
   let targetId = gate.user.id;
   const forUserId = String(body.forUserId ?? "");
   if (forUserId && forUserId !== gate.user.id) {
+    if ((type === "congrats" || type === "birthday_half") && !(await isLeaveCeo(gate.admin, gate.user))) {
+      return NextResponse.json({ error: "이 신청을 대신 등록할 권한이 없습니다." }, { status: 403 });
+    }
     const { data: t } = await gate.admin.from("leave_staff").select("user_id").eq("user_id", forUserId).maybeSingle();
     if (!t) return NextResponse.json({ error: "대신 신청할 직원을 찾지 못했습니다." }, { status: 400 });
     targetId = forUserId;
@@ -61,19 +85,18 @@ export async function POST(request: NextRequest) {
   let startOn = String(body.startOn ?? "");
   let endOn = String(body.endOn ?? startOn);
   let days: number | null;
-  let congratsKind: string | null = null;
   let eventOn: string | null = null;
   let reason: string | null = null;
 
-  if (type === "congrats") {
-    congratsKind = String(body.congratsKind ?? "");
+  if (congratsKind !== null) {
+    reason = String(body.reason ?? "").trim().slice(0, 500) || null;
     eventOn = String(body.eventOn ?? "");
     if (!DATE_RE.test(eventOn)) return NextResponse.json({ error: "경조사일을 입력해 주세요." }, { status: 400 });
     let birth: { count: number; days: number } | undefined;
     if (congratsKind === "birth_spouse") {
-      const { data: used } = await gate.admin
-        .from("leave_requests").select("days").eq("user_id", targetId).eq("status", "confirmed").eq("congrats_kind", "birth_spouse").eq("event_on", eventOn);
-      birth = { count: (used ?? []).length, days: (used ?? []).reduce((a, x) => a + Number(x.days ?? 0), 0) };
+      const { data: used, error } = await birthUsage(gate.admin, targetId, eventOn);
+      if (error) return NextResponse.json({ error: "배우자 출산 휴가 사용 내역을 불러오지 못했습니다." }, { status: 500 });
+      birth = birthTotal(used ?? []);
     } else {
       const { data: same } = await gate.admin
         .from("leave_requests").select("id").eq("user_id", targetId).eq("status", "confirmed").eq("congrats_kind", congratsKind).eq("event_on", eventOn).limit(1);
@@ -183,7 +206,20 @@ export async function POST(request: NextRequest) {
     .select("id, created_at")
     .single();
   if (error?.code === "23505") return NextResponse.json({ error: "같은 날짜에 이미 신청한 휴가가 있습니다." }, { status: 409 });
+  if (error?.code === "P4091") return NextResponse.json({ error: "배우자 출산휴가 사용 한도를 초과했습니다. 사용 내역을 다시 확인해 주세요." }, { status: 409 });
   if (error || !row) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
+  const birthRule = congratsKind === "birth_spouse" ? congratsRow(congratsKind) : undefined;
+  if (birthRule && eventOn) {
+    const { data: used, error: usageError } = await birthUsage(gate.admin, targetId, eventOn);
+    const total = birthTotal(used ?? []);
+    if (usageError || total.count > BIRTH_MAX_SPLITS || total.days > birthRule.days) {
+      const { error: undoError } = await gate.admin.from("leave_requests")
+        .update({ status: "cancelled" }).eq("id", row.id).eq("status", "confirmed");
+      if (undoError) return NextResponse.json({ error: "신청을 확인하지 못했습니다. 내 내역에서 확인해 주세요." }, { status: 500 });
+      if (usageError) return NextResponse.json({ error: "사용 내역을 확인하지 못해 신청을 거두었습니다. 다시 시도해 주세요." }, { status: 500 });
+      return NextResponse.json({ error: "동시에 들어온 신청으로 사용 한도를 넘어 이번 신청을 거두었습니다. 사용 내역을 다시 확인해 주세요." }, { status: 409 });
+    }
+  }
   // 같은 사람이 동시에 신청했을 때를 막는다: 저장한 뒤 다시 한 번 합계를 보고, 넘으면 방금 건을 거둔다
   if (firstYearHire && (await accrualViolation(gate.admin, targetId, firstYearHire, null, { createdAt: String(row.created_at), id: String(row.id) }))) {
     const { error: undoErr } = await gate.admin.from("leave_requests").update({ status: "cancelled" }).eq("id", row.id);
@@ -272,10 +308,10 @@ export async function PATCH(request: NextRequest) {
   try {
     body = (await request.json()) as Record<string, unknown>;
   } catch {
-    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+    return NextResponse.json({ error: "요청 형식이 올바르지 않습니다." }, { status: 400 });
   }
   const id = String(body.id ?? "");
-  if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: "id 형식" }, { status: 400 });
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: "신청 번호 형식이 올바르지 않습니다." }, { status: 400 });
   const type = String(body.leaveType ?? "") as LeaveType;
   if (type !== "annual" && type !== "half_am" && type !== "half_pm") return NextResponse.json({ error: "신청 종류가 올바르지 않습니다." }, { status: 400 });
   const startOn = String(body.startOn ?? "");
@@ -342,7 +378,7 @@ export async function DELETE(request: NextRequest) {
   const gate = await requireLeaveUser(request);
   if ("error" in gate) return gate.error;
   const id = request.nextUrl.searchParams.get("id") ?? "";
-  if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: "id 형식" }, { status: 400 });
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: "신청 번호 형식이 올바르지 않습니다." }, { status: 400 });
   // 수정 규칙 (블루진 12-10): 오늘 포함 미래 날짜는 본인이 취소, 지난 날짜는 대표만
   const ceo = await isLeaveCeo(gate.admin, gate.user);
   if (!ceo) {

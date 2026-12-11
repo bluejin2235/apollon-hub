@@ -102,7 +102,7 @@ export function SickFormView(p: {
               <h2>
                 <label htmlFor="sick-reason">사유</label>
               </h2>
-              <span className="small muted" id="sick-privacy">신청한 뒤에는 화면에 사유가 표시되지 않아요.</span>
+              <span className="small muted" id="sick-privacy">본인과 대표만 볼 수 있어요.</span>
             </div>
             <textarea className="field" id="sick-reason" required maxLength={300} aria-describedby="sick-privacy" placeholder="병가 사유를 입력해 주세요." value={p.reason} onChange={(e) => p.onReason(e.target.value)} />
           </section>
@@ -138,7 +138,7 @@ export function SickFormView(p: {
 }
 
 /* ===== 02 병가 신청 완료 ===== */
-export function SickDoneView({ kind, startOn, endOn, days, mail }: { kind: string; startOn: string; endOn: string; days: number; mail: "sent" | "off" }) {
+export function SickDoneView({ kind, startOn, endOn, days, reason, mail }: { kind: string; startOn: string; endOn: string; days: number; reason: string; mail: "sent" | "off" }) {
   const after = (() => {
     const d = new Date(`${endOn}T00:00:00Z`);
     d.setUTCDate(d.getUTCDate() + 1);
@@ -192,7 +192,12 @@ export function SickDoneView({ kind, startOn, endOn, days, mail }: { kind: strin
               <dt>병가 종류</dt>
               <dd>{SICK_KIND[kind] ?? kind}</dd>
             </div>
+            <div>
+              <dt>사유</dt>
+              <dd className="private-reason">{reason}</dd>
+            </div>
           </dl>
+          <p className="small muted">사유는 본인과 대표만 볼 수 있어요.</p>
         </div>
         <div className="stack">
           <h2>다음 할 일</h2>
@@ -225,6 +230,7 @@ export type MySick = {
   days: number;
   annual_days: number | null;
   sick_days: number | null;
+  reason: string | null;
   cert_path: string | null;
   sick_approved_at: string | null;
 };
@@ -253,6 +259,7 @@ export function SickHistory({ items, today, onUpload, uploading, message }: { it
               </h3>
               <span className="badge tint">{s.sick_approved_at ? "승인됨" : s.cert_path ? "대표 확인 대기" : canUpload ? "증명서 올리기" : "병가 사용"}</span>
             </div>
+            {s.reason ? <p className="private-reason">사유 {s.reason}</p> : null}
             <FlowSteps names={STEP_NAMES} at={Math.min(at, 4)} />
             {s.sick_approved_at ? (
               <p className="notice">
@@ -291,7 +298,7 @@ export function SickHistory({ items, today, onUpload, uploading, message }: { it
       })}
       <p className="notice">
         <Icon name="info" />
-        증명서는 본인과 대표만 볼 수 있습니다.
+        증명서와 사유는 본인과 대표만 볼 수 있습니다.
       </p>
     </section>
   );

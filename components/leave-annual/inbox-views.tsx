@@ -12,14 +12,15 @@ const KIND: Record<string, string> = { annual: "연차", half_am: "오전 반차
 
 export type Person = { name: string; title: string };
 export type BirthdayItem = Person & { id: string; startOn: string; days: number; reason: string };
-export type SickItem = Person & { id: string; leaveType: string; startOn: string; endOn: string; days: number; hasCert: boolean };
+export type CongratsItem = Person & { id: string; startOn: string; endOn: string; days: number; reason: string };
+export type SickItem = CongratsItem & { leaveType: string; hasCert: boolean };
 export type WeekendReqItem = Person & { id: string; workOn: string; project: string; reason: string };
 export type WeekendRepItem = Person & { id: string; workOn: string; project: string; hours: number | null; note: string; refreshDays: number | null; expiresOn: string | null };
 export type ChangeItem = Person & { id: string; requestId: string; reason: string; requestedAt: string; leaveType: string; startOn: string; endOn: string; days: number };
-export type InboxData = { birthday: BirthdayItem[]; sick: SickItem[]; weekendRequest: WeekendReqItem[]; weekendReport: WeekendRepItem[]; changes: ChangeItem[] };
-export type InboxTab = "birthday" | "sick" | "weekendRequest" | "weekendReport" | "changes";
-export const TAB_NAMES: Record<InboxTab, string> = { birthday: "생일 반차", sick: "병가", weekendRequest: "휴일 근무 사전", weekendReport: "휴일 근무 보고", changes: "지난 휴가 수정 요청" };
-export const TAB_ORDER: InboxTab[] = ["birthday", "sick", "weekendRequest", "weekendReport", "changes"];
+export type InboxData = { birthday: BirthdayItem[]; sick: SickItem[]; congrats: CongratsItem[]; weekendRequest: WeekendReqItem[]; weekendReport: WeekendRepItem[]; changes: ChangeItem[] };
+export type InboxTab = keyof InboxData;
+export const TAB_NAMES: Record<InboxTab, string> = { birthday: "생일 반차", sick: "병가", congrats: "경조 휴가", weekendRequest: "휴일 근무 사전", weekendReport: "휴일 근무 보고", changes: "지난 휴가 수정 요청" };
+export const TAB_ORDER: InboxTab[] = ["birthday", "sick", "congrats", "weekendRequest", "weekendReport", "changes"];
 export const countOf = (d: InboxData, t: InboxTab): number => d[t].length;
 
 const Head = ({ h, p, onBack }: { h: string; p: string; onBack?: () => void }) => (
@@ -40,14 +41,22 @@ const Head = ({ h, p, onBack }: { h: string; p: string; onBack?: () => void }) =
 const Row = ({ k, v }: { k: string; v: ReactNode }) => (
   <div>
     <dt>{k}</dt>
-    <dd>{v}</dd>
+    <dd className={k.includes("사유") ? "private-reason" : undefined}>{v}</dd>
   </div>
 );
 const who = (p: Person) => `${p.name}${p.title ? ` · ${p.title}` : ""}`;
 
 /* ===== 01 목록 ===== */
-export function InboxListView({ data, tab, onTab, onOpen }: { data: InboxData; tab: InboxTab; onTab: (t: InboxTab) => void; onOpen: (id: string) => void }) {
-  const total = TAB_ORDER.reduce((a, t) => a + countOf(data, t), 0);
+export function InboxListView({ data, loadFailed, tab, onTab, onOpen }: { data: InboxData; loadFailed: boolean; tab: InboxTab; onTab: (t: InboxTab) => void; onOpen: (id: string) => void }) {
+  if (loadFailed) {
+    return (
+      <>
+        <Head h="대표 승인함" p="연차대장에 들어온 승인 요청을 확인하고 처리하세요." />
+        <p className="card" role="alert">대표 승인함을 불러오지 못했습니다.</p>
+      </>
+    );
+  }
+  const total = TAB_ORDER.reduce((a, t) => a + (t === "congrats" ? 0 : countOf(data, t)), 0);
   const noCert = data.sick.filter((s) => !s.hasCert).length;
   const rows: { id: string; p: Person; date: string; core: string; badge: string; warn?: boolean }[] =
     tab === "birthday"
@@ -75,7 +84,22 @@ export function InboxListView({ data, tab, onTab, onOpen }: { data: InboxData; t
           </button>
         ))}
       </nav>
-      {rows.length === 0 ? (
+      {tab === "congrats" ? (
+        data.congrats.length ? (
+          <ul className="history-list">
+            {data.congrats.map((r) => (
+              <li key={r.id} className="card stack">
+                <strong>{who(r)}</strong>
+                <dl className="facts">
+                  <Row k="사용 기간" v={r.startOn === r.endOn ? dateFull(r.startOn) : `${dateFull(r.startOn)} ~ ${md(r.endOn)}`} />
+                  <Row k="사용 일수" v={fmt(r.days)} />
+                  <Row k="경조 사유" v={r.reason || "-"} />
+                </dl>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="card muted">확정된 경조 휴가가 없습니다.</p>
+      ) : rows.length === 0 ? (
         <p className="card muted">처리할 요청이 없습니다.</p>
       ) : (
         <>
@@ -183,6 +207,7 @@ export function SickReviewView(p: { item: SickItem; sickDays: string; onSick: (v
               <Row k="사용 기간" v={i.startOn === i.endOn ? dateFull(i.startOn) : `${dateFull(i.startOn)} ~ ${md(i.endOn)}`} />
               <Row k="신청 일수" v={fmt(i.days)} />
               <Row k="병가 종류" v={KIND[i.leaveType] ?? "병가"} />
+              <Row k="사유" v={i.reason || "-"} />
             </dl>
             <div className="between rule">
               <div className="row">

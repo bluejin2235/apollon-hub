@@ -17,13 +17,14 @@ import {
 import { addDays } from "@/lib/leave/calc";
 
 type Done = { rejected: boolean; title: string; sub: string; steps: { h: string; s: string; ok: boolean }[] };
-const EMPTY: InboxData = { birthday: [], sick: [], weekendRequest: [], weekendReport: [], changes: [] };
+const EMPTY: InboxData = { birthday: [], sick: [], congrats: [], weekendRequest: [], weekendReport: [], changes: [] };
 const diffDays = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000);
 
 function Inner() {
   const { data } = useAnnual();
   const [inbox, setInbox] = useState<InboxData>(EMPTY);
   const [forbidden, setForbidden] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [tab, setTab] = useState<InboxTab>("birthday");
   const [open, setOpen] = useState<string | null>(null);
   const [note, setNote] = useState("");
@@ -39,9 +40,15 @@ function Inner() {
   useCrumb(done ? "처리 완료" : open ? `${TAB_NAMES[tab]} 처리` : "대표 승인함");
 
   const load = useCallback(async () => {
-    const res = await fetch("/api/leave/admin/inbox", { credentials: "same-origin" });
-    if (res.status === 403) return setForbidden(true);
-    if (res.ok) setInbox((await res.json()) as InboxData);
+    try {
+      const res = await fetch("/api/leave/admin/inbox", { credentials: "same-origin" });
+      if (res.status === 403) return setForbidden(true);
+      if (!res.ok) return setLoadFailed(true);
+      setInbox((await res.json()) as InboxData);
+      setLoadFailed(false);
+    } catch {
+      setLoadFailed(true);
+    }
   }, []);
   useEffect(() => {
     void load();
@@ -175,7 +182,7 @@ function Inner() {
       return <ChangeReviewView item={item} data={data} method={method} onMethod={setMethod} ym={cur as [number, number]} onMonth={(y, m) => setYm([y, m])} newDate={newDate} onPick={setNewDate} note={note} onNote={setNote} busy={busy} error={error} onSubmit={submit} onBack={back} />;
     }
   }
-  return <InboxListView data={inbox} tab={tab} onTab={(t) => (setTab(t), reset())} onOpen={pick} />;
+  return <InboxListView data={inbox} loadFailed={loadFailed} tab={tab} onTab={(t) => (setTab(t), reset())} onOpen={pick} />;
 }
 
 /** 대표 승인함 (순서도 대표 승인): 생일 예외 · 병가 최종 · 휴일 근무 사전/보고 · 지난 휴가 수정 요청 */
