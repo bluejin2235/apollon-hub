@@ -286,6 +286,7 @@ export function InsightBasicTab({ draft, onChange, insight, categories, siteUrl,
       category_id: d.category_id,
       title: d.title,
       subtitle: d.subtitle,
+      search_title: d.search_title,
       press_outlet: d.press_outlet.trim() || null,
       press_outlet_en: d.press_outlet_en.trim() || null,
       press_href: d.press_href.trim() || null,
@@ -599,6 +600,43 @@ export function InsightBasicTab({ draft, onChange, insight, categories, siteUrl,
               body={HELP.title}
               onClose={() => setOpenHelp(null)}
             />
+          </div>
+
+          <div className="f">
+            <div className="fl">
+              <span className="nm">검색 제목</span>
+              <span className="cc">
+                국문 {draft.search_title.ko.length} · 영문 {draft.search_title.en.length}
+              </span>
+            </div>
+            <div className="seclang">
+              <span className="tag">국문</span>
+              <input
+                className="i"
+                maxLength={120}
+                value={draft.search_title.ko}
+                onChange={(e) =>
+                  patchScreen({ search_title: locField(draft.search_title, "ko", e.target.value) })
+                }
+                onBlur={() => void screenAuto.flush()}
+              />
+            </div>
+            <div className="seclang">
+              <span className="tag">영문</span>
+              <input
+                className="i"
+                lang="en"
+                maxLength={120}
+                value={draft.search_title.en}
+                onChange={(e) =>
+                  patchScreen({ search_title: locField(draft.search_title, "en", e.target.value) })
+                }
+                onBlur={() => void screenAuto.flush()}
+              />
+            </div>
+            <p className="hint-line">
+              브라우저 탭과 검색 결과·공유 제목에만 나옵니다. 화면의 큰 제목은 바뀌지 않습니다. 비우면 위 제목이 쓰입니다.
+            </p>
           </div>
 
           <div className="f">

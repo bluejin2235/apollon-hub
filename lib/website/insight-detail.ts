@@ -47,6 +47,8 @@ export type InsightDetail = {
   subtitle: Loc | null;
   summary: Loc | null;
   search_description: Loc | null;
+  /** 검색 제목(국·영). 탭 제목·공유 제목에만 쓴다. 비면 글 제목 (12-13) */
+  search_title: Loc | null;
   key_image: string | null;
   key_image_width: number | null;
   key_image_height: number | null;
@@ -89,6 +91,7 @@ export type InsightBasicDraft = {
   subtitle: Loc;
   summary: Loc;
   search_description: Loc;
+  search_title: Loc;
   key_image: string;
   key_image_width: number | null;
   key_image_height: number | null;
@@ -241,6 +244,7 @@ export function parseInsightDetail(value: unknown): InsightDetail | null {
     subtitle: row.subtitle ? asLoc(row.subtitle) : null,
     summary: row.summary ? asLoc(row.summary) : null,
     search_description: row.search_description ? asLoc(row.search_description) : null,
+    search_title: row.search_title ? asLoc(row.search_title) : null,
     key_image: typeof row.key_image === "string" ? row.key_image : null,
     key_image_width: typeof row.key_image_width === "number" ? row.key_image_width : null,
     key_image_height: typeof row.key_image_height === "number" ? row.key_image_height : null,
@@ -344,6 +348,7 @@ export function draftFromInsight(insight: InsightDetail): InsightBasicDraft {
     subtitle: asLoc(insight.subtitle),
     summary: asLoc(insight.summary),
     search_description: asLoc(insight.search_description),
+    search_title: asLoc(insight.search_title),
     key_image: insight.key_image ?? "",
     key_image_width: insight.key_image_width ?? null,
     key_image_height: insight.key_image_height ?? null,
@@ -371,6 +376,7 @@ export function insightPatchFromDraft(draft: InsightBasicDraft): Record<string, 
     subtitle: draft.subtitle,
     summary: draft.summary,
     search_description: draft.search_description,
+    search_title: draft.search_title,
     key_image: draft.key_image || null,
     key_image_width: draft.key_image ? draft.key_image_width : null,
     key_image_height: draft.key_image ? draft.key_image_height : null,

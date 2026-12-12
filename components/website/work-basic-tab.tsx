@@ -500,7 +500,8 @@ export function WorkBasicTab({ draft, onChange, work, categories, siteUrl, onRel
         en: d.location_country.en
       },
       location_en: d.location_en.trim() || null,
-      search_title_ko: d.search_title_ko.trim() || null
+      search_title_ko: d.search_title_ko.trim() || null,
+      search_title: d.search_title
     });
     if (!res.ok) {
       showToast({ tone: "error", message: apiFailMessage(res) });
@@ -923,6 +924,36 @@ export function WorkBasicTab({ draft, onChange, work, categories, siteUrl, onRel
             <p className="hint-line">
               국문은 국문 페이지의 큰 제목·목록과 홈 카드·브라우저 탭·검색 결과에 나옵니다. 영문은 영문 페이지에 나옵니다.
               국문을 비우면 국문 페이지에도 영문이 쓰입니다.
+            </p>
+            <div className="seclang">
+              <span className="tag">탭 국문</span>
+              <input
+                className="i"
+                maxLength={120}
+                value={draft.search_title.ko}
+                onChange={(e) => {
+                  writeDraft({ search_title: { ...draft.search_title, ko: e.target.value } });
+                  screenAuto.schedule();
+                }}
+                onBlur={() => void screenAuto.flush()}
+              />
+            </div>
+            <div className="seclang">
+              <span className="tag">탭 영문</span>
+              <input
+                className="i"
+                lang="en"
+                maxLength={120}
+                value={draft.search_title.en}
+                onChange={(e) => {
+                  writeDraft({ search_title: { ...draft.search_title, en: e.target.value } });
+                  screenAuto.schedule();
+                }}
+                onBlur={() => void screenAuto.flush()}
+              />
+            </div>
+            <p className="hint-line">
+              「탭」 칸은 브라우저 탭·검색 결과·공유 제목에만 나옵니다. 화면의 큰 제목은 바뀌지 않습니다. 비우면 위 제목이 쓰입니다.
             </p>
             <div className="title-guide">
               <b>국문 제목 쓰는 법 (검색·AI 답변용)</b>
