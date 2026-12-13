@@ -185,12 +185,15 @@ export async function sendWeekendReportRequest(admin: SupabaseClient, w: Weekend
 }
 
 /** 대표가 보고를 승인하면 리프레시 부여 결과를, 반려하면 사유를 신청자에게 알린다. */
-export async function sendWeekendReportResultMail(admin: SupabaseClient, w: WeekendRow, approved: boolean, note: string | null): Promise<void> {
+export async function sendWeekendReportResultMail(admin: SupabaseClient, w: WeekendRow & { recognized_hours?: number }, approved: boolean, note: string | null): Promise<void> {
   if (!leaveMailLive()) return;
   const to = await emailOf(admin, w.user_id);
   const days = Number(w.refresh_days ?? 0);
-  const lead = approved ? (days > 0 ? "휴일 근무 보고가 승인됐습니다. 사용 기한 안에 쓰지 않은 리프레시는 소멸합니다." : "휴일 근무 보고가 승인됐습니다. 실제 근무 시간이 4시간 미만으로 리프레시 부여 일수는 0.00일입니다.") : "휴일 근무 보고가 반려되었습니다. 내용을 확인해 다시 보고해 주세요.";
-  const extra = approved ? [["실제 근무 시간", `${w.hours ?? 0}시간`], ["부여 일수", `${days.toFixed(2)}일`], ["사용 기한", days > 0 && w.expires_on ? fmtMailDate(w.expires_on) : "해당 없음"]] : note ? [["반려 사유", note]] : [];
+  const reported = w.hours ?? 0;
+  const recognized = w.recognized_hours ?? reported;
+  const hours = reported === recognized ? `인정 ${recognized}시간` : `보고 ${reported}시간 → 인정 ${recognized}시간`;
+  const lead = approved ? (days > 0 ? "휴일 근무 보고가 승인됐습니다. 사용 기한 안에 쓰지 않은 리프레시는 소멸합니다." : "휴일 근무 보고가 승인됐습니다. 인정 근무 시간이 4시간 미만으로 리프레시 부여 일수는 0.00일입니다.") : "휴일 근무 보고가 반려되었습니다. 내용을 확인해 다시 보고해 주세요.";
+  const extra = approved ? [["근무 시간", hours], ["부여 일수", `${days.toFixed(2)}일`], ["사용 기한", days > 0 && w.expires_on ? fmtMailDate(w.expires_on) : "해당 없음"]] : note ? [["반려 사유", note]] : [];
   const body = `<p style="font-size:14px;line-height:1.7;margin:0 0 12px;">${escapeHtml(lead)}</p>${weekendRows(w, "", extra).replace(mailRow("신청자", ""), "")}`;
   await sendLeaveMail(to, approved ? "[연차대장] 리프레시 부여 결과" : "[연차대장] 휴일 근무 보고가 반려되었습니다", approved ? "리프레시 부여 결과" : "휴일 근무 보고 반려", fmtMailDate(w.work_on), body, historyPath(w.id), approved ? "내 내역 보기" : "다시 보고하기");
 }
@@ -204,4 +207,21 @@ export async function releaseMail(admin: SupabaseClient, key: string): Promise<v
 export async function claimMail(admin: SupabaseClient, key: string): Promise<boolean> {
   const { error } = await admin.from("leave_mail_log").insert({ key });
   return !error;
+}
+
+/** 리프레시 만료 30일 전에 해당 휴일 근무 건의 소유자에게 안내한다. */
+export async function sendRefreshExpiryMail(admin: SupabaseClient, notice: { id: string; userId: string; expiresOn: string; remaining: number }): Promise<boolean> {
+  if (!leaveMailLive()) return false;
+  const to = await emailOf(admin, notice.userId);
+  if (!to) return false;
+  const key = `refresh-expiry:${notice.id}:${notice.expiresOn}`;
+  if (!(await claimMail(admin, key))) return false;
+
+  const title = "리프레시 만료 안내";
+  const body =
+    `<table style="width:100%;border-collapse:collapse;">${mailRow("남은 일수", `${notice.remaining.toFixed(2)}일`)}${mailRow("만료일", fmtMailDate(notice.expiresOn))}</table>` +
+    `<p style="font-size:14px;line-height:1.7;margin:12px 0 0;">만료일이 지나면 자동으로 소멸됩니다</p>`;
+  const sent = await sendLeaveMail(to, `[연차대장] ${title}`, title, "리프레시 사용 기한이 30일 남았습니다.", body, historyPath(notice.id), "내 휴일 근무 내역 보기");
+  if (!sent) await releaseMail(admin, key);
+  return sent;
 }

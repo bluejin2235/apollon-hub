@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireLeaveCeo } from "@/lib/leave/access";
+import { loadLeaveProjectLabels } from "@/lib/leave/ledger-db";
 import { nameMap } from "@/lib/leave/names";
 import { congratsReason } from "@/lib/leave/congrats";
 
@@ -39,18 +40,20 @@ export async function GET(request: NextRequest) {
     }
     if (tab === "weekendRequest" || tab === "weekendReport") {
       const { data: row, error } = await a.from("leave_weekend_work")
-        .select("user_id, work_on, status, project, reason, reject_note, report_reject_note, work_note, hours, refresh_days, expires_on, leader_approved_at")
+        .select("*")
         .eq("id", id).maybeSingle();
       if (error) return failed();
       if (!row) return empty();
+      const projectFor = await loadLeaveProjectLabels(a, [row]);
       const report = tab === "weekendReport";
       return detail(row.user_id, {
-        startOn: row.work_on, endOn: row.work_on, project: row.project, reason: row.reason,
+        startOn: row.work_on, endOn: row.work_on, project: projectFor(row), reason: row.reason,
         status: report ? row.status === "approved" ? "report_rejected" : row.status
           : row.leader_approved_at || ["reported", "done"].includes(row.status) ? "approved" : row.status,
         note: report ? row.status === "approved" ? row.report_reject_note : null : row.reject_note,
         previousReportRejectNote: report && row.status !== "approved" ? row.report_reject_note : null,
         workNote: report ? row.work_note : null, hours: report ? row.hours : null,
+        recognizedHours: report && row.status === "done" ? row.recognized_hours ?? row.hours : null,
         days: report ? row.refresh_days : null, expiresOn: report ? row.expires_on : null
       });
     }
@@ -72,13 +75,15 @@ export async function GET(request: NextRequest) {
   const [bd, sick, wk, ch, congrats] = await Promise.all([
     a.from("leave_requests").select("id, user_id, start_on, end_on, days, reason, created_at").eq("leave_type", "birthday_half").eq("status", "requested").order("created_at"),
     a.from("leave_requests").select("id, user_id, leave_type, start_on, end_on, days, reason, cert_path, cert_uploaded_at").in("leave_type", ["sick_work", "sick_other"]).eq("status", "confirmed").is("sick_approved_at", null).order("start_on"),
-    a.from("leave_weekend_work").select("id, user_id, work_on, reason, project, sv_id, status, hours, work_note, refresh_days, expires_on").in("status", ["requested", "reported"]).order("work_on"),
+    a.from("leave_weekend_work").select("*").in("status", ["requested", "reported"]).order("work_on"),
     a.from("leave_change_requests").select("id, request_id, user_id, reason, created_at").eq("status", "open").order("created_at"),
     a.from("leave_requests").select("id, user_id, start_on, end_on, days, reason, congrats_kind").eq("leave_type", "congrats").eq("status", "confirmed").order("start_on", { ascending: false })
   ]);
   if (congrats.error) {
     return NextResponse.json({ error: "경조 연차 내역을 불러오지 못했습니다." }, { status: 500 });
   }
+  if (wk.error) return NextResponse.json({ error: "휴일근무 내역을 불러오지 못했습니다." }, { status: 500 });
+  const projectFor = await loadLeaveProjectLabels(a, wk.data ?? []);
   const reqIds = (ch.data ?? []).map((c) => String(c.request_id));
   const orig = reqIds.length ? await a.from("leave_requests").select("id, leave_type, start_on, end_on, days").in("id", reqIds) : { data: [] as { id: string; leave_type: string; start_on: string; end_on: string; days: number }[] };
   const origMap = new Map((orig.data ?? []).map((o) => [String(o.id), o]));
@@ -91,8 +96,8 @@ export async function GET(request: NextRequest) {
     birthday: (bd.data ?? []).map((r) => ({ id: r.id, ...person(r.user_id), startOn: r.start_on, days: r.days, reason: r.reason ?? "" })),
     sick: (sick.data ?? []).map((r) => ({ id: r.id, ...person(r.user_id), leaveType: r.leave_type, startOn: r.start_on, endOn: r.end_on, days: r.days, reason: r.reason ?? "", hasCert: !!r.cert_path })),
     congrats: (congrats.data ?? []).map((r) => ({ id: r.id, ...person(r.user_id), startOn: r.start_on, endOn: r.end_on, days: r.days, reason: congratsReason(r.congrats_kind, r.reason) })),
-    weekendRequest: (wk.data ?? []).filter((r) => r.status === "requested").map((r) => ({ id: r.id, ...person(r.user_id), workOn: r.work_on, project: r.project ?? "", reason: r.reason ?? "" })),
-    weekendReport: (wk.data ?? []).filter((r) => r.status === "reported").map((r) => ({ id: r.id, ...person(r.user_id), workOn: r.work_on, project: r.project ?? "", hours: r.hours, note: r.work_note ?? "", refreshDays: r.refresh_days, expiresOn: r.expires_on })),
+    weekendRequest: (wk.data ?? []).filter((r) => r.status === "requested").map((r) => ({ id: r.id, ...person(r.user_id), workOn: r.work_on, project: projectFor(r) ?? "", reason: r.reason ?? "" })),
+    weekendReport: (wk.data ?? []).filter((r) => r.status === "reported").map((r) => ({ id: r.id, ...person(r.user_id), workOn: r.work_on, project: projectFor(r) ?? "", hours: r.hours, note: r.work_note ?? "", refreshDays: r.refresh_days, expiresOn: r.expires_on })),
     changes: (ch.data ?? []).map((c) => {
       const o = origMap.get(String(c.request_id));
       return { id: c.id, requestId: c.request_id, ...person(c.user_id), reason: c.reason ?? "", requestedAt: c.created_at, leaveType: o?.leave_type ?? "annual", startOn: o?.start_on ?? "", endOn: o?.end_on ?? "", days: o?.days ?? 0 };

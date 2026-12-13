@@ -1,5 +1,5 @@
 // 경조휴가 일수표와 계산 (순수 함수). 기준: 허브 위키 「02 연차 및 휴가 가이드」 8판 (D:\Dev\hub-leave\경조휴가_병가_규정.md)
-import { addDays, diffDays } from "./calc";
+import { addDays } from "./calc";
 import { isWeekend } from "./rules";
 
 export type CongratsKind =
@@ -36,14 +36,14 @@ export function congratsReason(kind: string | null, reason: string | null): stri
 }
 
 export const BIRTH_MAX_SPLITS = 3; // 배우자 출산휴가 분할 횟수
-export const BIRTH_DEADLINE_DAYS = 120; // 출산일로부터 청구 기한
+export const BIRTH_DEADLINE_DAYS = 120; // 출산일로부터 각 회차를 마쳐야 하는 기한
 
 export type CongratsPlan = { ok: true; startOn: string; endOn: string; days: number } | { ok: false; error: string };
 
 /**
  * 경조휴가 한 건의 기간·일수를 정한다.
  * - 일반: 경조사일부터 바로 이어서 일수만큼(달력 일수, 중간 휴일 포함). 1일짜리는 경조사일이 평일일 때만.
- * - 배우자 출산: 10일을 최대 3회까지 나누어 사용, 평일만 세고, 출산일로부터 120일 안에 시작.
+ * - 배우자 출산: 10일을 최대 3회까지 나누어 사용, 주말·휴일을 빼고, 각 회차를 출산일로부터 120일 안에 마침.
  *   birth = 이미 쓴 출산 휴가 { count: 횟수, days: 일수 }, wantDays = 이번에 쓸 일수(정수).
  */
 export function congratsPlan(opts: {
@@ -67,12 +67,15 @@ export function congratsPlan(opts: {
     if (left <= 0) return { ok: false, error: "배우자 출산휴가 10일을 모두 사용했습니다." };
     if (!Number.isInteger(want) || want < 1 || want > left) return { ok: false, error: `이번에 쓸 일수는 1~${left}일(정수)이어야 합니다.` };
     if (start < opts.eventOn) return { ok: false, error: "출산일 이전에는 시작할 수 없습니다." };
-    if (diffDays(opts.eventOn, start) > BIRTH_DEADLINE_DAYS) return { ok: false, error: `출산일로부터 ${BIRTH_DEADLINE_DAYS}일이 지나면 청구할 수 없습니다.` };
+    const deadline = addDays(opts.eventOn, BIRTH_DEADLINE_DAYS);
+    const deadlineError = { ok: false, error: `종료일은 출산일로부터 ${BIRTH_DEADLINE_DAYS}일 이내여야 합니다.` } as const;
+    if (start > deadline) return deadlineError;
     if (off(start)) return { ok: false, error: "시작일은 평일이어야 합니다 (출산휴가는 평일만 셉니다)." };
     let end = start;
-    for (let n = 1, d = start, guard = 0; n < want && guard < 120; guard++) {
-      d = addDays(d, 1);
-      if (!off(d)) { end = d; n++; }
+    for (let n = 1; n < want;) {
+      end = addDays(end, 1);
+      if (end > deadline) return deadlineError;
+      if (!off(end)) n++;
     }
     return { ok: true, startOn: start, endOn: end, days: want };
   }

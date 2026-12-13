@@ -77,7 +77,15 @@ export function StaffDrawer({ person, current, year, onClose }: {
           <h3>리프레시 기록</h3>
           {refresh.length ? <ul className="history-list stack">{refresh.map((item, index) => (
             <li className="details stack" key={index}>
-              <dl className="facts"><div><dt>근무일</dt><dd>{item.workOn ?? "—"}</dd></div><div><dt>일수</dt><dd>{displayDays(item.days)}</dd></div><div><dt>사용기한</dt><dd>{item.validTo ?? "—"}</dd></div></dl>
+              <dl className="facts">
+                <div><dt>근무일</dt><dd>{item.workOn ?? "—"}</dd></div>
+                {"hours" in item && item.hours != null ? <div><dt>근무 시간</dt><dd>{item.recognizedHours == null
+                  ? `${item.hours}시간`
+                  : item.hours === item.recognizedHours ? `인정 ${item.recognizedHours}시간`
+                  : `보고 ${item.hours}시간 → 인정 ${item.recognizedHours}시간`}</dd></div> : null}
+                <div><dt>일수</dt><dd>{displayDays(item.days)}</dd></div>
+                <div><dt>사용기한</dt><dd>{item.validTo ?? "—"}</dd></div>
+              </dl>
               {"project" in item ? <p>{[item.project, item.workNote, item.place, item.memo].filter(Boolean).join(" · ")}</p> : null}
             </li>
           ))}</ul> : <p className="muted">리프레시 기록이 없습니다.</p>}

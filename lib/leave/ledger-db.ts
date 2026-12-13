@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { projectLabel } from "@/components/leave-annual/project-codes";
 import { buildLedger, carryoverExpiresOn, firstYearMonths, monthlyAccrualDates, type LedgerResult, type LotInput, type UseInput } from "./calc";
 
 /** debtBase: extraUses 를 줬을 때, 같은 자료로 계산한 「추가 사용을 빼고」의 마이너스 (신청 전후 비교를 한 번 읽은 자료로 하기 위함) */
@@ -10,6 +11,24 @@ export type LeaveLedger = LedgerResult & {
 };
 
 export const kstToday = (): string => new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+
+export function isMissingLeaveColumn(error: { code: string; message: string } | null, ...columns: string[]): boolean {
+  return !!error && (error.code === "42703" || error.code === "PGRST204") &&
+    columns.some((column) => error.message.includes(column));
+}
+
+type ProjectReference = { project_id?: string | null; project?: string | null };
+
+export async function loadLeaveProjectLabels(admin: SupabaseClient, rows: ProjectReference[]) {
+  const ids = [...new Set(rows.flatMap((row) => row.project_id ? [row.project_id] : []))];
+  const labels = new Map<string, string>();
+  if (ids.length) {
+    const { data, error } = await admin.from("hub_projects").select("id, code, name").in("id", ids);
+    if (error) throw error;
+    for (const project of data ?? []) labels.set(project.id, projectLabel(project));
+  }
+  return (row: ProjectReference) => labels.get(row.project_id ?? "") ?? row.project ?? null;
+}
 
 /** 로컬에서 표가 없을 때만 보이는 예시 (숫자는 모두 가짜) */
 export function sampleLedger(asOf: string): LeaveLedger {
@@ -41,7 +60,7 @@ export async function loadLedger(admin: SupabaseClient, userId: string, asOf: st
   // opts.extraUses: 아직 저장 전인 사용을 더해 계산한다 (신청 전에 「이 신청으로 마이너스가 늘어나는가」를 사용일 기준으로 볼 때)
   const [g, w, r, h, st] = await Promise.all([
     admin.from("leave_grants").select("id, kind, year, days, granted_on, expires_on").eq("user_id", userId),
-    admin.from("leave_weekend_work").select("id, work_on, hours, refresh_days, expires_on").eq("user_id", userId).eq("status", "done"),
+    admin.from("leave_weekend_work").select("*").eq("user_id", userId).eq("status", "done"),
     admin.from("leave_requests").select("id, leave_type, start_on, end_on, days, annual_days").eq("user_id", userId).eq("status", "confirmed"),
     admin.from("leave_holidays").select("holiday_on, label, days, kind"),
     admin.from("leave_staff").select("hire_date").eq("user_id", userId).maybeSingle()
@@ -72,7 +91,8 @@ export async function loadLedger(admin: SupabaseClient, userId: string, asOf: st
     ...(w.data ?? []).map((x) => ({
       id: `w:${x.id}`,
       kind: "refresh" as const,
-      label: `주말근무 ${String(x.work_on).slice(5)} (${n(x.hours as Num)}시간)`,
+      label: `주말근무 ${String(x.work_on).slice(5)} (${x.recognized_hours == null || x.recognized_hours === x.hours
+        ? `인정 ${n(x.hours as Num)}시간` : `보고 ${n(x.hours as Num)}시간 → 인정 ${n(x.recognized_hours as Num)}시간`})`,
       grantedOn: String(x.work_on),
       days: n(x.refresh_days as Num),
       expiresOn: x.expires_on ? String(x.expires_on) : null

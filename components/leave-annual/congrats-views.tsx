@@ -190,7 +190,9 @@ export function BirthSpouseView({
   onBack: () => void;
 }) {
   const left = usage ? Math.max(0, 10 - usage.days) : 0;
-  const opts = Array.from({ length: Math.max(0, left) }, (_, i) => i + 1);
+  const splitsLeft = usage ? Math.max(0, BIRTH_MAX_SPLITS - usage.count) : 0;
+  const canChooseDays = left > 0 && splitsLeft > 0;
+  const opts = Array.from({ length: canChooseDays ? left : 0 }, (_, i) => i + 1);
   return (
     <>
       <Steps at={1} names={STEPS} />
@@ -201,6 +203,7 @@ export function BirthSpouseView({
             <h2>출산일과 사용 기간</h2>
             <span className="badge tint">출산 · 배우자 10일</span>
           </div>
+          <p className="notice">배우자 출산: 10일, 최대 3번 나눠 쓸 수 있으며, 출산일부터 120일 안에 모두 써야 합니다. 휴일은 일수에서 뺍니다.</p>
           <div className="grid columns">
             <label className="stack" style={{ gap: 6 }}>
               <strong className="small">출산일</strong>
@@ -213,8 +216,8 @@ export function BirthSpouseView({
           </div>
           <label className="stack" style={{ gap: 6 }}>
             <strong className="small">이번에 쓸 일수</strong>
-            <select className="input" value={usage && left > 0 ? want : ""} disabled={!usage || left === 0} onChange={(e) => onWant(Number(e.target.value))}>
-              {!usage || left === 0 ? <option value="">선택할 일수 없음</option> : null}
+            <select className="input" value={canChooseDays ? want : ""} disabled={!canChooseDays} onChange={(e) => onWant(Number(e.target.value))}>
+              {!canChooseDays ? <option value="">선택할 일수 없음</option> : null}
               {opts.map((n) => (
                 <option key={n} value={n}>
                   {n}일
@@ -232,7 +235,7 @@ export function BirthSpouseView({
               <dd>{want}일</dd>
             </div>
             <div>
-              <dt>시작 기한</dt>
+              <dt>사용 마감일</dt>
               <dd>{deadline ? `${+deadline.slice(0, 4)}년 ${md(deadline)}까지` : "-"}</dd>
             </div>
           </dl>
@@ -246,11 +249,11 @@ export function BirthSpouseView({
             </div>
             <div>
               <dt>남은 일수</dt>
-              <dd>{usage ? `${left}일` : "-"}</dd>
+              <dd>{usage ? `10일 중 ${left}일` : "-"}</dd>
             </div>
             <div>
               <dt>남은 사용 횟수</dt>
-              <dd>{usage ? `${Math.max(0, BIRTH_MAX_SPLITS - usage.count)}회 · 최대 ${BIRTH_MAX_SPLITS}회` : "-"}</dd>
+              <dd>{usage ? `${BIRTH_MAX_SPLITS}번 중 ${splitsLeft}번` : "-"}</dd>
             </div>
             <div>
               <dt>연차 차감</dt>
@@ -258,7 +261,7 @@ export function BirthSpouseView({
             </div>
           </dl>
           {error ? <p className="warning small">{error}</p> : null}
-          <button className="btn full" type="button" disabled={!endOn || saving || left <= 0} onClick={onSend}>
+          <button className="btn full" type="button" disabled={!endOn || saving || !canChooseDays} onClick={onSend}>
             {saving ? "신청하는 중" : "신청하기"}
           </button>
           <button className="btn alt" type="button" onClick={onBack}>

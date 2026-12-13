@@ -1,22 +1,34 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireLeaveCeo, requireLeaveUser } from "@/lib/leave/access";
 import { nameMap } from "@/lib/leave/names";
+import { isMissingLeaveColumn } from "@/lib/leave/ledger-db";
+import { nextProjectCode, projectLabel, PROJECT_TYPES } from "@/components/leave-annual/project-codes";
 
 export const runtime = "nodejs";
 
 const STATUS = ["상시", "진행중", "종료", "예정"];
-const TYPES = ["상용_B2B", "비상용_사업개발 및 제안", "비상용_R&D", "비상용_마케팅/홍보", "비상용_기타"];
-const CODE_RE = /^[A-Z0-9]{6}$/;
+const TYPES: readonly string[] = Object.values(PROJECT_TYPES);
 const isUuid = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v);
+const isMissingFunction = (code: string) => code === "PGRST202" || code === "42883";
+
+export async function HEAD(request: NextRequest) {
+  const gate = await requireLeaveCeo(request);
+  return new NextResponse(null, {
+    status: "error" in gate ? gate.error.status : 204,
+    headers: { "Cache-Control": "private, no-store" }
+  });
+}
 
 /** 프로젝트 리스트 (코드 · 이름 · Type · Status · SV · CD). 휴일 근무 신청 때 이 목록에서 고른다. */
 export async function GET(request: NextRequest) {
-  const gate = await requireLeaveUser(request);
+  const manage = request.nextUrl.searchParams.get("manage") === "1";
+  const gate = await (manage ? requireLeaveCeo(request) : requireLeaveUser(request));
   if ("error" in gate) return gate.error;
-  const { data, error } = await gate.admin
+  const query = gate.admin
     .from("hub_projects")
     .select("id, code, name, type, status, note, sv_user_id, cd_user_id, sort_no")
-    .order("sort_no", { ascending: true });
+    .order("sort_no", { ascending: true }).order("id");
+  const { data, error } = await (manage ? query : query.neq("status", "종료"));
   if (error) return NextResponse.json({ error: "프로젝트 표를 읽지 못했습니다" }, { status: 500 });
   const ids = (data ?? []).flatMap((p) => [p.sv_user_id, p.cd_user_id]).filter(Boolean).map(String);
   const names = await nameMap(gate.admin, ids);
@@ -36,24 +48,95 @@ export async function POST(request: NextRequest) {
   try {
     b = (await request.json()) as Record<string, unknown>;
   } catch {
-    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+    return NextResponse.json({ error: "요청 형식이 올바르지 않습니다." }, { status: 400 });
   }
-  const code = String(b.code ?? "").trim().toUpperCase();
+  const year = String(b.year ?? "");
+  const typeCode = String(b.typeCode ?? "");
   const name = String(b.name ?? "").trim().slice(0, 120);
-  const type = String(b.type ?? "");
   const status = String(b.status ?? "");
-  if (!CODE_RE.test(code)) return NextResponse.json({ error: "코드는 6자리(예: A27B01)입니다." }, { status: 400 });
+  if (!/^[0-9]{2}$/.test(year)) return NextResponse.json({ error: "연도를 골라 주세요." }, { status: 400 });
   if (!name) return NextResponse.json({ error: "프로젝트 이름을 적어 주세요." }, { status: 400 });
-  if (!TYPES.includes(type)) return NextResponse.json({ error: "Type 을 골라 주세요." }, { status: 400 });
-  if (!STATUS.includes(status)) return NextResponse.json({ error: "Status 를 골라 주세요." }, { status: 400 });
-  const { data: last } = await gate.admin.from("hub_projects").select("sort_no").order("sort_no", { ascending: false }).limit(1);
-  const sortNo = Number(last?.[0]?.sort_no ?? 0) + 1;
-  const { error } = await gate.admin.from("hub_projects").insert({
-    code, name, type, status, note: String(b.note ?? "").slice(0, 300) || null,
-    sv_user_id: isUuid(b.svUserId) ? b.svUserId : null, cd_user_id: isUuid(b.cdUserId) ? b.cdUserId : null, sort_no: sortNo
-  });
-  if (error) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
-  return NextResponse.json({ ok: true });
+  if (!/^[BDRME]$/.test(typeCode)) return NextResponse.json({ error: "유형을 골라 주세요." }, { status: 400 });
+  if (!STATUS.includes(status)) return NextResponse.json({ error: "상태를 골라 주세요." }, { status: 400 });
+  for (const id of [b.svUserId, b.cdUserId]) {
+    if (id != null && id !== "" && !isUuid(id)) return NextResponse.json({ error: "담당자를 다시 골라 주세요." }, { status: 400 });
+  }
+  const args = {
+    p_prefix: `A${year}${typeCode}`,
+    p_name: name,
+    p_type: PROJECT_TYPES[typeCode as keyof typeof PROJECT_TYPES],
+    p_status: status,
+    p_note: String(b.note ?? "").slice(0, 300) || null,
+    p_sv: b.svUserId || null,
+    p_cd: b.cdUserId || null
+  };
+  let useRpc = true;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    if (useRpc) {
+      const result = await gate.admin.rpc("create_leave_project", args);
+      if (!result.error) return NextResponse.json({ ok: true, code: result.data }, { status: 201 });
+      const { code: errorCode } = result.error;
+      useRpc = !isMissingFunction(errorCode);
+      if (useRpc) {
+        if (errorCode === "23505" || errorCode === "40001" || errorCode === "40P01") continue;
+        if (errorCode === "22003") return NextResponse.json({ error: "이 연도와 유형의 프로젝트 번호를 모두 사용했습니다." }, { status: 409 });
+        return NextResponse.json({ error: "프로젝트를 저장하지 못했습니다." }, { status: 500 });
+      }
+    }
+    const [latest, order] = await Promise.all([
+      gate.admin.from("hub_projects").select("code").filter("code", "match", "^" + args.p_prefix + "[0-9]{2}$")
+        .order("code", { ascending: false }).limit(1).maybeSingle(),
+      gate.admin.from("hub_projects").select("sort_no").order("sort_no", { ascending: false, nullsFirst: false }).limit(1).maybeSingle()
+    ]);
+    if (latest.error || order.error) return NextResponse.json({ error: "프로젝트를 읽지 못했습니다." }, { status: 500 });
+    const code = nextProjectCode(latest.data ? [latest.data.code] : [], year, typeCode);
+    if (!code) return NextResponse.json({ error: "이 연도와 유형의 프로젝트 번호를 모두 사용했습니다." }, { status: 409 });
+    const { error } = await gate.admin.from("hub_projects").insert({
+      code, name: args.p_name, type: args.p_type, status: args.p_status, note: args.p_note,
+      sv_user_id: args.p_sv, cd_user_id: args.p_cd, sort_no: (order.data?.sort_no ?? 0) + 1
+    });
+    if (!error) return NextResponse.json({ ok: true, code }, { status: 201 });
+    if (error.code === "23505") continue;
+    return NextResponse.json({ error: "프로젝트를 저장하지 못했습니다." }, { status: 500 });
+  }
+  return NextResponse.json({ error: "다른 프로젝트가 동시에 등록됐습니다. 다시 시도해 주세요." }, { status: 409 });
+}
+
+export async function DELETE(request: NextRequest) {
+  const gate = await requireLeaveCeo(request);
+  if ("error" in gate) return gate.error;
+  const id = request.nextUrl.searchParams.get("id");
+  if (!isUuid(id)) return NextResponse.json({ error: "프로젝트를 다시 골라 주세요." }, { status: 400 });
+  const linked = () => NextResponse.json({ error: "연결된 휴일근무 또는 리프레시 기록이 있습니다. 상태를 종료로 바꿔 주세요." }, { status: 409 });
+  const failed = () => NextResponse.json({ error: "프로젝트를 삭제하지 못했습니다." }, { status: 500 });
+  const missing = () => NextResponse.json({ error: "프로젝트를 찾을 수 없습니다." }, { status: 404 });
+  const { admin } = gate;
+  const { data, error } = await admin.rpc("delete_leave_project", { p_id: id });
+  if (!error) return data ? NextResponse.json({ ok: true }) : missing();
+  if (error.code === "23503") return linked();
+  if (!isMissingFunction(error.code)) return failed();
+
+  const target = await admin.from("hub_projects").select("code, name").eq("id", id).maybeSingle();
+  if (target.error) return failed();
+  if (!target.data) return missing();
+  const labels = [target.data.name, projectLabel(target.data)];
+  for (const table of ["leave_weekend_work", "leave_legacy_refresh"]) {
+    const ref = await admin.from(table).select("id").eq("project_id", id).limit(1).maybeSingle();
+    const noProjectId = isMissingLeaveColumn(ref.error, "project_id");
+    if (ref.error && !noProjectId) return failed();
+    if (ref.data) return linked();
+    if (!noProjectId) continue;
+
+    for (const label of labels) {
+      const legacy = await admin.from(table).select("id").eq("project", label).limit(1).maybeSingle();
+      if (legacy.error) return failed();
+      if (legacy.data) return linked();
+    }
+  }
+  const deleted = await admin.from("hub_projects").delete().eq("id", id).select("id").maybeSingle();
+  if (deleted.error?.code === "23503") return linked();
+  if (deleted.error) return failed();
+  return deleted.data ? NextResponse.json({ ok: true }) : missing();
 }
 
 /** 프로젝트 고치기: 이름·Status·SV·CD·비고 (대표). 코드는 id 로 찾으므로 겹쳐도 안전하다. */

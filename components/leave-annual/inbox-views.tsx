@@ -2,7 +2,9 @@
 
 // 대표 승인함 화면 (시안: Z:\13 Working\연차대장\UI설계\08_대표승인함). 대표만 본다.
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { refreshDaysForHours } from "@/lib/leave/calc";
+import { WEEKEND_RECOGNITION_NOTICE } from "./weekend-views";
 import { Calendar, Icon, Mark, type CellView } from "./base";
 import { dateFull, fmt, type AnnualOverview } from "@/lib/leave/annual";
 
@@ -66,7 +68,7 @@ export function InboxListView({ data, loadFailed, tab, onTab, onOpen }: { data: 
         : tab === "weekendRequest"
           ? data.weekendRequest.map((r) => ({ id: r.id, p: r, date: mdw(r.workOn), core: r.project || "프로젝트 없음", badge: "대표 승인 대기" }))
           : tab === "weekendReport"
-            ? data.weekendReport.map((r) => ({ id: r.id, p: r, date: mdw(r.workOn), core: `${r.project} · ${r.hours ?? 0}시간 · 리프레시 ${fmt(Number(r.refreshDays ?? 0))}`, badge: "보고 승인 대기" }))
+            ? data.weekendReport.map((r) => ({ id: r.id, p: r, date: mdw(r.workOn), core: `${r.project} · 보고 ${r.hours ?? 0}시간`, badge: "보고 승인 대기" }))
             : data.changes.map((r) => ({ id: r.id, p: r, date: r.startOn ? mdw(r.startOn) : "", core: `${KIND[r.leaveType] ?? "연차"} · ${fmt(r.days)}`, badge: "대표 승인 대기" }));
   return (
     <>
@@ -119,7 +121,7 @@ export function InboxListView({ data, loadFailed, tab, onTab, onOpen }: { data: 
 }
 
 /* ===== 승인·반려 공통 칸 ===== */
-function DecideBox({ mail, note, onNote, busy, error, onApprove, onReject, approveLabel = "승인" }: { mail: string; note: string; onNote: (v: string) => void; busy: boolean; error: string | null; onApprove: () => void; onReject: () => void; approveLabel?: string }) {
+function DecideBox({ mail, note, onNote, busy, error, onApprove, onReject, approveLabel = "승인", approveDisabled = false }: { mail: string; note: string; onNote: (v: string) => void; busy: boolean; error: string | null; onApprove: () => void; onReject: () => void; approveLabel?: string; approveDisabled?: boolean }) {
   return (
     <aside className="card stack">
       <h2>승인 처리</h2>
@@ -139,7 +141,7 @@ function DecideBox({ mail, note, onNote, busy, error, onApprove, onReject, appro
         <button className="btn danger-outline" type="button" disabled={busy || !note.trim()} onClick={onReject}>
           반려
         </button>
-        <button className="btn" type="button" disabled={busy} onClick={onApprove}>
+        <button className="btn" type="button" disabled={busy || approveDisabled} onClick={onApprove}>
           {approveLabel}
         </button>
       </div>
@@ -243,13 +245,18 @@ export function SickReviewView(p: { item: SickItem; sickDays: string; onSick: (v
 }
 
 /* ===== 04 휴일 근무 (사전/보고) ===== */
-export function WeekendReviewView(p: { kind: "request" | "report"; item: WeekendReqItem | WeekendRepItem; note: string; onNote: (v: string) => void; busy: boolean; error: string | null; onApprove: () => void; onReject: () => void; onBack: () => void }) {
+export function WeekendReviewView(p: { kind: "request" | "report"; item: WeekendReqItem | WeekendRepItem; note: string; onNote: (v: string) => void; busy: boolean; error: string | null; onApprove: (recognizedHours?: number) => void; onReject: () => void; onBack: () => void }) {
   const i = p.item;
   const rep = p.kind === "report" ? (i as WeekendRepItem) : null;
   const req = p.kind === "request" ? (i as WeekendReqItem) : null;
+  const [input, setInput] = useState(String(rep?.hours ?? 0));
+  const recognizedHours = Number(input);
+  const validHours = input.trim() !== "" && Number.isFinite(recognizedHours) &&
+    recognizedHours >= 0 && recognizedHours <= 24 && recognizedHours === Number(recognizedHours.toFixed(2));
   return (
     <>
       <Head h="휴일 근무 승인" p="휴일 근무 사전 신청과 근무 보고를 검토하세요." onBack={p.onBack} />
+      <p className="notice">{WEEKEND_RECOGNITION_NOTICE}</p>
       <nav className="history-tabs" aria-label="휴일 근무">
         <a aria-current={p.kind === "request" ? "page" : undefined}>사전 신청</a>
         <a aria-current={p.kind === "report" ? "page" : undefined}>근무 보고</a>
@@ -265,12 +272,20 @@ export function WeekendReviewView(p: { kind: "request" | "report"; item: Weekend
             <Row k="근무일" v={dateFull(i.workOn)} />
             <Row k="프로젝트" v={i.project} />
             {req ? <Row k="사유" v={req.reason} /> : null}
-            {rep ? <Row k="실제 근무 시간" v={`${rep.hours ?? 0}시간`} /> : null}
+            {rep ? <Row k="보고 근무 시간" v={`${rep.hours ?? 0}시간`} /> : null}
             {rep ? <Row k="업무 내용" v={rep.note} /> : null}
-            {rep ? <Row k="리프레시(자동 계산)" v={fmt(Number(rep.refreshDays ?? 0))} /> : null}
           </dl>
+          {rep ? <>
+            <label className="stack input-label">
+              인정 근무 시간
+              <input className="field" type="number" min={0} max={24} step={0.01} value={input} onChange={(e) => setInput(e.target.value)} disabled={p.busy} aria-invalid={!validHours} />
+            </label>
+            <p className={validHours ? "small muted" : "warning small"} aria-live="polite">
+              {validHours ? `부여할 리프레시 ${fmt(refreshDaysForHours(recognizedHours))}` : "0~24시간 사이에서 소수 둘째 자리까지 입력해 주세요."}
+            </p>
+          </> : null}
         </section>
-        <DecideBox mail={rep ? "승인하면 리프레시가 부여되고 결과 메일을 보냅니다." : "신청자, 에스브이, 시디, 조직장에게 승인 또는 반려 결과를 보냅니다."} note={p.note} onNote={p.onNote} busy={p.busy} error={p.error} onApprove={p.onApprove} onReject={p.onReject} />
+        <DecideBox mail={rep ? "승인하면 인정 근무 시간으로 리프레시를 계산하고 결과 메일을 보냅니다." : "신청자, 에스브이, 시디, 조직장에게 승인 또는 반려 결과를 보냅니다."} note={p.note} onNote={p.onNote} busy={p.busy} error={p.error} approveDisabled={!!rep && !validHours} onApprove={() => p.onApprove(rep ? recognizedHours : undefined)} onReject={p.onReject} />
       </div>
     </>
   );

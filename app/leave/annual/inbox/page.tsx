@@ -27,6 +27,7 @@ type LinkedItem = {
   name: string; startOn?: string; endOn?: string; status: string; project?: string | null; days?: number | null;
   reason?: string | null; note?: string | null; workNote?: string | null; hours?: number | null;
   previousReportRejectNote?: string | null;
+  recognizedHours?: number | null;
   expiresOn?: string | null; annualDays?: number | null; sickDays?: number | null;
 };
 const STATUS: Record<string, string> = { confirmed: "확정", cancelled: "취소", requested: "승인 대기", approved: "승인", rejected: "반려", reported: "보고 완료", done: "처리 완료", open: "처리 대기", changed: "날짜 변경 완료", report_rejected: "보고 반려", sick_approved: "병가 최종 승인" };
@@ -170,12 +171,13 @@ function Inner({ linkedId, linkedTab }: { linkedId: string; linkedTab: string })
     const rep = tab === "weekendReport";
     const item = (rep ? inbox.weekendReport : inbox.weekendRequest).find((x) => x.id === open);
     if (item) {
-      const decide = (approve: boolean) =>
+      const decide = (approve: boolean, recognizedHours?: number) =>
         void run(async () => {
           const action = rep ? (approve ? "approve_report" : "reject_report") : approve ? "approve" : "reject";
-          const r = await call(`/api/leave/weekend/${item.id}`, { method: "POST", body: JSON.stringify({ action, note: approve ? "" : note }) });
+          const r = await call(`/api/leave/weekend/${item.id}`, { method: "POST", body: JSON.stringify({ action, note: approve ? "" : note, recognizedHours }) });
           if (!r.ok) return String(r.d.error ?? "처리하지 못했습니다");
-          return { rejected: !approve, title: `${rep ? "휴일 근무 보고를" : "휴일 근무 신청을"} ${approve ? "승인" : "반려"}했어요`, sub: `${item.name} 님 · ${item.project}`, steps: [{ h: approve ? "승인 처리" : "반려 처리", s: "처리됨", ok: true }, ...(rep && approve ? [{ h: "리프레시 부여", s: "부여됨", ok: true }] : []), { h: rep ? "본인에게 결과 메일" : "신청자·에스브이·시디·조직장 결과 메일", s: "발송 대기 · 연차대장 오픈 뒤 발송", ok: false }] };
+          const recognition = rep && approve ? [{ h: `인정 ${r.d.recognizedHours}시간`, s: `리프레시 ${fmt(Number(r.d.refreshDays))}`, ok: true }] : [];
+          return { rejected: !approve, title: `${rep ? "휴일 근무 보고를" : "휴일 근무 신청을"} ${approve ? "승인" : "반려"}했어요`, sub: `${item.name} 님 · ${item.project}`, steps: [{ h: approve ? "승인 처리" : "반려 처리", s: "처리됨", ok: true }, ...recognition, { h: rep ? "본인에게 결과 메일" : "신청자·에스브이·시디·조직장 결과 메일", s: "발송 대기 · 연차대장 오픈 뒤 발송", ok: false }] };
         });
       const previousRejectNote = rep && linkedTab === tab && open === linkedId ? linkedItem?.previousReportRejectNote : null;
       return (
@@ -183,7 +185,7 @@ function Inner({ linkedId, linkedTab }: { linkedId: string; linkedTab: string })
           {previousRejectNote != null ? (
             <p className="warning">이전 보고는 반려되었으며, 새 보고는 승인 대기 중입니다.{previousRejectNote ? ` 반려 사유: ${previousRejectNote}` : ""}</p>
           ) : null}
-          <WeekendReviewView kind={rep ? "report" : "request"} item={item} note={note} onNote={setNote} busy={busy} error={error} onApprove={() => decide(true)} onReject={() => decide(false)} onBack={back} />
+          <WeekendReviewView key={item.id} kind={rep ? "report" : "request"} item={item} note={note} onNote={setNote} busy={busy} error={error} onApprove={(hours) => decide(true, hours)} onReject={() => decide(false)} onBack={back} />
         </>
       );
     }
@@ -226,7 +228,10 @@ function Inner({ linkedId, linkedTab }: { linkedId: string; linkedTab: string })
         {linkedItem.note ? <div><dt>처리 메모</dt><dd>{linkedItem.note}</dd></div> : null}
         {linkedItem.previousReportRejectNote != null ? <div><dt>이전 보고 반려</dt><dd>{linkedItem.previousReportRejectNote || "반려됨"}</dd></div> : null}
         {linkedItem.workNote ? <div><dt>근무 내용</dt><dd>{linkedItem.workNote}</dd></div> : null}
-        {linkedItem.hours != null ? <div><dt>근무 시간</dt><dd>{linkedItem.hours}시간</dd></div> : null}
+        {linkedItem.hours != null ? <div><dt>근무 시간</dt><dd>{linkedItem.recognizedHours == null
+          ? `보고 ${linkedItem.hours}시간`
+          : linkedItem.hours === linkedItem.recognizedHours ? `인정 ${linkedItem.recognizedHours}시간`
+          : `보고 ${linkedItem.hours}시간 → 인정 ${linkedItem.recognizedHours}시간`}</dd></div> : null}
         {linkedItem.expiresOn ? <div><dt>리프레시 사용기한</dt><dd>{linkedItem.expiresOn}</dd></div> : null}
         {linkedItem.annualDays != null ? <div><dt>연차</dt><dd>{fmt(linkedItem.annualDays)}</dd></div> : null}
         {linkedItem.sickDays != null ? <div><dt>병가</dt><dd>{fmt(linkedItem.sickDays)}</dd></div> : null}

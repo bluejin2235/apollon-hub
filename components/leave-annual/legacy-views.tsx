@@ -42,7 +42,9 @@ function RefreshRecords({ rows }: { rows: LegacyRefreshRow[] }) {
     row.project || "-",
     row.workNote || "-",
     row.workOn || "-",
-    amount(row.hours, "시간"),
+    row.recognizedHours == null ? amount(row.hours, "시간") : row.hours === row.recognizedHours
+      ? `인정 ${amount(row.recognizedHours, "시간")}`
+      : `보고 ${amount(row.hours, "시간")} → 인정 ${amount(row.recognizedHours, "시간")}`,
     amount(row.days),
     row.validFrom || row.validTo ? `${row.validFrom || "-"} ~ ${row.validTo || "-"}` : "-",
     row.place || "-",

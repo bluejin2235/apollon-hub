@@ -26,13 +26,14 @@ function LoginPageContent() {
 
       if (!session?.user?.id) return;
 
-      const { data: profileRow } = await supabase
+      const { data: profileRow, error: profileError } = await supabase
         .from("profiles")
         .select("role")
         .eq("id", session.user.id)
         .maybeSingle();
 
-      router.replace(postLoginPathForRole(profileRow?.role, redirectParam));
+      if (profileError || !profileRow) return;
+      router.replace(postLoginPathForRole(profileRow.role, redirectParam));
     };
 
     void checkSession();

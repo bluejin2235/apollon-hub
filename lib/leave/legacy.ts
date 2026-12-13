@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { kstToday, loadLedger } from "@/lib/leave/ledger-db";
+import { kstToday, loadLedger, loadLeaveProjectLabels } from "@/lib/leave/ledger-db";
 import { nameMap } from "@/lib/leave/names";
 import { publicLeaveKind, type PublicLeave } from "@/lib/leave/annual";
 import { congratsReason } from "@/lib/leave/congrats";
@@ -11,6 +11,7 @@ export type LegacyRefreshRow = {
   workNote: string | null;
   workOn: string | null;
   hours: number | null;
+  recognizedHours?: number | null;
   days: number | null;
   validFrom: string | null;
   validTo: string | null;
@@ -83,18 +84,19 @@ export function formatLegacyCheckNote(note: string | null, needsCheck: boolean):
 export async function loadLegacyYears(admin: SupabaseClient, userId: string): Promise<LegacyYear[]> {
   const [uq, rq, dq] = await Promise.all([
     admin.from("leave_legacy_usage").select("year, carry_in, grant_days, extra_days, company_holiday, refresh, monthly, remaining, memo").eq("user_id", userId).order("year", { ascending: false }),
-    admin.from("leave_legacy_refresh").select("year, project, work_note, work_on, hours, refresh_days, valid_from, valid_to, place, memo").eq("user_id", userId).order("work_on", { ascending: true, nullsFirst: true }),
+    admin.from("leave_legacy_refresh").select("*").eq("user_id", userId).order("work_on", { ascending: true, nullsFirst: true }),
     admin.from("leave_legacy_daily").select("user_id, person_name, kind, title, start_on, end_on, days, holiday_days, needs_check, check_note").or(`user_id.eq.${userId},kind.eq.company_holiday`).order("start_on", { ascending: true })
   ]);
   if (dq.error) throw dq.error;
   if (uq.error) throw uq.error;
   if (rq.error) throw rq.error;
+  const projectFor = await loadLeaveProjectLabels(admin, rq.data ?? []);
   const rows = new Map<number, LegacyRefreshRow[]>();
   for (const r of rq.data ?? []) {
     const y = Number(r.year);
     const list = rows.get(y) ?? [];
     list.push({
-      project: (r.project as string | null) ?? null,
+      project: projectFor(r),
       workNote: (r.work_note as string | null) ?? null,
       workOn: r.work_on ? String(r.work_on) : null,
       hours: n(r.hours),
@@ -207,16 +209,17 @@ export async function buildLegacyResponse(admin: SupabaseClient, target: string,
     loadLegacyYears(admin, target),
     loadLedger(admin, target, asOf, { includeRequestDetails: true }).catch(() => null),
     loadRequestDays(admin, target, privateView),
-    admin.from("leave_weekend_work").select("project, work_note, work_on, hours, refresh_days, expires_on").eq("user_id", target).eq("status", "done").gte("work_on", "2021-01-01").order("work_on")
+    admin.from("leave_weekend_work").select("*").eq("user_id", target).eq("status", "done").gte("work_on", "2021-01-01").order("work_on")
   ]);
   if (weekend.error) throw weekend.error;
+  const projectFor = await loadLeaveProjectLabels(admin, weekend.data ?? []);
   const refreshByYear = new Map<number, LegacyRefreshRow[]>();
   for (const row of weekend.data ?? []) {
     const year = Number(String(row.work_on).slice(0, 4));
     const entries = refreshByYear.get(year) ?? [];
     entries.push({
-      project: row.project ?? null, workNote: row.work_note ?? null, workOn: row.work_on ?? null,
-      hours: n(row.hours), days: n(row.refresh_days), validFrom: row.work_on ?? null,
+      project: projectFor(row), workNote: row.work_note ?? null, workOn: row.work_on ?? null,
+      hours: n(row.hours), recognizedHours: n(row.recognized_hours ?? row.hours), days: n(row.refresh_days), validFrom: row.work_on ?? null,
       validTo: row.expires_on ?? null, place: null, memo: null
     });
     refreshByYear.set(year, entries);

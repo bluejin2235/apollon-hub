@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isLeaveCeo, requireLeaveUser } from "@/lib/leave/access";
 import { getCalendarSink } from "@/lib/leave/notion-sink";
-import { kstToday } from "@/lib/leave/ledger-db";
+import { isMissingLeaveColumn, kstToday } from "@/lib/leave/ledger-db";
+import { refreshDaysForHours, refreshExpiresOn } from "@/lib/leave/calc";
 import { completeWeekend, weekendCancellation } from "@/lib/leave/rules";
 import { claimMail, sendWeekendDecisionMail, sendWeekendReportResultMail } from "@/lib/leave/mail";
 
@@ -12,7 +13,8 @@ type Ctx = { params: Promise<{ id: string }> };
  * 주말근무 한 건 처리. body.action:
  *  approve | reject — 대표이사만 (SV·CD·조직장은 알림만 받는다). 옛 이름 approve_sv·approve_leader 도 approve 로 받는다.
  *  cancel — 신청자 본인 취소 (근무일 포함 미래만 — 지난 날짜는 대표에게 요청, 대표만 취소)
- *  complete — 신청자가 근무 뒤 시간·내용을 기록 (approved 일 때만) → 리프레시 지급 → 노션 일정
+ *  complete — 신청자가 근무 뒤 시간·내용을 보고 (approved 일 때만)
+ *  approve_report — 대표이사가 인정 시간을 확정하고 리프레시 지급
  */
 export async function POST(request: NextRequest, ctx: Ctx) {
   const gate = await requireLeaveUser(request);
@@ -50,9 +52,21 @@ export async function POST(request: NextRequest, ctx: Ctx) {
     if (!decided) return NextResponse.json({ error: "이미 처리된 신청입니다." }, { status: 409 });
     let cdId = w.cd_id as string | null | undefined;
     if (!cdId && mailRow.project) {
-      const { data: projects } = await admin.from("hub_projects").select("cd_user_id").eq("name", mailRow.project)
-        .eq("sv_user_id", mailRow.sv_id ?? mailRow.user_id).limit(2);
-      if (projects?.length === 1) cdId = projects[0].cd_user_id;
+      if (w.project_id) {
+        const { data: project } = await admin.from("hub_projects").select("cd_user_id").eq("id", w.project_id).maybeSingle();
+        cdId = project?.cd_user_id;
+      } else {
+        const assigned = () => admin.from("hub_projects").select("cd_user_id")
+          .eq("sv_user_id", mailRow.sv_id ?? mailRow.user_id);
+        const { data: named } = await assigned().eq("name", mailRow.project).limit(2);
+        let projects = named ?? [];
+        const code = /^A[0-9]{2}[BDRME][0-9]{2}(?=_)/.exec(mailRow.project)?.[0];
+        if (!projects.length && code) {
+          const { data: coded } = await assigned().eq("code", code).eq("name", mailRow.project.slice(code.length + 1)).limit(2);
+          projects = coded ?? [];
+        }
+        if (projects.length === 1) cdId = projects[0].cd_user_id;
+      }
     }
     if (await claimMail(admin, `wk:${id}:${approved ? "approve" : "reject"}`)) {
       await sendWeekendDecisionMail(admin, { ...mailRow, cd_id: cdId }, approved, approved ? null : note).catch(() => undefined);
@@ -62,7 +76,6 @@ export async function POST(request: NextRequest, ctx: Ctx) {
 
   const isCeo = await isLeaveCeo(admin, gate.user);
   if (action === "approve_report" || action === "reject_report") {
-    // 휴일 근무 보고: 대표는 승인·반려만 한다. 리프레시 일수는 취업규칙 35조 2항 자동 계산값(보고 때 이미 저장).
     if (!isCeo || w.user_id === me) return NextResponse.json({ error: "보고 승인·반려는 대표이사만 할 수 있습니다" }, { status: 403 });
     if (w.status !== "reported") return NextResponse.json({ error: "승인 대기 중인 보고가 아닙니다" }, { status: 409 });
     if (action === "reject_report") {
@@ -71,10 +84,30 @@ export async function POST(request: NextRequest, ctx: Ctx) {
       if (rej && rej.length > 0) await sendWeekendReportResultMail(admin, mailRow, false, note).catch(() => undefined);
       return NextResponse.json({ ok: true, status: "approved" });
     }
-    const { data: up } = await admin.from("leave_weekend_work").update({ status: "done" }).eq("id", id).eq("status", "reported").select("id");
-    if (!up || up.length === 0) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
+    const reportedHours = Number(w.hours ?? 0);
+    const requestedHours = body.recognizedHours === undefined ? reportedHours : body.recognizedHours;
+    if (typeof requestedHours !== "number" || !Number.isFinite(requestedHours) ||
+        requestedHours < 0 || requestedHours > 24 || requestedHours !== Number(requestedHours.toFixed(2))) {
+      return NextResponse.json({ error: "인정 근무 시간은 0~24시간 사이에서 소수 둘째 자리까지 입력해 주세요." }, { status: 400 });
+    }
+    const expiresOn = refreshExpiresOn(String(w.work_on));
+    const finish = (hours: number, saveRecognition: boolean) => admin.from("leave_weekend_work").update({
+      status: "done", refresh_days: refreshDaysForHours(hours), expires_on: expiresOn,
+      ...(saveRecognition ? { recognized_hours: hours } : {})
+    }).eq("id", id).eq("status", "reported").select("id").maybeSingle();
+    const recognizedHours = requestedHours;
+    let result = await finish(recognizedHours, true);
+    if (isMissingLeaveColumn(result.error, "recognized_hours")) {
+      if (recognizedHours !== reportedHours) {
+        return NextResponse.json({ error: "DB 적용 전이라 보고 시간과 다른 인정 시간은 아직 저장할 수 없습니다" }, { status: 409 });
+      }
+      result = await finish(recognizedHours, false);
+    }
+    if (result.error) return NextResponse.json({ error: "저장하지 못했습니다." }, { status: 500 });
+    if (!result.data) return NextResponse.json({ error: "이미 처리된 보고입니다." }, { status: 409 });
+    const refreshDays = refreshDaysForHours(recognizedHours);
     let notion: "created" | "skipped" | "failed" = "skipped";
-    if (Number(w.refresh_days ?? 0) > 0) {
+    if (refreshDays > 0) {
       try {
         const { data: prof } = await admin.from("profiles").select("name").eq("id", w.user_id as string).maybeSingle();
         const page = await getCalendarSink().create({ title: `${String(prof?.name ?? "")} 휴일 근무`, start: String(w.work_on), leaveType: "weekend_work" });
@@ -84,8 +117,8 @@ export async function POST(request: NextRequest, ctx: Ctx) {
         notion = "failed";
       }
     }
-    if (await claimMail(admin, `wk:${id}:done`)) await sendWeekendReportResultMail(admin, { ...mailRow, hours: w.hours as number | null, refresh_days: w.refresh_days as number | null, expires_on: w.expires_on as string | null }, true, null).catch(() => undefined);
-    return NextResponse.json({ ok: true, status: "done", refreshDays: w.refresh_days, expiresOn: w.expires_on, notion });
+    if (await claimMail(admin, `wk:${id}:done`)) await sendWeekendReportResultMail(admin, { ...mailRow, hours: reportedHours, recognized_hours: recognizedHours, refresh_days: refreshDays, expires_on: expiresOn }, true, null).catch(() => undefined);
+    return NextResponse.json({ ok: true, status: "done", recognizedHours, refreshDays, expiresOn, notion });
   }
   if (action === "cancel") {
     const permission = weekendCancellation(w.status, String(w.work_on), kstToday(), w.user_id === me, isCeo);
@@ -109,13 +142,12 @@ export async function POST(request: NextRequest, ctx: Ctx) {
     if (!r) return NextResponse.json({ error: "근무 시간이 올바르지 않습니다 (휴식 제외, 0~24)" }, { status: 400 });
     const { data: up, error } = await admin
       .from("leave_weekend_work")
-      .update({ status: "reported", hours, work_note: workNote, refresh_days: r.refreshDays, expires_on: r.expiresOn })
+      .update({ status: "reported", hours, work_note: workNote, refresh_days: null, expires_on: null })
       .eq("id", id)
       .eq("status", "approved")
       .select("id");
     if (error || !up || up.length === 0) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
-    // 리프레시 일수는 취업규칙 35조 2항으로 자동 계산(대표는 일수를 정하지 않는다). 지급은 대표가 보고를 승인한 뒤.
-    return NextResponse.json({ ok: true, status: "reported", refreshDays: r.refreshDays, expiresOn: r.expiresOn });
+    return NextResponse.json({ ok: true, status: "reported" });
   }
   return NextResponse.json({ error: "action 이 올바르지 않습니다" }, { status: 400 });
 }

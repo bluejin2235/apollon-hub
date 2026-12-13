@@ -1,0 +1,9 @@
+@media (max-width: 639px) and (prefers-reduced-motion: no-preference) {
+  .project-create-dialog[open] {
+    animation: project-sheet-in 180ms ease-out;
+  }
+  @keyframes project-sheet-in {
+    from { transform: translateY(100%); }
+    to { transform: translateY(0); }
+  }
+}

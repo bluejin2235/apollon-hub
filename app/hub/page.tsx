@@ -194,7 +194,7 @@ function todayLabel() {
   return `${n.getFullYear()}년 ${n.getMonth() + 1}월 ${n.getDate()}일 ${days[n.getDay()]}요일`;
 }
 
-const SERVICES: { label: string; sub: string; icon: string; color: string; href: string; previewOnly?: boolean }[] = [
+const SERVICES: { label: string; sub: string; icon: string; color: string; href: string; previewOnly?: boolean; projectManagement?: boolean }[] = [
   { label: "라이선스", sub: "Manager", icon: "ti-key", color: "#EF9F27", href: "/licenses" },
   { label: "홈페이지", sub: "Website", icon: "ti-world", color: "#2D6BE4", href: "/website" },
   { label: "트렌드 레이더", sub: "Radar", icon: "ti-radar", color: "#EF9F27", href: "/research" },
@@ -202,7 +202,8 @@ const SERVICES: { label: string; sub: string; icon: string; color: string; href:
   { label: "물품창고", sub: "Supplies", icon: "ti-package", color: "#1D9E75", href: "/supplies" },
   { label: "아슐랭", sub: "Restaurant", icon: "ti-tools-kitchen-2", color: "#D85A30", href: "/restaurants" },
   { label: "문의 게시판", sub: "Issues", icon: "ti-message-report", color: "#4f46e5", href: "/issues" },
-  { label: "연차대장", sub: "Leave", icon: "ti-calendar-event", color: "#1D9E75", href: "/leave", previewOnly: true }
+  { label: "연차대장", sub: "Leave", icon: "ti-calendar-event", color: "#1D9E75", href: "/leave", previewOnly: true },
+  { label: "프로젝트 코드 관리", sub: "프로젝트", icon: "ti-tags", color: "#7C3AED", href: "/leave/projects", previewOnly: true, projectManagement: true }
 ];
 
 function weatherIcon(condition: string) {
@@ -226,6 +227,17 @@ const C = {
 
 export default function ServiceHubPage() {
   const { status, profile } = useRequirePortalSession();
+  const [projectManagerId, setProjectManagerId] = useState<string | null>(null);
+  const profileId = profile?.id;
+  const leavePreview = LEAVE_DEFAULT_PREVIEW_EMAILS.includes((profile?.email ?? "").trim().toLowerCase());
+  useEffect(() => {
+    if (!profileId || !leavePreview) return;
+    const controller = new AbortController();
+    void fetch("/api/leave/projects", { method: "HEAD", signal: controller.signal, cache: "no-store" })
+      .then((res) => { if (!controller.signal.aborted) setProjectManagerId(res.ok ? profileId : null); })
+      .catch(() => { if (!controller.signal.aborted) setProjectManagerId(null); });
+    return () => controller.abort();
+  }, [profileId, leavePreview]);
   const lunaAccess = useHasLunaAccess(profile?.id, profile?.role);
 
   const [clock, setClock] = useState(clockStr());
@@ -569,7 +581,7 @@ export default function ServiceHubPage() {
                 </div>
               </Link>
 
-              {SERVICES.filter((s) => !s.previewOnly || LEAVE_DEFAULT_PREVIEW_EMAILS.includes((profile?.email ?? "").toLowerCase())).map((s) => (
+              {SERVICES.filter((s) => (!s.previewOnly || leavePreview) && (!s.projectManagement || projectManagerId === profileId)).map((s) => (
                 <Link
                   key={s.href}
                   href={s.href}

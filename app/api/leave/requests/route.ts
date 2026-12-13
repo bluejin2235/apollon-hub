@@ -247,7 +247,8 @@ export async function POST(request: NextRequest) {
     .select("id, created_at")
     .single();
   if (error?.code === "23505") return NextResponse.json({ error: "같은 날짜에 이미 신청한 연차가 있습니다." }, { status: 409 });
-  if (error?.code === "P4091") return NextResponse.json({ error: "배우자 출산휴가 사용 한도를 초과했습니다. 사용 내역을 다시 확인해 주세요." }, { status: 409 });
+  if (error?.code === "P4091") return NextResponse.json({ error: error.message }, { status: 409 });
+  if (error?.code === "P4092") return NextResponse.json({ error: error.message }, { status: 400 });
   if (error || !row) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
   const birthRule = congratsKind === "birth_spouse" ? congratsRow(congratsKind) : undefined;
   if (birthRule && eventOn) {

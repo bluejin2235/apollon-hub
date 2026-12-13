@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { LEAVE_TYPE_LABEL, type LeaveType } from "@/lib/leave/rules";
+import { projectLabel } from "@/components/leave-annual/project-codes";
 import { fmtDays } from "@/lib/leave/format";
 
 import { CONGRATS_TABLE, congratsLabel } from "@/lib/leave/congrats";
@@ -38,9 +39,8 @@ export default function ApplyPage() {
   const [consent, setConsent] = useState(false);
   const [wOn, setWOn] = useState("");
   const [wReason, setWReason] = useState("");
-  const [wProject, setWProject] = useState("");
-  const [wSv, setWSv] = useState("");
-  const [svList, setSvList] = useState<{ id: string; name: string; position: string }[]>([]);
+  const [projectId, setProjectId] = useState("");
+  const [projects, setProjects] = useState<{ id: string; code: string; name: string; status: string }[]>([]);
   const [rec, setRec] = useState<Record<string, { hours: string; note: string }>>({});
 
   const [staff, setStaff] = useState<{ id: string; name: string; dept: string | null; position: string | null }[]>([]);
@@ -55,12 +55,17 @@ export default function ApplyPage() {
   const [sReason, setSReason] = useState("");
 
   const load = useCallback(async () => {
-    const [a, b, c] = await Promise.all([api<{ requests: Req[] }>("/api/leave/requests"), api<{ mine: Weekend[]; forApproval: Weekend[]; svCandidates: { id: string; name: string; position: string }[] }>("/api/leave/weekend"), api<{ staff: typeof staff }>("/api/leave/staff")]);
+    const [a, b, c, p] = await Promise.all([
+      api<{ requests: Req[] }>("/api/leave/requests"),
+      api<{ mine: Weekend[]; forApproval: Weekend[] }>("/api/leave/weekend"),
+      api<{ staff: typeof staff }>("/api/leave/staff"),
+      api<{ projects: typeof projects }>("/api/leave/projects")
+    ]);
     setStaff(c.data.staff ?? []);
     setReqs(a.data.requests ?? []);
     setMine(b.data.mine ?? []);
     setForApproval(b.data.forApproval ?? []);
-    setSvList(b.data.svCandidates ?? []);
+    setProjects((p.data.projects ?? []).filter((project) => project.status !== "종료"));
   }, []);
   useEffect(() => { void load(); }, [load]);
 
@@ -180,13 +185,12 @@ export default function ApplyPage() {
         <p className="mt-1 text-xs"><Link className="text-blue-700 underline" href="/leave/annual/rules#holiday-work">휴일근무 · 리프레시 규정 보기</Link></p>
         <div className="mt-3 flex flex-wrap items-end gap-2">
           <input type="date" className={input} value={wOn} onChange={(e) => setWOn(e.target.value)} />
-          <input className={`${input} w-40`} placeholder="프로젝트" value={wProject} onChange={(e) => setWProject(e.target.value)} />
-          <select className={input} value={wSv} onChange={(e) => setWSv(e.target.value)}>
-            <option value="">SV 선택 (임원·팀장)</option>
-            {svList.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.position})</option>)}
+          <select aria-label="프로젝트" className={input} value={projectId} onChange={(e) => setProjectId(e.target.value)}>
+            <option value="">프로젝트 선택</option>
+            {projects.map((project) => <option key={project.id} value={project.id}>{projectLabel(project)}</option>)}
           </select>
           <input className={`${input} min-w-[12rem] flex-1`} placeholder="근무 사유" value={wReason} onChange={(e) => setWReason(e.target.value)} />
-          <button disabled={!wOn || !wReason} onClick={() => void post("/api/leave/weekend", { workOn: wOn, reason: wReason, project: wProject, svId: wSv }).then((r) => { setMsg(r.ok ? "신청했습니다." : String(r.data.error ?? "실패")); void load(); })} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:bg-slate-300">신청</button>
+          <button disabled={!wOn || !wReason || !projects.some((project) => project.id === projectId)} onClick={() => void post("/api/leave/weekend", { workOn: wOn, reason: wReason, projectId }).then((r) => { setMsg(r.ok ? "신청했습니다." : String(r.data.error ?? "실패")); void load(); })} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:bg-slate-300">신청</button>
         </div>
         <ul className="mt-3 divide-y divide-slate-100 text-sm">
           {mine.map((w) => (

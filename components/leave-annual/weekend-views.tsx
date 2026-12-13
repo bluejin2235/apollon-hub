@@ -4,8 +4,12 @@ import { weekendCancellation } from "@/lib/leave/rules";
 
 // 휴일 근무·리프레시 화면 (시안: Z:\13 Working\연차대장\UI설계\06_휴일근무). 화면은 자료를 받아 그리기만 한다.
 import Link from "next/link";
+import { useEffect, useState } from "react";
+import { projectLabel } from "./project-codes";
 import { Calendar, Icon, Mark, type CellView } from "./base";
 import { dateFull, fmt, type AnnualOverview } from "@/lib/leave/annual";
+
+export const WEEKEND_RECOGNITION_NOTICE = "휴일근무는 신청만으로 인정되지 않습니다. 근무 뒤 시간과 업무 내용을 보고하면 대표이사가 실제 결과물과 업무 내용을 확인해 근무 시간을 인정합니다. 리프레시는 대표이사가 인정한 근무 시간을 기준으로 규정에 따라 부여됩니다.";
 
 const md = (d: string) => `${+d.slice(5, 7)}월 ${+d.slice(8, 10)}일`;
 const holidayMap = (d: AnnualOverview): Map<string, string | null> => new Map(d.holidays.map((h) => [h.date, h.label]));
@@ -52,7 +56,8 @@ export function WeekendFormView(p: {
   error: string | null;
   onSend: () => void;
 }) {
-  const proj = p.projects.find((x) => x.id === p.projectId) ?? null;
+  const projects = p.projects.filter((project) => project.status !== "종료");
+  const proj = projects.find((x) => x.id === p.projectId) ?? null;
   const cell = (c: { date: string }): CellView => {
     if (!p.canWork(c.date)) return {};
     return { cls: c.date === p.date ? "selected" : "range", pressed: c.date === p.date, onClick: () => p.onPick(c.date) };
@@ -61,6 +66,7 @@ export function WeekendFormView(p: {
     <>
       <FlowSteps names={STEPS} at={1} />
       <Title h="휴일 근무 사전 신청" />
+      <p className="notice">{WEEKEND_RECOGNITION_NOTICE}</p>
       <div className="grid split">
         <div className="stack">
           <section className="card stack">
@@ -81,11 +87,11 @@ export function WeekendFormView(p: {
           </div>
           <label className="stack" style={{ gap: 6 }}>
             <strong className="small">프로젝트</strong>
-            <select className="input" value={p.projectId} onChange={(e) => p.onProject(e.target.value)}>
+            <select className="input" value={proj?.id ?? ""} onChange={(e) => p.onProject(e.target.value)}>
               <option value="">프로젝트를 골라 주세요</option>
-              {p.projects.map((x) => (
+              {projects.map((x) => (
                 <option key={x.id} value={x.id}>
-                  {x.name}
+                  {projectLabel(x)}
                 </option>
               ))}
             </select>
@@ -110,7 +116,7 @@ export function WeekendFormView(p: {
             <textarea className="field" value={p.reason} onChange={(e) => p.onReason(e.target.value)} maxLength={300} />
           </label>
           {p.error ? <p className="warning small">{p.error}</p> : null}
-          <button className="btn full" type="button" disabled={!p.date || !p.projectId || !p.reason.trim() || p.saving} onClick={p.onSend}>
+          <button className="btn full" type="button" disabled={!p.date || !proj || !p.reason.trim() || p.saving} onClick={p.onSend}>
             {p.saving ? "보내는 중" : "승인 요청 보내기"}
           </button>
         </aside>
@@ -123,6 +129,19 @@ export function WeekendFormView(p: {
 export function WeekendDoneView({ id, mode, date, project, svcd, reason, hours, refresh, mail, ceo }: { id: string; mode: "request" | "report"; date: string; project: string; svcd: string; reason: string; hours: number | null; refresh: number | null; mail: "sent" | "off"; ceo?: boolean }) {
   const sent = mail === "sent";
   const request = mode === "request";
+  const [savedProject, setSavedProject] = useState<{ id: string; label: string } | null>(null);
+  useEffect(() => {
+    if (!id || /^[A-Z0-9]{6}_/.test(project)) return;
+    const controller = new AbortController();
+    void (async () => {
+      const res = await fetch("/api/leave/weekend?" + new URLSearchParams({ id }), { signal: controller.signal });
+      if (!res.ok) return;
+      const data = (await res.json()) as { mine?: MyWeekend[] };
+      const label = data.mine?.[0]?.project;
+      if (label && !controller.signal.aborted) setSavedProject({ id, label });
+    })().catch(() => undefined);
+    return () => controller.abort();
+  }, [id, project]);
   return (
     <>
       <section className="done-hero pending-hero">
@@ -170,7 +189,7 @@ export function WeekendDoneView({ id, mode, date, project, svcd, reason, hours, 
             </div>
             <div>
               <dt>프로젝트</dt>
-              <dd>{project}</dd>
+              <dd>{savedProject?.id === id ? savedProject.label : project}</dd>
             </div>
             {svcd ? (
               <div>
@@ -230,21 +249,15 @@ export function WeekendReportView(p: {
   note: string;
   onNote: (v: string) => void;
   hours: number | null;
-  refresh: number;
   saving: boolean;
   error: string | null;
   onSend: () => void;
   embedded?: boolean;
 }) {
-  const tier = (label: string, v: number, on: boolean) => (
-    <div className={`between ${on ? "badge tint" : ""}`} style={{ padding: "10px 12px", borderRadius: 8, background: on ? undefined : "var(--bg)" }}>
-      <span>{label}</span>
-      <strong>{fmt(v)}</strong>
-    </div>
-  );
   return (
     <>
       {p.embedded ? null : <Title h="휴일 근무 보고" p="휴식과 식사 시간을 제외한 실제 근무 시간을 확인해 주세요." />}
+      <p className="notice">{WEEKEND_RECOGNITION_NOTICE}</p>
       <div className={p.embedded ? "stack" : "grid split"}>
         <section className="card stack">
           <div className="between">
@@ -291,14 +304,10 @@ export function WeekendReportView(p: {
           </div>
         </section>
         <aside className="card stack">
-          <h2>리프레시 미리보기</h2>
+          <h2>보고 근무 시간</h2>
           <div className="details stack">
-            <span className="small muted">실제 근무 {p.hours === null ? "-" : `${p.hours}시간`}</span>
-            <strong style={{ fontSize: 34 }}>{fmt(p.refresh)}</strong>
+            <strong style={{ fontSize: 34 }}>{p.hours === null ? "-" : `${p.hours}시간`}</strong>
           </div>
-          {tier("4시간 미만", 0, p.hours !== null && p.hours < 4)}
-          {tier("4시간 이상 ~ 8시간 미만", 0.75, p.hours !== null && p.hours >= 4 && p.hours < 8)}
-          {tier("8시간 이상", 1.5, p.hours !== null && p.hours >= 8)}
         </aside>
       </div>
     </>
@@ -306,7 +315,7 @@ export function WeekendReportView(p: {
 }
 
 /* ===== 06 내 내역의 휴일 근무: 진행 단계 ===== */
-export type MyWeekend = { id: string; work_on: string; reason: string; project: string | null; status: string; hours: number | null; work_note: string | null; refresh_days: number | null; expires_on: string | null; reject_note?: string | null; report_reject_note?: string | null };
+export type MyWeekend = { id: string; work_on: string; reason: string; project: string | null; status: string; hours: number | null; recognized_hours?: number | null; work_note: string | null; refresh_days: number | null; expires_on: string | null; reject_note?: string | null; report_reject_note?: string | null };
 const WSTEPS = ["사전 신청", "대표 승인", "근무", "근무 보고", "대표 확인", "리프레시 부여"];
 const wStage = (w: MyWeekend, today: string): number => (w.status === "done" ? 6 : w.status === "reported" ? 4 : w.status === "approved" ? (w.work_on <= today ? 3 : 2) : w.status === "requested" ? 1 : 0);
 
@@ -357,7 +366,12 @@ export function WeekendHistory({ items, today, ceo = false, onCancel, onReport, 
                 ))}
               </ol>
             )}
-            {w.status === "done" ? <p className="notice"><Icon name="check" />리프레시 {fmt(Number(w.refresh_days ?? 0))} 부여{w.expires_on ? ` · ${md(w.expires_on)}까지 사용` : ""}</p> : null}
+            {w.hours != null && w.status === "reported" ? <p className="small">보고 {w.hours}시간</p> : null}
+            {w.status === "done" ? <>
+              {w.hours != null ? <p className="small">{(w.recognized_hours ?? w.hours) === w.hours
+                ? `인정 ${w.hours}시간` : `보고 ${w.hours}시간 → 인정 ${w.recognized_hours}시간`}</p> : null}
+              <p className="notice"><Icon name="check" />리프레시 {fmt(Number(w.refresh_days ?? 0))} 부여{Number(w.refresh_days) > 0 && w.expires_on ? ` · ${md(w.expires_on)}까지 사용` : ""}</p>
+            </> : null}
             <div className="actions">
               {rejected ? <Link className="btn" href="/leave/annual/new?kind=weekend">다시 신청</Link> : null}
               {canCancel ? (

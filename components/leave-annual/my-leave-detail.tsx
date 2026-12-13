@@ -3,7 +3,6 @@
 import { useState } from "react";
 import { ANNUAL_KINDS, LIST_TYPES, rangeFull, type AnnualKind } from "@/lib/leave/annual";
 import type { LeaveType } from "@/lib/leave/rules";
-import { refreshDaysForHours } from "@/lib/leave/calc";
 import { LedgerDialog, displayDays, leaveLabel, leaveResponse } from "./ledger-ui";
 import type { TimelineItem } from "./my-leave";
 import { SickHistory } from "./sick-views";
@@ -30,7 +29,7 @@ function WeekendReport({ row, busy, error, onSend }: { row: MyWeekend; busy: boo
     ? null : Math.round(Math.max(0, (last >= first ? last - first : last + 1440 - first) - pause) / 6) / 10;
   return <WeekendReportView date={row.work_on} project={row.project ?? ""} start={start} onStart={setStart}
     end={end} onEnd={setEnd} rest={rest} onRest={setRest} note={note} onNote={setNote}
-    hours={hours} refresh={hours === null ? 0 : refreshDaysForHours(hours)} saving={busy}
+    hours={hours} saving={busy}
     error={error} onSend={() => { if (hours !== null) onSend(hours, note.trim()); }} embedded />;
 }
 

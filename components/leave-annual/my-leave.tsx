@@ -119,7 +119,7 @@ function Balance({ data, year, current, legacy, items, weekend }: { data: Annual
       <div className="small muted balance-notes">
         <p>연차 차감 없음</p>
         <p>전년 이월은 해당 연도 6월 30일까지 쓸 수 있고, 쓰지 않으면 소멸됩니다.</p>
-        <p>리프레시는 주말근무일로부터 3개월(1분기) 안에 써야 합니다. 건별 기한은 상세에서 확인하세요.</p>
+        <p>리프레시는 휴일 근무 다음 날부터 3개월 안에 써야 합니다. 건별 기한은 상세에서 확인하세요.</p>
       </div>
     </section>
   );

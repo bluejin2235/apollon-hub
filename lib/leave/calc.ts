@@ -54,13 +54,14 @@ export function firstYearAllocation(hireDate: string, year: number): number | nu
 }
 
 /* ---------- 리프레시 지급 ---------- */
-/** 휴식 제외 근무시간 → 지급일수. 4시간 미만 0, 4시간 이상 0.75일, 8시간 이상 1.5일 */
+/** 휴식 제외 근무시간 → 지급일수. 4시간 미만 0, 4시간 이상 0.75일, 8시간 이상 1.5일, 12시간 이상 2.25일 */
 export function refreshDaysForHours(hours: number): number {
+  if (hours >= 12) return 2.25;
   if (hours >= 8) return 1.5;
   if (hours >= 4) return 0.75;
   return 0;
 }
-/** 근무일로부터 달력상 3개월 뒤 같은 날까지 쓸 수 있다 (없는 날이면 그 달 말일. 시안 06_휴일근무/08: 12월 13일 → 3월 13일) */
+/** 사용은 휴일 근무 다음 날부터 가능하다. 사용 기한은 근무일로부터 달력상 3개월 뒤 같은 날이며, 그날이 없으면 그 달 말일이다. */
 export const refreshExpiresOn = (workDate: string): string => {
   const y = +workDate.slice(0, 4), m = +workDate.slice(5, 7), d = +workDate.slice(8, 10);
   const idx = y * 12 + (m - 1) + 3;
