@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { buildLedger, firstYearMonths, monthlyAccrualDates, type LedgerResult, type LotInput, type UseInput } from "./calc";
+import { buildLedger, carryoverExpiresOn, firstYearMonths, monthlyAccrualDates, type LedgerResult, type LotInput, type UseInput } from "./calc";
 
 /** debtBase: extraUses 를 줬을 때, 같은 자료로 계산한 「추가 사용을 빼고」의 마이너스 (신청 전후 비교를 한 번 읽은 자료로 하기 위함) */
 export type LeaveLedger = LedgerResult & {
@@ -14,7 +14,7 @@ export const kstToday = (): string => new Date(Date.now() + 9 * 3600 * 1000).toI
 /** 로컬에서 표가 없을 때만 보이는 예시 (숫자는 모두 가짜) */
 export function sampleLedger(asOf: string): LeaveLedger {
   const lots: LotInput[] = [
-    { id: "c", kind: "carryover", label: "2026 이월", grantedOn: "2027-01-01", days: 3, expiresOn: "2027-06-30" },
+    { id: "c", kind: "carryover", label: "2026 이월", grantedOn: "2027-01-01", days: 3, expiresOn: carryoverExpiresOn(2027) },
     { id: "a", kind: "annual", label: "2027 올해 할당", grantedOn: "2027-01-01", days: 17, expiresOn: null },
     { id: "r1", kind: "refresh", label: "주말근무 01-09 (8시간)", grantedOn: "2027-01-10", days: 1.5, expiresOn: "2027-04-09" },
     { id: "r2", kind: "refresh", label: "주말근무 01-23 (5시간)", grantedOn: "2027-01-24", days: 0.75, expiresOn: "2027-04-23" },
@@ -67,7 +67,7 @@ export async function loadLedger(admin: SupabaseClient, userId: string, asOf: st
           { id: `g:${x.id}:y`, kind: "annual" as const, label: `${x.year} 입사 1주년 연차`, grantedOn: `${x.year}${hire.slice(4)}`, days: 15, expiresOn: x.expires_on ? String(x.expires_on) : null }
         ];
       }
-      return [{ id: `g:${x.id}`, kind: x.kind as "carryover" | "annual", label: x.kind === "carryover" ? `${x.year - 1} 이월` : `${x.year} 올해 할당`, grantedOn: String(x.granted_on), days, expiresOn: x.expires_on ? String(x.expires_on) : null }];
+      return [{ id: `g:${x.id}`, kind: x.kind as "carryover" | "annual", label: x.kind === "carryover" ? `${x.year - 1} 이월` : `${x.year} 올해 할당`, grantedOn: String(x.granted_on), days, expiresOn: x.expires_on ? String(x.expires_on) : x.kind === "carryover" ? carryoverExpiresOn(+String(x.granted_on).slice(0, 4)) : null }];
     }),
     ...(w.data ?? []).map((x) => ({
       id: `w:${x.id}`,

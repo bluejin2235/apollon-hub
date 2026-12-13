@@ -83,14 +83,19 @@ export async function buildAnnualPersonal(admin: SupabaseClient, userId: string,
   const carryIds = new Set(carryLots.map((lot) => lot.id));
   const grantIds = new Set(lots.filter((lot) => lot.kind === "annual" && lot.grantedOn.slice(0, 4) === year).map((lot) => lot.id));
   const requestDebits: NonNullable<AnnualOverview["requestDebits"]> = {};
+  const holidayDebits: NonNullable<AnnualOverview["holidayDebits"]> = {};
   const refreshByDate = new Map<string, number>();
   for (const use of uses) {
-    if (!use.id.startsWith("r:") && !use.id.startsWith("s:")) continue;
+    const holiday = use.id.startsWith("h:");
+    if (!holiday && !use.id.startsWith("r:") && !use.id.startsWith("s:")) continue;
     const refresh = use.from.reduce((sum, part) => sum + (refreshIds.has(part.lotId) ? part.days : 0), 0);
-    if (refresh > 0) refreshByDate.set(use.date, (refreshByDate.get(use.date) ?? 0) + refresh);
+    if (!holiday && refresh > 0) refreshByDate.set(use.date, (refreshByDate.get(use.date) ?? 0) + refresh);
     const carry = use.from.reduce((sum, part) => sum + (carryIds.has(part.lotId) ? part.days : 0), 0);
     const grant = use.from.reduce((sum, part) => sum + (grantIds.has(part.lotId) ? part.days : 0), 0);
-    if (carry > 0 || grant > 0) requestDebits[use.id.slice(2)] = { refresh, carry, grant };
+    if (carry > 0 || grant > 0) {
+      const debits = holiday ? holidayDebits : requestDebits;
+      debits[use.id.slice(2)] = { refresh, carry, grant };
+    }
   }
   const balance = summarizeLedger(ledger, year);
   const { carryRemain, carryExpired } = balance;
@@ -101,6 +106,7 @@ export async function buildAnnualPersonal(admin: SupabaseClient, userId: string,
   const body: AnnualOverview = {
     asOf,
     requestDebits,
+    holidayDebits,
     me: {
       userId,
       name: String(profQ.data?.name ?? fallbackName),

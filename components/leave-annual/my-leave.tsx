@@ -176,7 +176,11 @@ export function MyLeaveView({ data, reload, initialKind, initialItem }: { data: 
   const detail = items.find((item) => item.id === selected);
   const refresh = async () => { await Promise.all([load(), reload()]); };
   const renderItem = (item: TimelineItem) => {
-    const debit = year === current && item.status === "confirmed" ? data.requestDebits?.[item.id] : undefined;
+    const debit = item.startOn.startsWith(String(current))
+      ? item.kind === "company_holiday"
+        ? data.holidayDebits?.[item.startOn]
+        : item.status === "confirmed" ? data.requestDebits?.[item.id] : undefined
+      : undefined;
     const debitSources = debit ? [
       { label: "리프레시", days: debit.refresh },
       { label: "이월", days: debit.carry },
