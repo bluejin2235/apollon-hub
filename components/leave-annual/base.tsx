@@ -27,7 +27,9 @@ const P = {
   ),
   more: <path d="M4 12h16M4 6h16M4 18h16" />,
   inbox: <path d="M4 13 6 5h12l2 8M4 13v6h16v-6M4 13h4l1 2h6l1-2h4" />,
-  file: <path d="M7 3h7l4 4v14H7zM14 3v5h4M10 13h5M10 17h5" />
+  file: <path d="M7 3h7l4 4v14H7zM14 3v5h4M10 13h5M10 17h5" />,
+  pencil: <path d="m14 6 4 4M4 20l4-.8L20 7l-4-4L4 15z" />,
+  trash: <path d="M4 7h16M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3" />
 };
 export type IconName = keyof typeof P;
 export function Icon({ name }: { name: IconName }) {
@@ -152,9 +154,10 @@ export function AnnualProvider({ children, preset, loadTeam, loadHistory, loadAp
 }
 
 /* ---------- 껍데기: 왼쪽 메뉴 + 위 줄 + 본문 ---------- */
-export type NavKey = "overview" | "new" | "history" | "inbox" | "rules";
+export type NavKey = "overview" | "new" | "history" | "inbox" | "rules" | "projects";
 export function Shell({ active, data, crumb, children }: { active: NavKey | null; data: AnnualOverview | null; crumb: string; children: ReactNode }) {
   const isCeo = data?.me?.position === "대표";
+  const isProjects = active === "projects";
   const [inboxCount, setInboxCount] = useState(0);
   useEffect(() => {
     if (!isCeo || typeof window === "undefined" || window.location.pathname.startsWith("/leave-preview")) return;
@@ -171,8 +174,9 @@ export function Shell({ active, data, crumb, children }: { active: NavKey | null
           { href: "/leave/annual", label: "전사 연차대장", icon: <Icon name="overview" /> },
           { href: "/leave/annual/new", label: "연차 신청", icon: <Icon name="plus" /> },
           { href: "/leave/annual/history", label: "내 연차", icon: <Icon name="list" /> },
-          ...(isCeo ? [{ href: "/leave/annual/inbox", label: inboxCount > 0 ? `승인함 ${inboxCount}` : "승인함", icon: <Icon name="inbox" /> }] : []),
-          { href: "/leave/annual/rules", label: "연차 규정", icon: <Icon name="file" /> }
+          ...(isCeo || isProjects ? [{ href: "/leave/annual/inbox", label: inboxCount > 0 ? `승인함 ${inboxCount}` : "승인함", icon: <Icon name="inbox" /> }] : []),
+          { href: "/leave/annual/rules", label: "연차 규정", icon: <Icon name="file" /> },
+          ...(isProjects ? [{ href: "/leave/projects", label: "프로젝트 코드 관리", icon: <Icon name="list" /> }] : [])
         ]}
       />
       <aside className="side">
@@ -192,7 +196,7 @@ export function Shell({ active, data, crumb, children }: { active: NavKey | null
           <Link href="/leave/annual/history" className={active === "history" ? "active" : ""}>
             <Icon name="list" />내 연차
           </Link>
-          {isCeo ? (
+          {isCeo || isProjects ? (
             <Link href="/leave/annual/inbox" className={active === "inbox" ? "active" : ""}>
               <Icon name="inbox" />
               승인함
@@ -203,6 +207,12 @@ export function Shell({ active, data, crumb, children }: { active: NavKey | null
             <Icon name="file" />
             연차 규정
           </Link>
+          {isProjects ? (
+            <Link href="/leave/projects" className="active" aria-current="page">
+              <Icon name="list" />
+              프로젝트 코드 관리
+            </Link>
+          ) : null}
         </nav>
       </aside>
       <div>

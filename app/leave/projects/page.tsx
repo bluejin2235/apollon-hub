@@ -1,8 +1,12 @@
 "use client";
 
 import { fetchWithTimeout } from "@/components/leave-annual/fetch-timeout";
+import "../annual/leave-ui.css";
+import "../annual/leave-mobile.css";
+import "../annual/leave-layout.css";
+import "@/components/leave-annual/ledger-tabs.css";
 import "./project-sheet.css";
-import Link from "next/link";
+import { Icon, Shell, Title } from "@/components/leave-annual/base";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { nextProjectCode, PROJECT_TYPES } from "@/components/leave-annual/project-codes";
 
@@ -19,14 +23,15 @@ type Project = {
 
 type Staff = { id: string; name: string; position: string | null };
 
-const field = "min-w-0 rounded-lg border border-violet-200 bg-white px-2.5 py-2 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-600";
-const primary = "min-h-11 rounded-lg bg-violet-700 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-800 disabled:opacity-50";
-const statusColors: Record<string, string> = {
-  상시: "bg-violet-100 text-violet-800",
-  진행중: "bg-emerald-100 text-emerald-800",
-  종료: "bg-slate-100 text-slate-600",
-  예정: "bg-amber-100 text-amber-800"
+const statusTones: Record<string, string> = {
+  상시: "tint",
+  확정: "good",
+  진행중: "good",
+  종료: "",
+  예정: "warn"
 };
+
+const columns = ["코드", "프로젝트명", "유형", "상태", "SV", "CD", "비고", "삭제"];
 
 function yearNow() {
   return new Intl.DateTimeFormat("en", { timeZone: "Asia/Seoul", year: "numeric" }).format(new Date()).slice(-2);
@@ -52,15 +57,74 @@ async function call(path: string, method?: string, body?: unknown) {
   }
 }
 
-function StaffSelect({ label, staff, value, onChange, compact = false }: {
-  label: string; staff: Staff[]; value: string; onChange: (id: string) => void; compact?: boolean;
+function staffOptions(staff: Staff[], value: string) {
+  return [
+    { value: "", label: "미지정" },
+    ...(value && !staff.some((person) => person.id === value) ? [{ value, label: "기존 담당자" }] : []),
+    ...staff.map((person) => ({ value: person.id, label: person.name }))
+  ];
+}
+
+function StaffSelect({ label, staff, value, onChange }: {
+  label: string; staff: Staff[]; value: string; onChange: (id: string) => void;
 }) {
   return (
-    <select aria-label={label} className={`${field} ${compact ? "w-20" : "w-full"}`} value={value} onChange={(e) => onChange(e.target.value)}>
-      <option value="">선택</option>
-      {value && !staff.some((person) => person.id === value) ? <option value={value}>기존 담당자</option> : null}
-      {staff.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
+    <select aria-label={label} className="field" value={value} onChange={(event) => onChange(event.target.value)}>
+      {staffOptions(staff, value).map((option) => (
+        <option key={option.value} value={option.value}>{option.value ? option.label : "선택"}</option>
+      ))}
     </select>
+  );
+}
+
+function ProjectValue({ label, value, options, onChange, busy, tone }: {
+  label: string;
+  value: string;
+  options: { value: string; label: string }[];
+  onChange: (value: string) => void;
+  busy: boolean;
+  tone?: string;
+}) {
+  const [editing, setEditing] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const display = options.find((option) => option.value === value)?.label ?? value;
+
+  function finishEditing() {
+    setEditing(false);
+    trigger.current?.focus();
+  }
+
+  return (
+    <div className="project-value">
+      <button
+        ref={trigger}
+        type="button"
+        className="project-edit"
+        aria-label={`${label} 편집 · ${display}`}
+        aria-disabled={busy}
+        onClick={() => { if (!busy) setEditing(true); }}
+      >
+        <span className={tone === undefined ? "" : `badge ${tone}`}>{display}</span>
+        <Icon name="pencil" />
+      </button>
+      {editing && !busy ? (
+        <select
+          ref={(element) => element?.focus()}
+          className="field project-edit-field"
+          aria-label={label}
+          value={value}
+          onBlur={() => setEditing(false)}
+          onKeyDown={(event) => { if (event.key === "Escape") finishEditing(); }}
+          onChange={(event) => {
+            finishEditing();
+            if (event.target.value !== value) onChange(event.target.value);
+          }}
+        >
+          {!options.some((option) => option.value === value) ? <option value={value}>{value}</option> : null}
+          {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+        </select>
+      ) : null}
+    </div>
   );
 }
 
@@ -152,141 +216,126 @@ export default function LeaveProjectsPage() {
     setBusy(false);
   }
 
-  if (!access) return (
-    <div className="space-y-3 rounded-xl border border-violet-100 bg-white p-6 text-sm text-slate-600">
-      <p role={error ? "alert" : "status"}>{error || "프로젝트를 불러오는 중입니다."}</p>
-      {error && canRetry && <button type="button" className={primary} onClick={() => void load()}>다시 불러오기</button>}
-    </div>
-  );
+  const statusOptions = statuses.map((status) => ({ value: status, label: status }));
 
   return (
-    <div className="leave-projects grid min-w-0 gap-5 md:grid-cols-[148px_minmax(0,1fr)]">
-      <nav aria-label="연차대장" className="flex flex-wrap gap-1 self-start rounded-2xl border border-violet-100 bg-white p-2 text-sm md:flex-col">
-        <Link href="/leave/annual" className="rounded-lg px-3 py-2 font-semibold text-slate-600 hover:bg-violet-50">전사 연차대장</Link>
-        <Link href="/leave/annual/new" className="rounded-lg px-3 py-2 text-slate-600 hover:bg-violet-50">연차 신청</Link>
-        <Link href="/leave/annual/history" className="rounded-lg px-3 py-2 text-slate-600 hover:bg-violet-50">내 연차</Link>
-        <Link href="/leave/annual/inbox" className="rounded-lg px-3 py-2 text-slate-600 hover:bg-violet-50">승인함</Link>
-        <Link href="/leave/annual/rules" className="rounded-lg px-3 py-2 text-slate-600 hover:bg-violet-50">연차 규정</Link>
-        <Link href="/leave/projects" aria-current="page" className="rounded-lg bg-violet-100 px-3 py-2 font-semibold text-violet-800">프로젝트 코드 관리</Link>
-      </nav>
-
-      <section className="min-w-0 space-y-4" aria-labelledby="projects-title">
-        <header className="flex flex-wrap items-end justify-between gap-3 rounded-2xl border border-violet-100 bg-white p-4 sm:p-5">
-          <div>
-            <h1 id="projects-title" className="text-2xl font-bold tracking-tight text-slate-900">프로젝트 코드 관리</h1>
-            <p className="mt-1.5 text-sm text-slate-600">SV·CD 미지정 시 대표가 대신 승인합니다.</p>
-          </div>
-          <button type="button" className={primary} disabled={busy} onClick={() => {
-            setDraft(blankProject());
-            setFormError("");
-            dialog.current?.showModal();
-          }}>+ 프로젝트 추가</button>
-        </header>
-        {notice ? <p role="status" className="rounded-lg bg-violet-50 px-3 py-2 text-sm text-violet-900">{notice}</p> : null}
-        <div className="min-w-0 rounded-2xl border border-violet-100 bg-white">
-          <div className="grid min-w-0 grid-cols-2 gap-2 p-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,11rem)_7rem_auto] lg:items-center">
-            <input aria-label="코드·프로젝트명 검색" className={`${field} col-span-2 lg:col-span-1`} placeholder="코드·프로젝트명 검색" value={filter.query} onChange={(e) => setFilter({ ...filter, query: e.target.value })} />
-            <select aria-label="유형 필터" className={field} value={filter.type} onChange={(e) => setFilter({ ...filter, type: e.target.value })}>
-              <option value="">전체 유형</option>
-              {typeNames.map((type) => <option key={type}>{type}</option>)}
-            </select>
-            <select aria-label="상태 필터" className={field} value={filter.status} onChange={(e) => setFilter({ ...filter, status: e.target.value })}>
-              <option value="">전체 상태</option>
-              {statuses.map((status) => <option key={status}>{status}</option>)}
-            </select>
-            <span className="whitespace-nowrap px-1 text-sm tabular-nums text-slate-500">{shown.length} / {projects.length}건</span>
-          </div>
-
-          <div className="project-list overflow-x-auto rounded-b-2xl border-t border-violet-100" role="region" aria-label="프로젝트 목록" tabIndex={0}>
-            <table className="w-full text-left text-sm">
-              <thead className="bg-violet-50 text-xs text-violet-900">
-                <tr>{["코드", "프로젝트명", "유형", "상태", "SV", "CD", "비고", "삭제"].map((heading) => (
-                  <th scope="col" key={heading} className="whitespace-nowrap px-2 py-3 font-semibold first:pl-3">{heading}</th>
-                ))}</tr>
-              </thead>
-              <tbody>
-                {shown.map((project) => (
-                  <tr key={project.id} className="border-t border-slate-100 hover:bg-violet-50/40">
-                    <td className="whitespace-nowrap py-2 pl-3 pr-2 font-mono font-semibold tabular-nums text-violet-800">{project.code}</td>
-                    <th scope="row" className="break-words px-2 py-2 font-medium text-slate-900">{project.name}</th>
-                    <td className="max-w-32 px-2 py-2 text-xs text-slate-600">{project.type}</td>
-                    <td className="whitespace-nowrap px-2 py-2">
-
-                      <select aria-label={`${project.name} 상태`} disabled={busy} className={`rounded-full px-2 py-1 text-xs font-semibold ${statusColors[project.status] ?? ""}`} value={project.status} onChange={(e) => void updateProject(project.id, { status: e.target.value })}>
-                        {statuses.map((status) => <option key={status}>{status}</option>)}
-                      </select>
-                    </td>
-                    <td className="px-2 py-2">
-                      <fieldset disabled={busy}>
-
-                        <StaffSelect label={`${project.name} SV`} staff={supervisors} value={project.sv_user_id ?? ""} compact onChange={(id) => void updateProject(project.id, { svUserId: id || null })} />
-                      </fieldset>
-                    </td>
-                    <td className="px-2 py-2">
-                      <fieldset disabled={busy}>
-
-                        <StaffSelect label={`${project.name} CD`} staff={staff} value={project.cd_user_id ?? ""} compact onChange={(id) => void updateProject(project.id, { cdUserId: id || null })} />
-                      </fieldset>
-                    </td>
-                    <td className="min-w-16 max-w-28 break-words px-2 py-2 text-xs text-slate-500">{project.note}</td>
-                    <td className="px-2 py-2 text-center">
-                      <button type="button" aria-label={`${project.name} 삭제`} title="삭제" disabled={busy} className="min-h-11 min-w-11 rounded-lg p-2 text-slate-500 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50" onClick={() => { setDeleteTarget(project); deleteDialog.current?.showModal(); }}>
-                        <i className="ti ti-trash text-base" aria-hidden="true" />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-                {shown.length === 0 ? <tr><td colSpan={8} className="px-3 py-8 text-center text-sm text-slate-500">조건에 맞는 프로젝트가 없습니다.</td></tr> : null}
-              </tbody>
-            </table>
+    <div className="lv leave-projects">
+      <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.css" />
+      {!access ? (
+        <div className="content">
+          <div className="card stack">
+            <p className="muted" role={error ? "alert" : "status"}>{error || "프로젝트를 불러오는 중입니다."}</p>
+            {error && canRetry ? <div><button type="button" className="btn alt" onClick={() => void load()}>다시 불러오기</button></div> : null}
           </div>
         </div>
-      </section>
+      ) : (
+        <Shell active="projects" data={null} crumb="프로젝트 코드 관리">
+          <Title h="프로젝트 코드 관리" p="SV·CD 미지정 시 대표가 대신 승인합니다." right={(
+            <button type="button" className="btn" disabled={busy} onClick={() => {
+              setDraft(blankProject());
+              setFormError("");
+              dialog.current?.showModal();
+            }}><Icon name="plus" />프로젝트 추가</button>
+          )} />
+          <section className="card stack company-ledger" aria-label="프로젝트 목록">
+            {notice ? <p role="status" className="notice">{notice}</p> : null}
+            <div className="row ledger-controls company-ledger-filters project-filters">
+              <input aria-label="코드·프로젝트명 검색" className="field" placeholder="코드·프로젝트명 검색" value={filter.query} onChange={(event) => setFilter({ ...filter, query: event.target.value })} />
+              <select aria-label="유형 필터" className="field ledger-select" value={filter.type} onChange={(event) => setFilter({ ...filter, type: event.target.value })}>
+                <option value="">전체 유형</option>
+                {typeNames.map((type) => <option key={type}>{type}</option>)}
+              </select>
+              <select aria-label="상태 필터" className="field ledger-select" value={filter.status} onChange={(event) => setFilter({ ...filter, status: event.target.value })}>
+                <option value="">전체 상태</option>
+                {statuses.map((status) => <option key={status}>{status}</option>)}
+              </select>
+              <span className="muted num small project-count">{shown.length} / {projects.length}건</span>
+            </div>
+
+            {shown.length === 0 ? <p className="muted project-empty">조건에 맞는 프로젝트가 없습니다.</p> : (
+              <table className="company-ledger-table project-table" aria-label="프로젝트 코드 목록" role="table">
+                <thead role="rowgroup">
+                  <tr role="row">{columns.map((heading) => <th scope="col" role="columnheader" key={heading}>{heading}</th>)}</tr>
+                </thead>
+                {shown.map((project) => (
+                  <tbody key={project.id} role="rowgroup">
+                    <tr role="row">
+                      <td role="cell" className="num accent project-code">{project.code}</td>
+                      <th role="rowheader" scope="row" className="project-name">{project.name}</th>
+                      <td role="cell" className="project-type"><span className="badge">{project.type}</span></td>
+                      <td role="cell">
+                        <span className="company-ledger-mobile-label">상태</span>
+                        <ProjectValue label={`${project.name} 상태`} value={project.status} options={statusOptions} tone={statusTones[project.status] ?? ""} busy={busy} onChange={(status) => void updateProject(project.id, { status })} />
+                      </td>
+                      <td role="cell">
+                        <span className="company-ledger-mobile-label">SV</span>
+                        <ProjectValue label={`${project.name} SV`} value={project.sv_user_id ?? ""} options={staffOptions(supervisors, project.sv_user_id ?? "")} busy={busy} onChange={(id) => void updateProject(project.id, { svUserId: id || null })} />
+                      </td>
+                      <td role="cell">
+                        <span className="company-ledger-mobile-label">CD</span>
+                        <ProjectValue label={`${project.name} CD`} value={project.cd_user_id ?? ""} options={staffOptions(staff, project.cd_user_id ?? "")} busy={busy} onChange={(id) => void updateProject(project.id, { cdUserId: id || null })} />
+                      </td>
+                      <td role="cell" className="muted project-note" data-empty={!project.note}>
+                        <span className="company-ledger-mobile-label">비고</span>{project.note}
+                      </td>
+                      <td role="cell" className="project-remove">
+                        <button type="button" aria-label={`${project.name} 삭제`} title="삭제" disabled={busy} className="project-edit" onClick={() => { setDeleteTarget(project); deleteDialog.current?.showModal(); }}>
+                          <Icon name="trash" />
+                        </button>
+                      </td>
+                    </tr>
+                  </tbody>
+                ))}
+              </table>
+            )}
+          </section>
+        </Shell>
+      )}
 
       <dialog ref={deleteDialog} aria-labelledby="delete-project-title" onClose={() => setDeleteTarget(null)}
-        className="project-confirm-dialog fixed inset-0 m-auto w-[calc(100%-2rem)] max-w-sm rounded-xl p-5 shadow-xl backdrop:bg-slate-950/40">
-        <h2 id="delete-project-title" className="text-lg font-bold">프로젝트를 삭제할까요?</h2>
-        <p className="mt-2 break-words text-sm">{deleteTarget ? `${deleteTarget.code}_${deleteTarget.name}` : ""}</p>
-        <div className="mt-4 flex flex-wrap justify-end gap-2">
-          <button type="button" className={field} onClick={() => deleteDialog.current?.close()}>돌아가기</button>
-          <button type="button" className={primary} onClick={() => { if (deleteTarget) void deleteProject(deleteTarget); }}>삭제</button>
+        className="calendar-dialog project-confirm-dialog stack">
+        <h2 id="delete-project-title">프로젝트를 삭제할까요?</h2>
+        <p className="details">{deleteTarget ? `${deleteTarget.code}_${deleteTarget.name}` : ""}</p>
+        <div className="actions">
+          <button type="button" className="btn alt" onClick={() => deleteDialog.current?.close()}>돌아가기</button>
+          <button type="button" className="btn danger" onClick={() => { if (deleteTarget) void deleteProject(deleteTarget); }}>삭제</button>
         </div>
       </dialog>
-      <dialog ref={dialog} aria-labelledby="new-project-title" onCancel={(event) => { if (busy) event.preventDefault(); }} className="project-create-dialog fixed inset-x-0 bottom-0 top-auto m-0 max-h-[90dvh] w-full max-w-full overflow-y-auto rounded-t-2xl p-0 shadow-xl backdrop:bg-slate-950/40 sm:inset-0 sm:m-auto sm:w-[32rem] sm:rounded-2xl">
-        <form onSubmit={(event) => void createProject(event)} className="space-y-4 p-5 sm:p-6">
-          <h2 id="new-project-title" className="text-xl font-bold text-slate-900">프로젝트 추가</h2>
-          <fieldset disabled={busy} className="grid min-w-0 grid-cols-[5rem_minmax(0,1fr)] gap-3">
-            <label className="grid min-w-0 gap-1 text-sm font-medium">연도
-              <select className={field} value={draft.year} onChange={(e) => setDraft({ ...draft, year: e.target.value })}>
+      <dialog ref={dialog} aria-labelledby="new-project-title" onCancel={(event) => { if (busy) event.preventDefault(); }} className="calendar-dialog project-create-dialog">
+        <form onSubmit={(event) => void createProject(event)} className="stack">
+          <h2 id="new-project-title">프로젝트 추가</h2>
+          <fieldset disabled={busy} className="project-form-grid">
+            <label>연도
+              <select aria-label="연도" className="field" value={draft.year} onChange={(e) => setDraft({ ...draft, year: e.target.value })}>
                 {Array.from({ length: 100 }, (_, year) => String(year).padStart(2, "0")).map((year) => <option key={year}>{year}</option>)}
               </select>
             </label>
-            <label className="grid min-w-0 gap-1 text-sm font-medium">유형
-              <select className={field} required value={draft.typeCode} onChange={(e) => setDraft({ ...draft, typeCode: e.target.value })}>
+            <label>유형
+              <select aria-label="유형" className="field" required value={draft.typeCode} onChange={(e) => setDraft({ ...draft, typeCode: e.target.value })}>
                 <option value="">선택</option>
                 {Object.entries(PROJECT_TYPES).map(([code, name]) => <option key={code} value={code}>{code} · {name}</option>)}
               </select>
             </label>
-            <div className="col-span-2 flex items-center justify-between gap-2 rounded-lg bg-violet-50 px-3 py-2 text-sm text-violet-900">
-              <span>예상 코드</span><output className="font-mono font-semibold tabular-nums">{preview ?? (draft.typeCode ? "번호 소진" : "—")}</output>
+            <div className="project-form-wide details between">
+              <span>예상 코드</span><output className="num accent">{preview ?? (draft.typeCode ? "번호 소진" : "—")}</output>
             </div>
-            <label className="col-span-2 grid gap-1 text-sm font-medium">프로젝트명
-              <input required maxLength={120} className={field} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
+            <label className="project-form-wide">프로젝트명
+              <input required maxLength={120} className="field" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
             </label>
-            <label className="col-span-2 grid gap-1 text-sm font-medium">상태
-              <select className={field} value={draft.status} onChange={(e) => setDraft({ ...draft, status: e.target.value })}>
+            <label className="project-form-wide">상태
+              <select aria-label="상태" className="field" value={draft.status} onChange={(e) => setDraft({ ...draft, status: e.target.value })}>
                 {statuses.map((status) => <option key={status}>{status}</option>)}
               </select>
             </label>
-            <div className="col-span-2 grid grid-cols-2 gap-3 text-sm font-medium">
-              <label className="grid min-w-0 gap-1">SV <StaffSelect label="SV" staff={supervisors} value={draft.svUserId} onChange={(id) => setDraft({ ...draft, svUserId: id })} /></label>
-              <label className="grid min-w-0 gap-1">CD <StaffSelect label="CD" staff={staff} value={draft.cdUserId} onChange={(id) => setDraft({ ...draft, cdUserId: id })} /></label>
+            <div className="project-form-wide approval-fields">
+              <label>SV <StaffSelect label="SV" staff={supervisors} value={draft.svUserId} onChange={(id) => setDraft({ ...draft, svUserId: id })} /></label>
+              <label>CD <StaffSelect label="CD" staff={staff} value={draft.cdUserId} onChange={(id) => setDraft({ ...draft, cdUserId: id })} /></label>
             </div>
           </fieldset>
-          {formError ? <p role="alert" className="text-sm text-rose-700">{formError}</p> : null}
-          <div className="flex justify-end gap-2">
-            <button type="button" disabled={busy} className={field} onClick={() => dialog.current?.close()}>취소</button>
-            <button type="submit" disabled={busy || !preview || !draft.name.trim()} className={primary}>{busy ? "저장 중" : "만들기"}</button>
+          {formError ? <p role="alert" className="error">{formError}</p> : null}
+          <div className="actions">
+            <button type="button" disabled={busy} className="btn alt" onClick={() => dialog.current?.close()}>취소</button>
+            <button type="submit" disabled={busy || !preview || !draft.name.trim()} className="btn">{busy ? "저장 중" : "만들기"}</button>
           </div>
         </form>
       </dialog>

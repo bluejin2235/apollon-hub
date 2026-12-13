@@ -1,22 +1,119 @@
-@media (max-width: 639px) and (prefers-reduced-motion: no-preference) {
-  .project-create-dialog[open] {
-    animation: project-sheet-in 180ms ease-out;
+.lv.leave-projects .content { padding-inline-end: 24px; }
+.lv.leave-projects .nav a { min-height: 45px; white-space: nowrap; }
+.project-portal > header :is(a, button) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.lv .project-filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 16rem) minmax(0, 8rem) auto; }
+.lv .project-filters :is(input, select) { width: 100%; min-width: 0; }
+.lv .project-count { white-space: nowrap; }
+.lv .project-empty { padding-block: 16px; text-align: center; }
+
+.lv .project-table { table-layout: auto; }
+.lv .project-table thead th { white-space: nowrap; }
+.lv .project-table tbody :is(th, td) { vertical-align: middle; }
+.lv .project-table .project-code { font-weight: 750; }
+.lv .project-table .project-type { white-space: nowrap; }
+.lv .project-table .project-note { white-space: pre-wrap; }
+.lv .project-table .project-remove { width: 60px; }
+
+.lv .project-value { position: relative; min-width: 0; }
+.lv .project-edit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-width: 44px;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 4px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.lv .project-edit .icon { color: var(--muted); width: 14px; height: 14px; }
+.lv .project-edit:hover { background: var(--tint); }
+.lv .project-edit[aria-disabled="true"] { cursor: default; opacity: .65; }
+.lv .project-remove .project-edit { justify-content: center; }
+.lv .project-remove .project-edit:hover { background: var(--amber); }
+.lv .project-remove .project-edit:hover .icon { color: var(--warning); }
+.lv .project-edit-field {
+  position: absolute;
+  z-index: 1;
+  inset: 0 auto auto 0;
+  width: max(100%, 8rem);
+  padding-inline: 8px;
+}
+
+.lv .project-create-dialog { width: min(512px, calc(100% - 32px)); padding: 24px; }
+.lv .project-confirm-dialog:not([open]) { display: none; }
+.lv .project-confirm-dialog { overflow-wrap: anywhere; }
+.lv .project-form-grid {
+  display: grid;
+  grid-template-columns: 5rem minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.lv .project-form-grid label { display: grid; gap: 6px; min-width: 0; font-weight: 700; }
+.lv .project-form-grid .field { min-width: 0; font-weight: 400; }
+.lv .project-form-wide { grid-column: 1 / -1; }
+
+@media (min-width: 901px) {
+  .lv .project-table tbody :is(th, td) { padding-block: 0; }
+}
+
+@media (max-width: 900px) {
+  .lv .project-filters { grid-template-columns: minmax(0, 2fr) minmax(7.5rem, 1fr); }
+  .lv .project-filters input { grid-column: 1 / -1; }
+  .lv .project-count { grid-column: 1 / -1; justify-self: end; }
+  .lv .project-table tbody:last-child { margin-bottom: 0; }
+  .lv .project-table .project-code { align-self: center; }
+  .lv .project-table .project-type { grid-column: 1 / -1; }
+  .lv .project-table .project-note { grid-column: 1 / -1; }
+  .lv .project-table .project-note[data-empty="true"] { display: none; }
+  .lv .project-table tbody tr { grid-template-columns: repeat(3, minmax(0, 1fr)) 44px; row-gap: 4px; }
+  .lv .project-table tbody th { grid-area: 2 / 1 / 3 / -1; }
+  .lv .project-table .project-remove { grid-area: 1 / -2 / 2 / -1; width: auto; }
+}
+
+@media (min-width: 768px) and (max-width: 1023px) {
+  .lv.leave-projects .shell { grid-template-columns: 184px minmax(0, 1fr); }
+}
+
+@media (max-width: 767px) {
+  .lv.leave-projects .content { padding-inline-end: 0; }
+  .lv.leave-projects nav[aria-label="서비스 메뉴"] > div {
+    display: grid;
+    grid-template-columns: minmax(62px, 1.2fr) repeat(4, minmax(44px, 1fr)) minmax(92px, 1.6fr);
   }
+  .lv.leave-projects nav[aria-label="서비스 메뉴"] a { min-width: 44px; }
+}
+
+@media (max-width: 639px) {
+  .lv .project-create-dialog {
+    inset: auto 0 0;
+    width: 100%;
+    max-width: 100%;
+    margin: 0;
+    padding: 20px 16px calc(20px + env(safe-area-inset-bottom, 0px));
+    border-radius: var(--radius) var(--radius) 0 0;
+  }
+}
+
+@media (max-width: 639px) and (prefers-reduced-motion: no-preference) {
+  .project-create-dialog[open] { animation: project-sheet-in 180ms ease-out; }
   @keyframes project-sheet-in {
     from { transform: translateY(100%); }
     to { transform: translateY(0); }
   }
-}
-
-@media (max-width: 767px) {
-  .leave-projects :is(button, a, select, input) { min-height: 44px; min-width: 44px; }
-  .leave-projects nav a { display: inline-flex; align-items: center; }
-}
-.project-create-dialog, .project-confirm-dialog { overscroll-behavior: contain; }
-:is(.project-create-dialog, .project-confirm-dialog) :is(button, select, input) { min-height: 44px; min-width: 44px; }
-
-.project-list th[scope="row"] { overflow-wrap: anywhere; word-break: keep-all; }
-
-@media (max-width: 1023px) {
-  .project-list table { min-width: 44rem; }
 }
