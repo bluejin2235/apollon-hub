@@ -239,7 +239,7 @@ export function MyLeaveView({ data, reload, initialKind, initialItem }: { data: 
           {selected === initialItem && initialItem && source && !active ? <p role="status">해당 연차 기록을 찾지 못했습니다.</p> : null}
           <ul className="history-list stack">
             {upcoming.map(renderItem)}
-            {year === current ? <li className="rule ledger-today"><span className="badge tint">오늘 · {dateShort(data.asOf)}</span></li> : null}
+            {year === current ? <li className="rule ledger-today"><span className="badge today-badge">오늘 · {dateShort(data.asOf)}</span></li> : null}
             {past.map(renderItem)}
           </ul>
           {!visible.length && source && (year === current || record) ? <p className="muted">선택한 조건의 연차 기록이 없습니다.</p> : null}

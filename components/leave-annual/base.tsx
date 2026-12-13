@@ -260,7 +260,7 @@ export function Calendar({
           const holiday = holidayLabel ? <span className="small">{holidayLabel}</span> : null;
           const inner = (
             <>
-              <span className="date">{c.day}</span>
+              {c.date === today ? <span className="date-row"><span className="date">{c.day}</span><span className="today-tag">오늘</span></span> : <span className="date">{c.day}</span>}
               {select && holiday}
               {v.content}
               {!select && holiday}

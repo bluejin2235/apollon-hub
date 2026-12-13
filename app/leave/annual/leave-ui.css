@@ -87,8 +87,12 @@
 .lv .day[aria-disabled=true]{cursor:default}
 .lv .day:hover:not([aria-disabled=true]):not(.selected):not(.conflict){background:var(--tint)}
 .lv .date{display:grid;place-items:center;width:24px;height:24px;border-radius:50%}
-.lv .today .date{background:var(--tint);color:var(--accent);outline:1px solid var(--accent)}
-.lv .today.selected .date{background:var(--accent);color:white;outline-color:white}
+.lv{--today:#d92d20;--today-tint:#fdecea}
+.lv .date-row{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.lv .today-tag{font-size:11px;font-weight:800;color:var(--today);line-height:1}
+.lv .today .date{background:var(--today-tint);color:var(--today);outline:1px solid var(--today)}
+.lv .today.selected .date{background:var(--today);color:white;outline-color:white}
+.lv .today.selected .today-tag,.lv .today.conflict .today-tag{color:white}
 .lv .event{font-size:12px;font-weight:550;white-space:nowrap;display:flex;align-items:center;gap:4px}
 .lv .dot{width:6px;height:6px;border-radius:50%;background:var(--accent);display:inline-block;flex:none}
 .lv .dot.gray{background:var(--muted)}

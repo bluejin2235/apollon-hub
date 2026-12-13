@@ -17,7 +17,8 @@
   border-radius: 12px 0 0 12px;
 }
 .lv .ledger-drawer .lg-months { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-.lv .ledger-today { border-color: var(--accent); }
+.lv .ledger-today { border-color: var(--today); }
+.lv .badge.today-badge { background: var(--today-tint); color: var(--today); }
 .lv .ledger-timeline .history-event { min-width: 0; }
 .lv .ledger-timeline h2 .ledger-link-button { color: var(--accent); }
 .lv .ledger-bar { border: 0; text-align: left; }
