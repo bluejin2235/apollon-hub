@@ -6,7 +6,7 @@ import type { LeaveType } from "@/lib/leave/rules";
 import { congratsReason } from "@/lib/leave/congrats";
 import type { LegacyYear } from "@/lib/leave/legacy";
 import { LeaveApplyButton, Mark, Title } from "./base";
-import { displayDays, leaveLabel, leaveResponse, LotBalanceDetail, RulesLink, shortPeriod, TimelineDate, YearSelect } from "./ledger-ui";
+import { displayDays, leaveLabel, leaveResponse, shortPeriod, TimelineDate, YearSelect } from "./ledger-ui";
 import { useLegacyRecords } from "./legacy-views";
 import { MyLeaveDetail } from "./my-leave-detail";
 import type { MySick } from "./sick-views";
@@ -36,42 +36,91 @@ export function groupOf(kind: string) {
   return kind;
 }
 
+function BalanceEntry({ label, days, direction }: { label: string; days?: number | null; direction: "add" | "subtract" }) {
+  const value = days == null ? "—" : ((direction === "add") === (days >= 0) ? "+" : "−") + Math.abs(days).toFixed(2);
+  return (
+    <tr>
+      <th scope="row">{label}</th>
+      <td className="num success">{direction === "add" ? value : null}</td>
+      <td className="num">{direction === "subtract" ? value : null}</td>
+    </tr>
+  );
+}
+
 function Balance({ data, year, current, legacy, items, weekend }: { data: AnnualOverview; year: number; current: number; legacy?: LegacyYear; items: TimelineItem[]; weekend: MyWeekend[] }) {
   const balance = data.balance;
   const live = year === current;
   const remaining = live ? balance.remaining : legacy?.remaining;
   const carry = live ? balance.carryGiven ?? balance.carry : legacy?.carryIn;
-  const used = live ? balance.used : legacy?.dailyOnly ? null : legacy?.used;
-  const refresh = live ? balance.refreshRemaining : undefined;
+  const carryUsed = live ? balance.carryUsed : legacy?.carryUsed;
+  const carryExpired = live ? balance.carryExpired : legacy?.carryExpired;
+  const grant = live ? balance.grant : legacy?.grant;
+  const grantUsed = live ? balance.grantUsed : legacy?.grantUsed;
   const refreshWork = live ? weekend.filter((row) => row.status === "done" && row.work_on.startsWith(String(year))) : [];
-  const refreshDates = [...new Set(live ? balance.refreshExpires ?? refreshWork.flatMap((row) => row.expires_on ? [row.expires_on] : []) : legacy?.refreshRows.flatMap((row) => row.validTo ? [row.validTo] : []) ?? [])].sort();
+  const refreshCount = live
+    ? refreshWork.filter((row) => Number(row.refresh_days) > 0).length
+    : legacy?.refreshRows.filter((row) => (row.days ?? 0) > 0).length ?? 0;
   const refreshGiven = live ? balance.refreshGiven ?? refreshWork.reduce((sum, row) => sum + Number(row.refresh_days ?? 0), 0) : legacy?.refresh;
   const usedRefresh = live ? balance.refreshUsed : legacy?.daily.filter((row) => groupOf(row.kind) === "refresh").reduce((sum, row) => sum + row.days, 0);
+  const refreshRemaining = live ? balance.refreshRemaining : undefined;
+  const refreshExpired = live && usedRefresh != null
+    ? Math.max(0, (refreshGiven ?? 0) - usedRefresh - balance.refreshRemaining)
+    : 0;
+  const archivedUsed = !live && legacy && !legacy.dailyOnly && carryUsed == null && grantUsed == null ? legacy.used : undefined;
+  const showCarry = Boolean(carry || carryUsed || carryExpired);
+  const showRefresh = Boolean(refreshGiven || usedRefresh || refreshRemaining || refreshExpired);
+  const refreshLabel = refreshCount ? `리프레시 부여 (${refreshCount}건)` : "리프레시 부여";
+  // 각 행과 상단 잔액에 표시되는 소수 둘째 자리 기준으로 차이를 맞춘다.
+  const cents = (days?: number | null) => Math.round(Number((days ?? 0).toFixed(2)) * 100);
+  const added = cents(carry) + cents(grant) + cents(refreshGiven);
+  const subtracted = cents(carryExpired) + cents(refreshExpired) +
+    (archivedUsed == null ? cents(carryUsed) + cents(grantUsed) + cents(usedRefresh) : cents(archivedUsed));
+  const adjustment = remaining == null ? 0 : (cents(remaining) - added + subtracted) / 100;
   const sum = (type: string) => items.filter((item) => item.kind === type && (!item.status || item.status === "confirmed") && item.startOn <= data.asOf).reduce((total, item) => total + Number(item.days ?? 0), 0);
   return (
     <section className="card stack own-balance">
-      <div className="row"><Mark name="calendar" /><h2>연차 현황 <span className="badge tint" aria-live="polite">{year}년</span></h2></div>
-      <dl className="facts">
-        <div><dt>전년 이월</dt><dd>{displayDays(carry)}{live ? <LotBalanceDetail used={balance.carryUsed} remaining={balance.carryRemain} expired={balance.carryExpired} expiry={carry ? "6/30" : undefined} /> : carry ? <><br /><small className="muted">{year}년 6월 30일까지</small></> : null}</dd></div>
-        <div><dt>해당 연도 부여</dt><dd>{displayDays(live ? balance.grant : legacy?.grant)}{live ? <LotBalanceDetail used={balance.grantUsed} remaining={balance.grantRemain} /> : null}</dd></div>
+      <div className="row"><Mark name="calendar" /><h2>연차 현황</h2><span className="badge tint" aria-live="polite">{year}년</span></div>
+      <div>
+        <p className="muted">남은 연차</p>
+        <div className="big num accent">{remaining == null ? "—" : <>{remaining.toFixed(2)}<small>일</small></>}</div>
+      </div>
+      <table className="ledger-entries small" aria-label="연차 명세">
+        <thead><tr><th scope="col">항목</th><th scope="col">더하기 (+)</th><th scope="col">빼기 (−)</th></tr></thead>
+        {showCarry ? (
+          <tbody>
+            <BalanceEntry label="전년 이월 부여" days={carry} direction="add" />
+            <BalanceEntry label="전년 이월 사용" days={carryUsed} direction="subtract" />
+            <BalanceEntry label="전년 이월 소멸" days={carryExpired} direction="subtract" />
+          </tbody>
+        ) : null}
+        <tbody>
+          <BalanceEntry label="해당 연도 부여" days={grant} direction="add" />
+          <BalanceEntry label={archivedUsed == null ? "해당 연도 사용" : "보관된 사용량"} days={archivedUsed ?? grantUsed} direction="subtract" />
+        </tbody>
+        {showRefresh ? (
+          <tbody>
+            <BalanceEntry label={refreshLabel} days={refreshGiven} direction="add" />
+            {archivedUsed == null ? <BalanceEntry label="리프레시 사용" days={usedRefresh} direction="subtract" /> : null}
+            {cents(refreshExpired) > 0 ? <BalanceEntry label="리프레시 소멸" days={refreshExpired} direction="subtract" /> : null}
+          </tbody>
+        ) : null}
+        {adjustment !== 0 ? (
+          <tbody>
+            <BalanceEntry label="잔액 조정" days={Math.abs(adjustment)} direction={adjustment > 0 ? "add" : "subtract"} />
+          </tbody>
+        ) : null}
+        <tfoot><tr><th scope="row">남은 연차</th><td className="num" colSpan={2}>{displayDays(remaining)}</td></tr></tfoot>
+      </table>
+      <dl className="small extra-leave" aria-label="기타 연차 사용">
+        <div><dt>경조 연차 사용</dt><dd className="num">{fmt(sum("congrats"))}</dd></div>
+        <div><dt>생일 반차 사용</dt><dd className="num">{fmt(sum("birthday_half"))}</dd></div>
+        <div><dt>생리 휴가 사용</dt><dd className="num">{fmt(sum("menstrual"))}</dd></div>
       </dl>
-      <div className="rule"><p className="muted">남은 연차</p><div className="big num">{remaining == null ? "—" : <>{remaining.toFixed(2)} <small>일</small></>}</div></div>
-      <div className="rule"><dl className="facts">
-        <div><dt>사용</dt><dd>{displayDays(used)}{live ? <><br /><small className="muted">지난 {fmt(balance.usedPast)} · 예정 {fmt(balance.usedPlanned)}</small></> : null}</dd></div>
-      </dl></div>
-      <details className="rule">
-        <summary>리프레시{refresh != null ? " · 남은 " + fmt(refresh) : ""}{refreshDates.length === 1 ? " · " + refreshDates[0] + "까지" : ""}</summary>
-        <dl className="facts">
-          <div><dt>부여</dt><dd>{displayDays(refreshGiven)}</dd></div>
-          <div><dt>사용</dt><dd>{displayDays(usedRefresh)}</dd></div>
-          <div><dt>사용기한</dt><dd>{refreshDates.length ? refreshDates.join(" · ") : "—"}</dd></div>
-        </dl>
-      </details>
-      <div className="rule"><dl className="facts">
-        <div><dt>경조 연차</dt><dd>{fmt(sum("congrats"))} 사용</dd></div>
-        <div><dt>생일 반차</dt><dd>{fmt(sum("birthday_half"))} 사용</dd></div>
-      </dl></div>
-      <div><RulesLink /></div>
+      <div className="small muted balance-notes">
+        <p>연차 차감 없음</p>
+        <p>전년 이월은 해당 연도 6월 30일까지 쓸 수 있고, 쓰지 않으면 소멸됩니다.</p>
+        <p>리프레시는 주말근무일로부터 3개월(1분기) 안에 써야 합니다. 건별 기한은 상세에서 확인하세요.</p>
+      </div>
     </section>
   );
 }

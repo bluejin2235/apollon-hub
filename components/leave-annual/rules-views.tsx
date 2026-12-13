@@ -6,14 +6,12 @@ import { Title } from "./base";
 const topics = [
   ["annual", "연차"],
   ["carryover", "전년 이월"],
-  ["refresh", "리프레시"],
+  ["holiday-work", "휴일근무 · 리프레시"],
   ["congrats", "경조"],
   ["birthday", "생일 반차"],
   ["sick", "병가"],
-  ["holiday-work", "휴일근무"],
   ["statutory", "출산·생리 등 법정 휴가"],
-  ["applications", "신청·승인 방법"],
-  ["faq", "자주 묻는 질문"]
+  ["applications", "신청·승인 방법"]
 ] as const;
 
 function RulesTable({ label, headers, rows }: { label: string; headers: string[]; rows: string[][] }) {
@@ -35,7 +33,7 @@ function RulesTable({ label, headers, rows }: { label: string; headers: string[]
 function Topic({ index, source, children }: { index: number; source: string; children: ReactNode }) {
   const [id, title] = topics[index];
   return (
-    <section className="card stack" aria-labelledby={id}>
+    <section className="card stack" aria-labelledby={id} id={id === "holiday-work" ? "refresh" : undefined} style={id === "holiday-work" ? { scrollMarginTop: 72 } : undefined}>
       <h2 id={id} tabIndex={-1}>{index + 1}. {title}</h2>
       {children}
       <p className="small muted">출처: {source}</p>
@@ -51,7 +49,7 @@ export function RulesView() {
   return (
     <article className="stack leave-rules">
       <Title h="연차 규정" />
-      <nav className="card stack" aria-labelledby="rules-toc">
+      <nav className="card stack" aria-labelledby="rules-toc" id="faq" style={{ scrollMarginTop: 72 }}>
         <h2 id="rules-toc">목차</h2>
         <ol className="rules-toc">
           {topics.map(([id, title], index) => <li key={id}><a className="text-link" href={`#${id}`}>{index + 1}. {title}</a></li>)}
@@ -81,7 +79,15 @@ export function RulesView() {
         <Example>사용 가능한 리프레시 1.5일, 이월 5.5일, 올해 부여 17일이 있을 때 2일을 쓰면 리프레시에서 1.5일, 이월에서 0.5일을 차감합니다. 이월 5일과 올해 부여 17일이 남습니다.</Example>
       </Topic>
 
-      <Topic index={2} source="취업규칙 제35조 제2항, 「APOLLON 2026 연차대장」의 리프레시 부여 규정, 「2024 시무식」의 리프레시규정 수정 메모, 허브 연차대장 계산">
+      <Topic index={2} source="취업규칙 제33조 제1항·제35조 제2항·제36조·제43~45조, 「APOLLON 2026 연차대장」의 리프레시 부여 규정, 「2024 시무식」의 리프레시규정 수정·사용 보고 메모, 허브 휴일근무 처리 흐름·연차대장 계산">
+        <p>회사는 업무상 필요한 경우 본인의 동의를 받아 휴일근무를 명할 수 있습니다. 1주 동안 소정 근로일을 개근하면 일요일이 유급주휴일이며, 업무상 필요 등에 따라 사원대표와 서면으로 합의하면 다른 날로 정할 수 있습니다. 토요일은 무급휴무일입니다.</p>
+        <p>사원대표와 서면합의가 있으면 연장·야간·휴일근로에 대해 지급되는 임금에 갈음해 리프레시 휴가를 부여할 수 있습니다. 휴일 자체를 다른 날로 변경하는 경우에도 사원대표와 서면합의하며, 서면합의서에 최소 2주 전에 대체할 날을 지정하는 등 절차를 정할 수 있습니다.</p>
+        <ol className="rules-flow">
+          <li>근무 전에 휴일근무를 요청합니다.</li>
+          <li>요청을 승인받은 뒤 근무합니다.</li>
+          <li>근무를 마치면 실제 근무시간을 보고합니다.</li>
+          <li>보고를 확인하면 리프레시 부여 기준에 따라 일수를 계산합니다.</li>
+        </ol>
         <p>인정된 주말·휴일 근무시간으로 리프레시를 계산합니다. 식사시간을 포함한 휴식시간은 근무시간에서 뺍니다.</p>
         <RulesTable label="리프레시 부여 일수와 기한" headers={["구분", "기준"]} rows={[
           ["4시간 미만", `${refreshDaysForHours(3)}일`],
@@ -90,6 +96,7 @@ export function RulesView() {
           ["사용 기한", "근무일로부터 3개월 뒤 같은 날까지. 해당 날짜가 없으면 그 달 말일까지"],
           ["소멸", "사용 기한이 지난 잔여분은 소멸"]
         ]} />
+        <p><a className="text-link" href="#carryover">사용 순서</a></p>
         <Example>12월 13일에 휴식시간을 빼고 8시간 근무했다면 1.5일을 부여하며, 다음 해 3월 13일까지 사용할 수 있습니다.</Example>
       </Topic>
 
@@ -120,19 +127,7 @@ export function RulesView() {
         <Example>3월 수술로 45일을 연속 사용했다면 9월 재신청 시 그해 남은 한도는 15일입니다.</Example>
       </Topic>
 
-      <Topic index={6} source="취업규칙 제33조 제1항·제35조 제2항·제36조·제43~45조, 「2024 시무식」의 사용 보고 메모, 허브 휴일근무 처리 흐름">
-        <p>회사는 업무상 필요한 경우 본인의 동의를 받아 휴일근무를 명할 수 있습니다. 1주 동안 소정 근로일을 개근하면 일요일이 유급주휴일이며, 업무상 필요 등에 따라 사원대표와 서면으로 합의하면 다른 날로 정할 수 있습니다. 토요일은 무급휴무일입니다.</p>
-        <ol className="rules-flow">
-          <li>근무 전에 휴일근무를 요청합니다.</li>
-          <li>요청을 승인받은 뒤 근무합니다.</li>
-          <li>근무를 마치면 실제 근무시간을 보고합니다.</li>
-          <li>보고를 확인하면 <a className="text-link" href="#refresh">리프레시 부여 기준</a>에 따라 일수를 계산합니다.</li>
-        </ol>
-        <p>사원대표와 서면합의가 있으면 연장·야간·휴일근로에 대해 지급되는 임금에 갈음해 리프레시 휴가를 부여할 수 있습니다. 휴일 자체를 다른 날로 변경하는 경우에도 사원대표와 서면합의하며, 서면합의서에 최소 2주 전에 대체할 날을 지정하는 등 절차를 정할 수 있습니다.</p>
-        <Example>휴일에 휴식시간을 빼고 4시간 근무한 뒤 보고를 확인받으면 리프레시 0.75일을 부여합니다.</Example>
-      </Topic>
-
-      <Topic index={7} source="취업규칙 제27조(육아휴직)·제28조(가족돌봄휴직)·제50조·제51조·제54~56조">
+      <Topic index={6} source="취업규칙 제27조(육아휴직)·제28조(가족돌봄휴직)·제50조·제51조·제54~56조">
         <RulesTable label="법정 휴가 및 관련 제도" headers={["제도", "기간과 조건"]} rows={[
           ["출산전후휴가", "90일, 미숙아 출산 시 100일, 다태아는 120일. 출산 후에는 45일 이상, 다태아는 60일 이상을 배정합니다. 유산 경험 등 근로기준법 시행령이 정하는 사유로 청구하면 출산 전에 나누어 쓸 수 있으며, 출산 후 기간은 연속 45일 이상, 다태아는 연속 60일 이상입니다."],
           ["유산 또는 사산 시 휴가", "사원이 청구하면 유산 또는 사산한 날로부터 임신 기간에 따라 부여합니다. 11주 이내 5일, 12~15주 10일, 16~21주 30일, 22~27주 60일, 28주 이상 90일까지입니다. 모자보건법에서 허용되지 않는 인공중절 수술은 제외합니다."],
@@ -145,7 +140,7 @@ export function RulesView() {
         <Example>난임치료휴가를 6일 사용하면 그중 최초 2일이 유급입니다.</Example>
       </Topic>
 
-      <Topic index={8} source="취업규칙 제46조 제6항·제48조·제53조, 「아폴론 커뮤니티」와 「신규 협업툴 이용 가이드 - 아폴론 커뮤니티」">
+      <Topic index={7} source="취업규칙 제46조 제6항·제48조·제53조, 「아폴론 커뮤니티」와 「신규 협업툴 이용 가이드 - 아폴론 커뮤니티」">
         <p>휴가를 실시하기 전에 사용 시기와 사유 등을 적어 신청하고 회사의 승인을 받습니다.</p>
         <p>통합 캘린더에서 연차·반차 일정을 등록할 때 「연차대장 등록」에 본인 이름을 선택하면 연차대장에 자동 집계됩니다.</p>
         <RulesTable label="연차 사용촉진 서면 절차" headers={["구분", "절차"]} rows={[
@@ -154,14 +149,6 @@ export function RulesView() {
           ["계속근로 1년 미만의 사용시기 지정", "촉구를 받은 뒤 10일 이내에 사용시기를 알리지 않으면 회사가 첫해 종료 1개월 전까지 서면으로 통보합니다. 최초 촉구 후 발생한 휴가는 첫해 종료 10일 전까지 통보합니다."]
         ]} />
         <Example>통합 캘린더에서 오후 반차로 등록하고 「연차대장 등록」을 연결하면 0.5일이 집계됩니다.</Example>
-      </Topic>
-
-      <Topic index={9} source="「연차 및 리프레시 관련 공지」의 연차사용기한, 「신규 협업툴 이용 가이드 - 아폴론 커뮤니티」의 유형 항목">
-        <dl className="stack">
-          <div><dt><strong>전년 이월분은 언제까지 쓸 수 있나요?</strong></dt><dd><a className="text-link" href="#carryover">다음 해 6월 30일까지</a>입니다.</dd></div>
-          <div><dt><strong>오전 반차와 오후 반차는 각각 얼마나 집계되나요?</strong></dt><dd><a className="text-link" href="#annual">각각 0.5일</a>입니다.</dd></div>
-        </dl>
-        <Example>오전 반차와 오후 반차를 각각 한 번 쓰면 합계 1일입니다.</Example>
       </Topic>
     </article>
   );

@@ -177,7 +177,7 @@ export default function ApplyPage() {
 
       <section className="rounded-xl border border-slate-200 bg-white p-4">
         <h2 className="text-sm font-bold">휴일 근무 (사전 신청 → 대표 승인 → 근무 → 보고 등록 → 대표 승인 → 리프레시 지급)</h2>
-        <p className="mt-1 text-xs"><Link className="text-blue-700 underline" href="/leave/annual/rules#refresh">리프레시 규정 보기</Link></p>
+        <p className="mt-1 text-xs"><Link className="text-blue-700 underline" href="/leave/annual/rules#holiday-work">휴일근무 · 리프레시 규정 보기</Link></p>
         <div className="mt-3 flex flex-wrap items-end gap-2">
           <input type="date" className={input} value={wOn} onChange={(e) => setWOn(e.target.value)} />
           <input className={`${input} w-40`} placeholder="프로젝트" value={wProject} onChange={(e) => setWProject(e.target.value)} />
