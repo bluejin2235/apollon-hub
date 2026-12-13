@@ -66,6 +66,9 @@
 .lv .staff-balance-metrics dd{margin:0;font-variant-numeric:tabular-nums}
 .lv .staff-balance-remaining{display:grid;text-align:right;white-space:nowrap;font-size:11px}
 .lv .staff-balance-remaining strong{font-size:18px}
+.lv .staff-balances-current > li{grid-template-columns:minmax(0,1fr) auto;row-gap:6px}
+.lv .staff-balances-current .staff-balance-metrics{grid-column:1 / -1;grid-row:2;grid-template-columns:repeat(4,minmax(0,1fr));white-space:normal;overflow-wrap:anywhere}
+.lv .staff-balances-current .staff-balance-remaining{grid-column:2;grid-row:1}
 }
 @media (max-width:767px){
 .lv .lg-summary{grid-auto-flow:row;grid-template-columns:repeat(3,minmax(0,1fr))}

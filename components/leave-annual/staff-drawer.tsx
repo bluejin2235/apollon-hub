@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { fmt, type StaffBalance } from "@/lib/leave/annual";
 import type { LegacyDaily, LegacyRefreshRow, LegacyResponse, PublicLegacyResponse } from "@/lib/leave/legacy";
-import { LedgerDialog, YearSelect, displayDays, leaveLabel, leaveResponse, shortPeriod, TimelineDate } from "./ledger-ui";
+import { LedgerDialog, LotBalanceDetail, YearSelect, displayDays, leaveLabel, leaveResponse, shortPeriod, TimelineDate } from "./ledger-ui";
 import { useLegacyRecords } from "./legacy-views";
 
 export function StaffDrawer({ person, current, year, onClose }: {
@@ -42,7 +42,16 @@ export function StaffDrawer({ person, current, year, onClose }: {
             ["이월", summary?.carryIn], ["부여", summary?.grant], ["리프레시", summary?.refresh],
             ["사용 합계", summary && "dailyOnly" in summary && summary.dailyOnly ? null : summary?.used],
             ["남은 연차", summary?.remaining]
-          ] as const).map(([label, value]) => <div className="card" key={label}><dt className="small muted">{label}</dt><dd><strong>{displayDays(value)}</strong></dd></div>)}
+          ] as const).map(([label, value]) => (
+            <div className="card" key={label}>
+              <dt className="small muted">{label}</dt>
+              <dd>
+                <strong>{displayDays(value)}</strong>
+                {label === "이월" ? <LotBalanceDetail used={summary?.carryUsed} remaining={summary?.carryRemain} expired={summary?.carryExpired} expiry={value ? "6/30" : undefined} /> : null}
+                {label === "부여" ? <LotBalanceDetail used={summary?.grantUsed} remaining={summary?.grantRemain} /> : null}
+              </dd>
+            </div>
+          ))}
         </dl>
         <section className="stack">
           <h3>휴가 타임라인</h3>

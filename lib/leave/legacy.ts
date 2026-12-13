@@ -3,6 +3,7 @@ import { kstToday, loadLedger } from "@/lib/leave/ledger-db";
 import { nameMap } from "@/lib/leave/names";
 import { publicLeaveKind, type PublicLeave } from "@/lib/leave/annual";
 import { congratsReason } from "@/lib/leave/congrats";
+import { summarizeLedger, type LeaveLotBalances } from "@/lib/leave/calc";
 
 /** 이전 연차대장(2022~2025) 과거 기록. 허브 잔여 계산에는 쓰지 않고 연도별 보기 전용이다. */
 export type LegacyRefreshRow = {
@@ -29,7 +30,7 @@ export type LegacyDaily = {
   certificateRequestId?: string;
 };
 
-export type LegacyYear = {
+export type LegacyYear = Partial<LeaveLotBalances> & {
   dailyOnly?: boolean; // 연도 요약 없이 날짜별 기록만 있는 해
   daily: LegacyDaily[];
   year: number;
@@ -55,7 +56,7 @@ export type LegacyResponse = {
 };
 
 export type PublicLegacyResponse = {
-  years: (Pick<LegacyYear, "year" | "carryIn" | "grant" | "refresh" | "remaining"> & {
+  years: (Pick<LegacyYear, "year" | "carryIn" | "grant" | "refresh" | "remaining"> & Partial<LeaveLotBalances> & {
     used: number | null;
     monthly: number[] | null;
     daily: PublicLeave[];
@@ -247,22 +248,25 @@ export async function buildLegacyResponse(admin: SupabaseClient, target: string,
         note: null
       });
     }
-    const carry = ledger.lots.filter((l) => l.kind === "carryover").reduce((a, l) => a + l.days, 0);
-    const grant = ledger.lots.filter((l) => l.kind === "annual" && l.grantedOn.slice(0, 4) === String(thisYear)).reduce((a, l) => a + l.days, 0);
-    const refresh = ledger.lots.filter((l) => l.kind === "refresh").reduce((a, l) => a + l.days, 0);
+    const { carryGiven, carryUsed, carryRemain, carryExpired, grant, grantUsed, grantRemain, refreshGiven, used, remaining } = summarizeLedger(ledger, String(thisYear));
     const imported = years.findIndex((entry) => entry.year === thisYear);
     const previous = imported >= 0 ? years.splice(imported, 1)[0] : undefined;
     years.unshift({
       year: thisYear,
       source: "current",
-      carryIn: carry,
+      carryIn: carryGiven,
+      carryUsed,
+      carryRemain,
+      carryExpired,
       grant,
+      grantUsed,
+      grantRemain,
       extra: null,
       companyHoliday: null,
-      refresh,
+      refresh: refreshGiven,
       monthly,
-      used: monthly.reduce((a, b) => a + b, 0),
-      remaining: ledger.totalRemaining,
+      used,
+      remaining,
       memo: null,
       refreshRows: previous?.refreshRows ?? [],
       daily: [...daily, ...(previous?.daily ?? [])]
@@ -288,6 +292,8 @@ export async function buildLegacyResponse(admin: SupabaseClient, target: string,
   // 공개 응답은 허용한 필드만 새 객체에 담는다.
   return { years: years.filter(({ year }) => year >= 2021).map((entry) => ({
     year: entry.year, carryIn: entry.carryIn, grant: entry.grant, refresh: entry.refresh,
+    carryUsed: entry.carryUsed, carryRemain: entry.carryRemain, carryExpired: entry.carryExpired,
+    grantUsed: entry.grantUsed, grantRemain: entry.grantRemain,
     used: entry.dailyOnly ? null : entry.used, remaining: entry.remaining, monthly: entry.dailyOnly ? null : entry.monthly,
     daily: [...new Map(entry.daily.map((row) => [dailyKey(row), { kind: publicLeaveKind(row.kind), startOn: row.startOn, endOn: row.endOn, days: row.days }])).values()],
     refreshRows: entry.refreshRows.map(({ workOn, days, validTo }) => ({ workOn, days, validTo }))

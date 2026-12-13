@@ -24,7 +24,7 @@ import {
 import { addDays } from "@/lib/leave/calc";
 import { isWeekend, workdayRange } from "@/lib/leave/rules";
 
-import { LedgerDialog, RulesButton, YearSelect, displayDays, leaveResponse } from "./ledger-ui";
+import { LedgerDialog, LotBalanceDetail, RulesButton, YearSelect, displayDays, leaveResponse } from "./ledger-ui";
 import { StaffDrawer } from "./staff-drawer";
 
 const holidayMap = (d: AnnualOverview): Map<string, string | null> => new Map(d.holidays.map((h) => [h.date, h.label]));
@@ -153,6 +153,13 @@ function StaffBalances({ team, current, year, onYear, onPerson }: {
     const history = team.records?.[person.userId]?.years.find((entry) => entry.year === year);
     return { person, ...person, carryGiven: history?.carry, grant: history?.grant, refreshGiven: history?.refresh, used: history?.used, remaining: history?.remaining };
   });
+  const renderMetric = (row: typeof rows[number], key: typeof STAFF_METRICS[number][1]) => (
+    <>
+      {displayDays(row[key])}
+      {year === current && key === "carryGiven" ? <LotBalanceDetail used={row.carryUsed} remaining={row.carryRemain} expired={row.carryExpired} expiry={row.carryGiven ? "6/30" : undefined} /> : null}
+      {year === current && key === "grant" ? <LotBalanceDetail used={row.grantUsed} remaining={row.grantRemain} /> : null}
+    </>
+  );
   return (
     <section className="card stack ledger-staff" aria-labelledby="staff-balances-title">
       <div className="between"><h2 id="staff-balances-title">전 직원 연차 현황</h2><YearSelect year={year} current={current} onChange={onYear} /></div>
@@ -173,12 +180,12 @@ function StaffBalances({ team, current, year, onYear, onPerson }: {
                 <tr key={row.userId}>
                   <th scope="row"><button type="button" className="text-link ledger-link-button" aria-haspopup="dialog" onClick={() => onPerson(row.person)}>{row.name}</button></th>
                   <td>{row.dept || "미등록"}</td>
-                  {STAFF_METRICS.map(([label, key]) => <td key={label}>{displayDays(row[key])}</td>)}
+                  {STAFF_METRICS.map(([label, key]) => <td key={label}>{renderMetric(row, key)}</td>)}
                 </tr>
               ))}
             </tbody>
           </table>
-          <ul className="staff-balances-cards">
+          <ul className={year === current ? "staff-balances-cards staff-balances-current" : "staff-balances-cards"}>
             {rows.map((row) => (
               <li key={row.userId}>
                 <div className="staff-balance-heading">
@@ -187,7 +194,7 @@ function StaffBalances({ team, current, year, onYear, onPerson }: {
                 </div>
                 <dl className="staff-balance-metrics muted">
                   {MOBILE_STAFF_METRICS.map(([label, key]) => (
-                    <div key={key}><dt>{label}</dt><dd>{displayDays(row[key])}</dd></div>
+                    <div key={key}><dt>{label}</dt><dd>{renderMetric(row, key)}</dd></div>
                   ))}
                 </dl>
                 <div className="staff-balance-remaining">

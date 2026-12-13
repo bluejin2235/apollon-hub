@@ -90,6 +90,35 @@ export type LedgerResult = {
   uses: { id: string; date: string; days: number; from: { lotId: string; days: number }[]; debt: number }[];
 };
 
+export type LeaveLotBalances = {
+  carryUsed: number;
+  carryRemain: number;
+  carryExpired: number;
+  grantUsed: number;
+  grantRemain: number;
+};
+
+export function summarizeLedger(ledger: LedgerResult | null, year: string) {
+  const lots = ledger?.lots ?? [];
+  const carryLots = lots.filter((lot) => lot.kind === "carryover" && lot.grantedOn.slice(0, 4) === year);
+  const grantLots = lots.filter((lot) => lot.kind === "annual" && lot.grantedOn.slice(0, 4) === year);
+  const refreshLots = lots.filter((lot) => lot.kind === "refresh");
+  const uses = (ledger?.uses ?? []).filter((use) => use.date.slice(0, 4) === year);
+  return {
+    remaining: ledger?.totalRemaining ?? 0,
+    carryGiven: carryLots.reduce((sum, lot) => sum + lot.days, 0),
+    carryUsed: carryLots.reduce((sum, lot) => sum + lot.used, 0),
+    carryRemain: carryLots.reduce((sum, lot) => sum + lot.remaining, 0),
+    carryExpired: carryLots.reduce((sum, lot) => sum + lot.expired, 0),
+    grant: grantLots.reduce((sum, lot) => sum + lot.days, 0),
+    grantUsed: grantLots.reduce((sum, lot) => sum + lot.used, 0),
+    grantRemain: grantLots.reduce((sum, lot) => sum + lot.remaining, 0),
+    refreshRemaining: refreshLots.reduce((sum, lot) => sum + lot.remaining, 0),
+    refreshGiven: refreshLots.reduce((sum, lot) => sum + lot.days, 0),
+    used: uses.reduce((sum, use) => sum + use.days, 0)
+  };
+}
+
 const KIND_ORDER: Record<LotKind, number> = { refresh: 0, carryover: 1, annual: 2 };
 
 /**

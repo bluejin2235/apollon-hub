@@ -1,5 +1,5 @@
 // 연차·반차 화면에서 사용하는 공통 타입과 계산.
-import { addDays } from "./calc";
+import { addDays, type LeaveLotBalances } from "./calc";
 import { isWeekend, requestDays, type LeaveType } from "./rules";
 
 export const LEAVE_PAGE_SIZE = 100;
@@ -35,7 +35,7 @@ export type TeamEvent = { requestId?: string; startOn?: string; endOn?: string; 
 export type TeamBirthday = { userId: string; name: string; month: number; day: number };
 export type HolidayRow = { date: string; label: string | null; kind: string };
 
-export type StaffBalance = {
+export type StaffBalance = LeaveLotBalances & {
   userId: string;
   name: string;
   dept: string | null;
@@ -49,9 +49,10 @@ export type StaffBalance = {
 
 export type AnnualOverview = {
   asOf: string;
+  requestDebits?: Record<string, { refresh: number; carry: number; grant: number }>;
   me: { userId?: string; name: string; dept: string | null; position: string | null; hireDate: string | null; birthday: string | null };
   pending: PendingLeave[];
-  balance: {
+  balance: LeaveLotBalances & {
     remaining: number;
     grant: number;
     carry: number;
@@ -135,7 +136,7 @@ export function accrualDates(hireDate: string, onDate: string): { done: string[]
 }
 
 export type PublicLeave = { kind: string; startOn: string; endOn: string; days: number };
-export type StaffYear = {
+export type StaffYear = Partial<LeaveLotBalances> & {
   year: number;
   carry: number | null;
   grant: number | null;

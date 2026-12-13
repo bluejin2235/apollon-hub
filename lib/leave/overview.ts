@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { kstToday, loadLedger, sampleLedger, type LeaveLedger } from "@/lib/leave/ledger-db";
 import { nameMap } from "@/lib/leave/names";
-import { addDays } from "@/lib/leave/calc";
+import { addDays, summarizeLedger } from "@/lib/leave/calc";
 import { isWeekend, type LeaveType } from "@/lib/leave/rules";
 import { LIST_TYPES, type AnnualOverview, type AnnualTeam, type MyLeave, type PendingLeave, type StaffBalance, type StaffRecords, type TeamEvent } from "@/lib/leave/annual";
 
@@ -28,20 +28,6 @@ async function readAll<T>(read: (from: number, to: number) => PromiseLike<{ data
     rows.push(...data);
     if (data.length < pageSize) return rows;
   }
-}
-
-function summarizeLedger(ledger: LeaveLedger | null, year: string) {
-  const lots = ledger?.lots ?? [];
-  const carryLots = lots.filter((lot) => lot.kind === "carryover");
-  const uses = (ledger?.uses ?? []).filter((use) => use.date.slice(0, 4) === year);
-  return {
-    remaining: ledger?.totalRemaining ?? 0,
-    grant: lots.filter((lot) => lot.kind === "annual" && lot.grantedOn.slice(0, 4) === year).reduce((sum, lot) => sum + lot.days, 0),
-    carryGiven: carryLots.reduce((sum, lot) => sum + lot.days, 0),
-    refreshRemaining: lots.filter((lot) => lot.kind === "refresh").reduce((sum, lot) => sum + lot.remaining, 0),
-    refreshGiven: lots.filter((lot) => lot.kind === "refresh").reduce((sum, lot) => sum + lot.days, 0),
-    used: uses.reduce((sum, use) => sum + use.days, 0)
-  };
 }
 
 export async function buildAnnualPersonal(admin: SupabaseClient, userId: string, fallbackName: string, asOf = kstToday()): Promise<AnnualOverview | null> {
@@ -90,23 +76,31 @@ export async function buildAnnualPersonal(admin: SupabaseClient, userId: string,
   const sample = !ledger && process.env.NODE_ENV !== "production";
   if (sample) ledger = sampleLedger(asOf);
   const uses = (ledger?.uses ?? []).filter((u) => u.date.slice(0, 4) === year);
-  const refreshLots = (ledger?.lots ?? []).filter((lot) => lot.kind === "refresh");
+  const lots = ledger?.lots ?? [];
+  const refreshLots = lots.filter((lot) => lot.kind === "refresh");
   const refreshIds = new Set(refreshLots.map((lot) => lot.id));
+  const carryLots = lots.filter((lot) => lot.kind === "carryover" && lot.grantedOn.slice(0, 4) === year);
+  const carryIds = new Set(carryLots.map((lot) => lot.id));
+  const grantIds = new Set(lots.filter((lot) => lot.kind === "annual" && lot.grantedOn.slice(0, 4) === year).map((lot) => lot.id));
+  const requestDebits: NonNullable<AnnualOverview["requestDebits"]> = {};
   const refreshByDate = new Map<string, number>();
   for (const use of uses) {
     if (!use.id.startsWith("r:") && !use.id.startsWith("s:")) continue;
-    const days = use.from.reduce((sum, part) => sum + (refreshIds.has(part.lotId) ? part.days : 0), 0);
-    if (days > 0) refreshByDate.set(use.date, (refreshByDate.get(use.date) ?? 0) + days);
+    const refresh = use.from.reduce((sum, part) => sum + (refreshIds.has(part.lotId) ? part.days : 0), 0);
+    if (refresh > 0) refreshByDate.set(use.date, (refreshByDate.get(use.date) ?? 0) + refresh);
+    const carry = use.from.reduce((sum, part) => sum + (carryIds.has(part.lotId) ? part.days : 0), 0);
+    const grant = use.from.reduce((sum, part) => sum + (grantIds.has(part.lotId) ? part.days : 0), 0);
+    if (carry > 0 || grant > 0) requestDebits[use.id.slice(2)] = { refresh, carry, grant };
   }
-  const carryLots = (ledger?.lots ?? []).filter((l) => l.kind === "carryover");
-  const carryRemain = carryLots.reduce((a, l) => a + l.remaining, 0);
-  const carryExpired = carryLots.reduce((a, l) => a + l.expired, 0);
+  const balance = summarizeLedger(ledger, year);
+  const { carryRemain, carryExpired } = balance;
   const carryExp = carryLots.find((l) => l.expiresOn)?.expiresOn ?? null;
   const fmtLong = (d: string) => `${+d.slice(0, 4)}년 ${+d.slice(5, 7)}월 ${+d.slice(8, 10)}일`;
   const carryNote = carryExpired > 0 && carryExp ? `이월분 ${carryExpired.toFixed(2)}일은 ${fmtLong(carryExp)} 소멸` : carryRemain > 0 && carryExp ? `이월분은 ${fmtLong(carryExp)}까지 사용` : null;
 
   const body: AnnualOverview = {
     asOf,
+    requestDebits,
     me: {
       userId,
       name: String(profQ.data?.name ?? fallbackName),
@@ -117,7 +111,7 @@ export async function buildAnnualPersonal(admin: SupabaseClient, userId: string,
     },
     pending,
     balance: {
-      ...summarizeLedger(ledger, year),
+      ...balance,
       refreshUsed: uses.flatMap((use) => use.from).filter((part) => refreshIds.has(part.lotId)).reduce((sum, part) => sum + part.days, 0),
       refreshExpires: [...new Set(refreshLots.flatMap((lot) => lot.remaining > 0 && lot.expiresOn ? [lot.expiresOn] : []))].sort(),
       carry: carryRemain,
@@ -232,7 +226,8 @@ export async function buildAnnualTeam(admin: SupabaseClient, asOf = kstToday(), 
     for (const use of ledger.uses) {
       if (use.date.startsWith(year)) monthly[Number(use.date.slice(5, 7)) - 1] += use.days;
     }
-    record.years.push({ year: Number(year), carry: balance.carryGiven, grant: balance.grant, refresh: balance.refreshGiven, used: balance.used, remaining: balance.remaining, monthly });
+    const { carryGiven, carryUsed, carryRemain, carryExpired, grant, grantUsed, grantRemain, refreshGiven, used, remaining } = balance;
+    record.years.push({ year: Number(year), carry: carryGiven, carryUsed, carryRemain, carryExpired, grant, grantUsed, grantRemain, refresh: refreshGiven, used, remaining, monthly });
   }
 
   const team: TeamEvent[] = [];

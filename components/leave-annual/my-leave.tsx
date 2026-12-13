@@ -7,7 +7,7 @@ import type { LeaveType } from "@/lib/leave/rules";
 import { congratsReason } from "@/lib/leave/congrats";
 import type { LegacyYear } from "@/lib/leave/legacy";
 import { Icon, Mark, Title } from "./base";
-import { displayDays, leaveLabel, leaveResponse, RulesButton, shortPeriod, TimelineDate, YearSelect } from "./ledger-ui";
+import { displayDays, leaveLabel, leaveResponse, LotBalanceDetail, RulesButton, shortPeriod, TimelineDate, YearSelect } from "./ledger-ui";
 import { useLegacyRecords } from "./legacy-views";
 import { MyLeaveDetail } from "./my-leave-detail";
 import type { MySick } from "./sick-views";
@@ -52,11 +52,13 @@ function Balance({ data, year, current, legacy, items, weekend }: { data: Annual
   return (
     <section className="card stack own-balance">
       <div className="row"><Mark name="calendar" /><h2>내 연차 <span className="badge tint" aria-live="polite">{year}년</span></h2></div>
-      <div><p className="muted">남은 연차</p><div className="big num">{remaining == null ? "—" : <>{remaining.toFixed(2)} <small>일</small></>}</div></div>
+      <dl className="facts">
+        <div><dt>전년 이월</dt><dd>{displayDays(carry)}{live ? <LotBalanceDetail used={balance.carryUsed} remaining={balance.carryRemain} expired={balance.carryExpired} expiry={carry ? "6/30" : undefined} /> : carry ? <><br /><small className="muted">{year}년 6월 30일까지</small></> : null}</dd></div>
+        <div><dt>해당 연도 부여</dt><dd>{displayDays(live ? balance.grant : legacy?.grant)}{live ? <LotBalanceDetail used={balance.grantUsed} remaining={balance.grantRemain} /> : null}</dd></div>
+      </dl>
+      <div className="rule"><p className="muted">남은 연차</p><div className="big num">{remaining == null ? "—" : <>{remaining.toFixed(2)} <small>일</small></>}</div></div>
       <div className="rule"><dl className="facts">
-        <div><dt>해당 연도 부여</dt><dd>{displayDays(live ? balance.grant : legacy?.grant)}</dd></div>
-        <div><dt>전년 이월</dt><dd>{displayDays(carry)}{carry ? <><br /><small className="muted">{live ? balance.carryNote ?? year + "년 6월 30일까지" : year + "년 6월 30일까지"}</small></> : null}</dd></div>
-        <div><dt>사용</dt><dd>{displayDays(used)}{used != null ? <><br /><small className="muted">지난 {fmt(live ? balance.usedPast : used)} · 예정 {fmt(live ? balance.usedPlanned : 0)}</small></> : null}</dd></div>
+        <div><dt>사용</dt><dd>{displayDays(used)}{live ? <><br /><small className="muted">지난 {fmt(balance.usedPast)} · 예정 {fmt(balance.usedPlanned)}</small></> : null}</dd></div>
       </dl></div>
       <details className="rule">
         <summary>리프레시{refresh != null ? " · 남은 " + fmt(refresh) : ""}{refreshDates.length === 1 ? " · " + refreshDates[0] + "까지" : ""}</summary>
@@ -174,6 +176,15 @@ export function MyLeaveView({ data, reload, initialKind, initialItem }: { data: 
   const detail = items.find((item) => item.id === selected);
   const refresh = async () => { await Promise.all([load(), reload()]); };
   const renderItem = (item: TimelineItem) => {
+    const debit = year === current && item.status === "confirmed" ? data.requestDebits?.[item.id] : undefined;
+    const debitSources = debit ? [
+      { label: "리프레시", days: debit.refresh },
+      { label: "이월", days: debit.carry },
+      { label: "올해", days: debit.grant }
+    ].filter(({ days }) => days > 0) : [];
+    const debitLabel = debitSources.length > 1
+      ? debitSources.map(({ label, days }) => `${label} ${Number(days.toFixed(2))}`).join(" + ")
+      : debit && (debit.carry > 0 ? "이월에서 차감" : "올해분에서 차감");
     const status = item.weekend ? (
       item.weekend.status === "approved" && item.startOn <= data.asOf ? ["근무 보고 대기", "tint"] :
       item.weekend.status === "reported" ? ["대표 확인 대기", "tint"] :
@@ -194,6 +205,7 @@ export function MyLeaveView({ data, reload, initialKind, initialItem }: { data: 
             <div className="row ledger-controls">
               <h2><button type="button" className="text-link ledger-link-button" aria-haspopup="dialog" onClick={() => setSelected(item.id)}>{item.sick ? "병가" : leaveLabel(item.kind)}</button></h2>
               <span className={"badge " + status[1]}>{status[0]}</span>
+              {debitLabel ? <span className="badge tint">{debitLabel}</span> : null}
             </div>
             <div><p>{shortPeriod(item.startOn, item.endOn)}</p>{item.days != null ? <strong>{fmt(item.days)}</strong> : null}</div>
           </div>
