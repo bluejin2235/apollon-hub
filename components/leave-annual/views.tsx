@@ -391,7 +391,7 @@ function CalendarDetail({ detail, onClose }: { detail: CalItem; onClose: () => v
   if (reason) rows.push(["사유", reason]);
   return (
     <LedgerDialog title="일정 상세" onClose={onClose} compact>
-      <div className="details"><Facts rows={rows} /></div>
+      <div className="details calendar-event-details"><Facts rows={rows} /></div>
       {failed ? <p role="status">사유를 불러오지 못했습니다.</p> : null}
     </LedgerDialog>
   );

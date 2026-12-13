@@ -85,6 +85,7 @@ export async function buildAnnualPersonal(admin: SupabaseClient, userId: string,
   const grantIds = new Set(lots.filter((lot) => lot.kind === "annual" && lot.grantedOn.slice(0, 4) === year).map((lot) => lot.id));
   const requestDebits: NonNullable<AnnualOverview["requestDebits"]> = {};
   const holidayDebits: NonNullable<AnnualOverview["holidayDebits"]> = {};
+  const companyHolidayUsed = { days: 0, refresh: 0, carry: 0, grant: 0 };
   const refreshByDate = new Map<string, number>();
   for (const use of uses) {
     const holiday = use.id.startsWith("h:");
@@ -93,6 +94,12 @@ export async function buildAnnualPersonal(admin: SupabaseClient, userId: string,
     if (!holiday && refresh > 0) refreshByDate.set(use.date, (refreshByDate.get(use.date) ?? 0) + refresh);
     const carry = use.from.reduce((sum, part) => sum + (carryIds.has(part.lotId) ? part.days : 0), 0);
     const grant = use.from.reduce((sum, part) => sum + (grantIds.has(part.lotId) ? part.days : 0), 0);
+    if (holiday) {
+      companyHolidayUsed.days += use.days;
+      companyHolidayUsed.refresh += refresh;
+      companyHolidayUsed.carry += carry;
+      companyHolidayUsed.grant += grant;
+    }
     if (carry > 0 || grant > 0) {
       const debits = holiday ? holidayDebits : requestDebits;
       debits[use.id.slice(2)] = { refresh, carry, grant };
@@ -106,8 +113,10 @@ export async function buildAnnualPersonal(admin: SupabaseClient, userId: string,
 
   const body: AnnualOverview = {
     asOf,
+    ledgerYears: [...new Set(lots.map((lot) => Number(lot.grantedOn.slice(0, 4))))],
     requestDebits,
     holidayDebits,
+    companyHolidayUsed,
     me: {
       userId,
       name: String(profQ.data?.name ?? fallbackName),

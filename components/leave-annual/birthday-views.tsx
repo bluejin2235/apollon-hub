@@ -19,19 +19,29 @@ const Title =({ h, p }: { h: string; p?: string }) => (
 );
 
 /* ===== 01 규칙 안내 ===== */
-export function BirthdayRuleView({ data, ruleDate, saving, error, onConfirm, onOther, onBack }: { data: AnnualOverview; ruleDate: string | null; saving: boolean; error: string | null; onConfirm: () => void; onOther: () => void; onBack: () => void }) {
+export function BirthdayRuleView({ data, ruleDate, birthdayThisYear, birthdayInRuleYear, saving, error, onConfirm, onOther, onBack }: { data: AnnualOverview; ruleDate: string | null; birthdayThisYear: string | null; birthdayInRuleYear: string | null; saving: boolean; error: string | null; onConfirm: () => void; onOther: () => void; onBack: () => void }) {
   const bday = data.me.birthday;
+  const year = ruleDate?.slice(0, 4);
+  const showThisYear = birthdayThisYear && birthdayThisYear !== birthdayInRuleYear;
   return (
     <>
       <Steps at={1} names={STEPS} />
-      <Title h="생일 반차를 신청하세요" p={bday ? `등록된 생일은 ${birthdayLabel(bday)}입니다.` : "생일이 등록되지 않았습니다. 관리자에게 알려 주세요."} />
+      <Title h={birthdayThisYear || birthdayInRuleYear ? "생일 반차 신청 내역" : "생일 반차를 신청하세요"} p={bday ? `등록된 생일은 ${birthdayLabel(bday)}입니다.` : "생일이 등록되지 않았습니다. 관리자에게 알려 주세요."} />
       <div className="grid">
+        {showThisYear ? (
+          <section className="card stack">
+            <h2>{data.asOf.slice(0, 4)}년 생일 반차</h2>
+            <p className="notice">이미 신청했어요 · {dateFull(birthdayThisYear)}</p>
+          </section>
+        ) : null}
         <section className="card stack">
           <div className="between">
-            <h2>올해 생일 반차</h2>
-            <span className="badge tint">바로 확정</span>
+            <h2>{year ? `${year}년 생일 반차` : "생일 반차"}</h2>
+            {ruleDate && !birthdayInRuleYear ? <span className="badge tint">바로 확정</span> : null}
           </div>
-          {ruleDate ? (
+          {birthdayInRuleYear ? (
+            <p className="notice">이미 신청했어요 · {dateFull(birthdayInRuleYear)}</p>
+          ) : ruleDate ? (
             <>
               <div className="details stack">
                 <strong style={{ fontSize: 28 }}>{dateFull(ruleDate)} 오후</strong>

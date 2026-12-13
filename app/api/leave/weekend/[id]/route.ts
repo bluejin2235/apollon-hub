@@ -126,7 +126,7 @@ export async function POST(request: NextRequest, ctx: Ctx) {
 
   if (action === "complete") {
     if (w.status !== "approved") return NextResponse.json({ error: "대표 승인이 끝난 건만 기록할 수 있습니다" }, { status: 409 });
-    if (String(w.work_on) > kstToday()) return NextResponse.json({ error: "근무일이 지난 뒤에 기록할 수 있습니다" }, { status: 409 });
+    if (String(w.work_on) > kstToday()) return NextResponse.json({ error: "근무 당일부터 보고할 수 있습니다" }, { status: 409 });
     const hours = Number(body.hours);
     const workNote = String(body.note ?? "").trim().slice(0, 500);
     const workPlace = typeof body.workPlace === "string" ? body.workPlace.trim().slice(0, 120) || null : null;

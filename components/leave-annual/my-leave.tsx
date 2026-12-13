@@ -7,7 +7,7 @@ import type { MenstrualPortion } from "@/lib/leave/menstrual";
 import { congratsReason } from "@/lib/leave/congrats";
 import type { LegacyYear } from "@/lib/leave/legacy";
 import { LeaveApplyButton, Mark, Title } from "./base";
-import { displayDays, leaveLabel, leaveResponse, shortPeriod, TimelineDate, YearSelect } from "./ledger-ui";
+import { displayDays, leaveLabel, leaveResponse, shortPeriod, TimelineDate } from "./ledger-ui";
 import { useLegacyRecords } from "./legacy-views";
 import { MyLeaveDetail, type LeaveAction } from "./my-leave-detail";
 import type { MySick } from "./sick-views";
@@ -57,16 +57,18 @@ function Balance({ data, year, current, legacy, items, weekend }: { data: Annual
   const live = year === current;
   const remaining = live ? balance.remaining : legacy?.remaining;
   const carry = live ? balance.carryGiven ?? balance.carry : legacy?.carryIn;
-  const carryUsed = live ? balance.carryUsed : legacy?.carryUsed;
+  const holiday = live ? data.companyHolidayUsed : undefined;
+  const carryUsed = live ? balance.carryUsed - (holiday?.carry ?? 0) : legacy?.carryUsed;
   const carryExpired = live ? balance.carryExpired : legacy?.carryExpired;
   const grant = live ? balance.grant : legacy?.grant;
-  const grantUsed = live ? balance.grantUsed : legacy?.grantUsed;
+  const grantUsed = live ? balance.grantUsed - (holiday?.grant ?? 0) : legacy?.grantUsed;
   const refreshWork = live ? weekend.filter((row) => row.status === "done" && row.work_on.startsWith(String(year))) : [];
   const refreshCount = live
     ? refreshWork.filter((row) => Number(row.refresh_days) > 0).length
     : legacy?.refreshRows.filter((row) => (row.days ?? 0) > 0).length ?? 0;
   const refreshGiven = live ? balance.refreshGiven ?? refreshWork.reduce((sum, row) => sum + Number(row.refresh_days ?? 0), 0) : legacy?.refresh;
   const usedRefresh = live ? balance.refreshUsed : legacy?.daily.filter((row) => groupOf(row.kind) === "refresh").reduce((sum, row) => sum + row.days, 0);
+  const otherRefreshUsed = usedRefresh == null ? undefined : usedRefresh - (holiday?.refresh ?? 0);
   const refreshRemaining = live ? balance.refreshRemaining : undefined;
   const refreshExpired = live && usedRefresh != null
     ? Math.max(0, (refreshGiven ?? 0) - usedRefresh - balance.refreshRemaining)
@@ -78,8 +80,8 @@ function Balance({ data, year, current, legacy, items, weekend }: { data: Annual
   // 각 행과 상단 잔액에 표시되는 소수 둘째 자리 기준으로 차이를 맞춘다.
   const cents = (days?: number | null) => Math.round(Number((days ?? 0).toFixed(2)) * 100);
   const added = cents(carry) + cents(grant) + cents(refreshGiven);
-  const subtracted = cents(carryExpired) + cents(refreshExpired) +
-    (archivedUsed == null ? cents(carryUsed) + cents(grantUsed) + cents(usedRefresh) : cents(archivedUsed));
+  const subtracted = cents(carryExpired) + cents(refreshExpired) + cents(holiday?.days) +
+    (archivedUsed == null ? cents(carryUsed) + cents(grantUsed) + cents(otherRefreshUsed) : cents(archivedUsed));
   const adjustment = remaining == null ? 0 : (cents(remaining) - added + subtracted) / 100;
   const sum = (type: string) => items.filter((item) => item.kind === type && (!item.status || item.status === "confirmed") && item.startOn <= data.asOf).reduce((total, item) => total + Number(item.days ?? 0), 0);
   return (
@@ -105,10 +107,11 @@ function Balance({ data, year, current, legacy, items, weekend }: { data: Annual
         {showRefresh ? (
           <tbody>
             <BalanceEntry label={refreshLabel} days={refreshGiven} direction="add" />
-            {archivedUsed == null ? <BalanceEntry label="리프레시 사용" days={usedRefresh} direction="subtract" /> : null}
+            {archivedUsed == null ? <BalanceEntry label="리프레시 사용" days={otherRefreshUsed} direction="subtract" /> : null}
             {cents(refreshExpired) > 0 ? <BalanceEntry label="리프레시 소멸" days={refreshExpired} direction="subtract" /> : null}
           </tbody>
         ) : null}
+        {holiday?.days ? <tbody><BalanceEntry label="전사 휴일" days={holiday.days} direction="subtract" /></tbody> : null}
         {adjustment !== 0 ? (
           <tbody>
             <BalanceEntry label="잔액 조정" days={Math.abs(adjustment)} direction={adjustment > 0 ? "add" : "subtract"} />
@@ -213,6 +216,14 @@ export function MyLeaveView({ data, reload, initialKind, initialItem }: { data: 
   for (const row of data.refreshUses ?? []) items.push({ ...row, id: "리프레시-" + row.startOn });
   const active = items.find((item) => item.id === initialItem);
   const legacy = record?.years.find((entry) => entry.year === year);
+  const itemYears = items.flatMap((item) => [Number(item.startOn.slice(0, 4)), Number(item.endOn.slice(0, 4))]);
+  const years = [...new Set([
+    ...Array.from({ length: current - 2021 + 2 }, (_, index) => current + 1 - index),
+    ...(data.ledgerYears ?? []),
+    ...(record?.years.map((entry) => entry.year) ?? []),
+    ...itemYears,
+    year
+  ])].sort((a, b) => b - a);
   const keyOf = (item: PublicLeave) => [groupOf(item.kind), item.startOn, item.endOn, item.days].join("/");
   const keys = new Set(items.filter((item) => item.days != null).map((item) => keyOf({ ...item, days: Number(item.days) })));
   for (const [index, row] of (legacy?.daily ?? []).entries()) {
@@ -287,7 +298,9 @@ export function MyLeaveView({ data, reload, initialKind, initialItem }: { data: 
           <div className="between ledger-controls">
             <h2>연차 타임라인</h2>
             <div className="row ledger-controls">
-              <YearSelect year={year} current={current} onChange={(value) => { setYear(value); setSelected(""); }} />
+              <select className="field ledger-select" aria-label="연도 선택" value={year} onChange={(event) => { setYear(Number(event.target.value)); setSelected(""); }}>
+                {years.map((option) => <option key={option} value={option}>{option}년</option>)}
+              </select>
               <select className="field ledger-select" aria-label="연차 종류 거르기" value={kind} onChange={(event) => setKind(event.target.value)}>
                 <option value="">모든 종류</option>
                 {FILTERS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}

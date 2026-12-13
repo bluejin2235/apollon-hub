@@ -56,6 +56,7 @@ export function WeekendFormView(p: {
   error: string | null;
   onSend: () => void;
 }) {
+  const [submittedProjectId, setSubmittedProjectId] = useState<string | null>(null);
   const projects = p.projects.filter((project) => project.status !== "종료");
   const proj = projects.find((x) => x.id === p.projectId) ?? null;
   const cell = (c: { date: string }): CellView => {
@@ -87,7 +88,10 @@ export function WeekendFormView(p: {
           </div>
           <label className="stack" style={{ gap: 6 }}>
             <strong className="small">프로젝트</strong>
-            <select className="input" value={proj?.id ?? ""} onChange={(e) => p.onProject(e.target.value)}>
+            <select className="input" value={proj?.id ?? ""} onChange={(e) => {
+              setSubmittedProjectId(null);
+              p.onProject(e.target.value);
+            }}>
               <option value="">프로젝트를 골라 주세요</option>
               {projects.map((x) => (
                 <option key={x.id} value={x.id}>
@@ -115,8 +119,11 @@ export function WeekendFormView(p: {
             <strong className="small">사유</strong>
             <textarea className="field" value={p.reason} onChange={(e) => p.onReason(e.target.value)} maxLength={300} />
           </label>
-          {p.error ? <p className="warning small">{p.error}</p> : null}
-          <button className="btn full" type="button" disabled={!p.date || !proj || !p.reason.trim() || p.saving} onClick={p.onSend}>
+          {p.error && submittedProjectId === p.projectId ? <p className="warning small">{p.error}</p> : null}
+          <button className="btn full" type="button" disabled={!p.date || !proj || !p.reason.trim() || p.saving} onClick={() => {
+            setSubmittedProjectId(p.projectId);
+            p.onSend();
+          }}>
             {p.saving ? "보내는 중" : "승인 요청 보내기"}
           </button>
         </aside>
@@ -212,7 +219,7 @@ export function WeekendDoneView({ id, mode, date, project, svcd, reason, hours, 
         <div className="stack">
           <h2>리프레시</h2>
           <div className="rule">
-            {request ? <p className="small muted">근무 다음 날까지 <Link className="text-link" href="/leave/annual/history">내 연차</Link>에서 근무 보고를 올려 주세요</p> : null}
+            {request ? <p className="small muted">근무 당일부터 <Link className="text-link" href="/leave/annual/history">내 연차</Link>에서 근무 보고를 올릴 수 있어요</p> : null}
             {refresh !== null ? (
               <dl className="facts">
                 <div>
@@ -264,7 +271,7 @@ export function WeekendReportView(p: {
         <section className="card stack">
           <div className="between">
             <h2>보고 내용</h2>
-            <span className="badge tint">근무 다음 날</span>
+            <span className="badge tint">근무 당일부터</span>
           </div>
           <dl className="facts">
             <div>

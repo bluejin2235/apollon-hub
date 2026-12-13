@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { projectLabel } from "@/components/leave-annual/project-codes";
-import { buildLedger, carryoverExpiresOn, firstYearMonths, monthlyAccrualDates, type LedgerResult, type LotInput, type UseInput } from "./calc";
+import { annualAllocation, buildLedger, carryoverExpiresOn, firstYearMonths, monthlyAccrualDates, type LedgerResult, type LotInput, type UseInput } from "./calc";
 
 /** debtBase: extraUses 를 줬을 때, 같은 자료로 계산한 「추가 사용을 빼고」의 마이너스 (신청 전후 비교를 한 번 읽은 자료로 하기 위함) */
 export type LeaveLedger = LedgerResult & {
@@ -63,12 +63,37 @@ export async function loadLedger(admin: SupabaseClient, userId: string, asOf: st
     admin.from("leave_weekend_work").select("*").eq("user_id", userId).eq("status", "done"),
     admin.from("leave_requests").select("id, leave_type, start_on, end_on, days, annual_days").eq("user_id", userId).eq("status", "confirmed"),
     admin.from("leave_holidays").select("holiday_on, label, days, kind"),
-    admin.from("leave_staff").select("hire_date").eq("user_id", userId).maybeSingle()
+    admin.from("leave_staff").select("hire_date, leave_date").eq("user_id", userId).maybeSingle()
   ]);
   for (const x of [g, w, r, h, st]) if (x.error) throw new Error(x.error.message);
-  const grants = g.data ?? [];
-  if (grants.length === 0 && (w.data ?? []).length === 0 && (r.data ?? []).length === 0 && !(opts.extraUses && opts.extraUses.length > 0)) return null;
+  const grants = [...(g.data ?? [])];
   const hire = st.data?.hire_date ? String(st.data.hire_date) : null;
+  const leave = st.data?.leave_date ? String(st.data.leave_date) : null;
+  const confirmedUses: UseInput[] = [
+    ...(r.data ?? []).flatMap((x): UseInput[] => {
+      if (["congrats", "birthday_half", "menstrual"].includes(x.leave_type)) return [];
+      const sick = String(x.leave_type).startsWith("sick");
+      const days = sick ? sickAnnualDays(x.leave_type, x.days, x.annual_days) : n(x.days);
+      if (sick && days <= 0) return [];
+      return [{ id: `${sick ? "s" : "r"}:${x.id}`, date: String(x.start_on), days }];
+    }),
+    // 전사연휴는 재직 기간에만 자동 차감한다.
+    ...(h.data ?? []).filter((x) => x.kind !== "public" && hire && x.holiday_on >= hire && (!leave || x.holiday_on <= leave))
+      .map((x) => ({ id: `h:${x.holiday_on}`, date: String(x.holiday_on), days: n(x.days) }))
+  ];
+  const extra = opts.extraUses ?? [];
+  const replacement = opts.replaceRequest;
+  // 실제 부여가 없는 연도만 계산용으로 채운다. 마감일은 실제·가상 부여에 같은 기준으로 적용한다.
+  if (hire) {
+    const years = new Set([asOf, ...confirmedUses.map((use) => use.date), ...extra.map((use) => use.date),
+      ...(replacement ? [replacement.date] : [])].map((date) => Number(date.slice(0, 4))));
+    for (const year of years) {
+      if (grants.some((grant) => grant.year === year && grant.kind === "annual")) continue;
+      const days = annualAllocation(hire, year);
+      if (days != null) grants.push({ id: `virtual:${year}`, kind: "annual", year, days, granted_on: `${year}-01-01`, expires_on: `${year}-12-31` });
+    }
+  }
+  if (grants.length === 0 && (w.data ?? []).length === 0 && (r.data ?? []).length === 0 && !opts.extraUses?.length && !opts.replaceRequest) return null;
   const accr = hire ? monthlyAccrualDates(hire) : [];
 
   const lots: LotInput[] = [
@@ -99,27 +124,15 @@ export async function loadLedger(admin: SupabaseClient, userId: string, asOf: st
     }))
   ];
   const uses: UseInput[] = [
-    ...(r.data ?? [])
-      // 생일 반차는 연차에서 차감하지 않는다 (신청 카드 「차감 없음」, 메일 「연차 잔여에서 차감되지 않습니다」)
-      .filter((x) => !String(x.leave_type).startsWith("sick") && !["congrats", "birthday_half", "menstrual"].includes(x.leave_type))
-      .map((x) => ({ id: `r:${x.id}`, date: String(x.start_on), days: n(x.days as Num) })),
-    // 병가는 대표가 나눈 연차 일수만 연차에서 뺀다. 아직 안 나눴으면: 업무 관련 병가는 0일, 그 외(감기 등)는 연차 규정대로 전부 연차
-    ...(r.data ?? [])
-      .filter((x) => String(x.leave_type).startsWith("sick"))
-      .map((x) => ({ id: `s:${x.id}`, date: String(x.start_on), days: sickAnnualDays(x.leave_type as string, x.days as Num, x.annual_days as Num) }))
-      .filter((u) => u.days > 0),
+    ...confirmedUses,
     // 지난해에서 넘어온 마이너스: 해 첫날 올해 할당에서 차감하고, 모자라면 마이너스로 남는다
-    ...grants.filter((x) => x.kind === "carried_debt").map((x) => ({ id: `d:${x.id}`, date: String(x.granted_on), days: n(x.days as Num) })),
-    // 전사연휴(company)만 전원 연차에서 자동 차감. 법정 공휴일(public)은 그날을 안 세므로 차감 없음
-    ...(h.data ?? []).filter((x) => x.kind !== "public").map((x) => ({ id: `h:${x.holiday_on}`, date: String(x.holiday_on), days: n(x.days as Num) }))
+    ...grants.filter((x) => x.kind === "carried_debt").map((x) => ({ id: `d:${x.id}`, date: String(x.granted_on), days: n(x.days as Num) }))
   ];
   const cut = !!opts.cutoff;
   const debtDates = grants.filter((x) => x.kind === "carried_debt").map((x) => String(x.granted_on)).filter((d) => !cut || d <= asOf).sort();
   const settledBefore = debtDates.length > 0 ? debtDates[debtDates.length - 1] : null; // 이월 마이너스가 있으면 그 날 이전 사용의 마이너스는 이월분이 대신 센다
   const lotsUsed = cut ? lots.filter((l) => l.grantedOn <= asOf) : lots;
   const baseUses = cut ? uses.filter((u) => u.date <= asOf) : uses;
-  const extra = opts.extraUses ?? [];
-  const replacement = opts.replaceRequest;
   const finalUses = replacement
     ? [...baseUses.filter((use) => use.id !== `r:${replacement.id}` && use.id !== `s:${replacement.id}`), replacement]
     : [...baseUses, ...extra];

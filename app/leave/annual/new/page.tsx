@@ -224,6 +224,13 @@ function Wizard() {
 
   // 생일 반차 (순서도 3·3-1): 규칙 날짜는 바로 확정, 다른 날짜는 대표 승인 요청
   const bday = data.me.birthday;
+  const birthdayRequestOn = (year: string) => {
+    const matches = (leave: { type: string; startOn: string }) =>
+      leave.type === "birthday_half" && leave.startOn.slice(0, 4) === year;
+    return (data.mine.find(matches) ??
+      data.pending.find((leave) => leave.status === "requested" && matches(leave)))?.startOn ?? null;
+  };
+  const birthdayThisYear = birthdayRequestOn(asOf.slice(0, 4));
   const ruleDate = (() => {
     if (!bday) return null;
     const y = +asOf.slice(0, 4);
@@ -248,7 +255,7 @@ function Wizard() {
     setBResult({ id: d.id ?? "", date, reason, pending: !!d.pending, mail: d.mail ?? "off" });
     setStep("bdone");
   }
-  if (step === "bday") return <BirthdayRuleView data={data} ruleDate={ruleDate} saving={saving} error={error} onConfirm={() => ruleDate && void sendBirthday(ruleDate, "")} onOther={() => { setError(null); setBDate(null); setBReason(""); setYm(null); setStep("bexc"); }} onBack={() => setStep("kind")} />;
+  if (step === "bday") return <BirthdayRuleView data={data} ruleDate={ruleDate} birthdayThisYear={birthdayThisYear} birthdayInRuleYear={ruleDate ? birthdayRequestOn(ruleDate.slice(0, 4)) : null} saving={saving} error={error} onConfirm={() => ruleDate && void sendBirthday(ruleDate, "")} onOther={() => { setError(null); setBDate(null); setBReason(""); setYm(null); setStep("bexc"); }} onBack={() => setStep("kind")} />;
   if (step === "bexc") {
     return <BirthdayExceptionView data={data} ym={cur} onMonth={(y, m) => setYm([y, m])} ruleDate={ruleDate} date={bDate} onPick={setBDate} isOff={isOff} reason={bReason} onReason={setBReason} saving={saving} error={error} onSend={() => bDate && void sendBirthday(bDate, bReason.trim())} onBack={() => { setError(null); setStep("bday"); }} />;
   }
@@ -351,7 +358,6 @@ function Wizard() {
   async function sendWeekend() {
     const proj = wProjects.find((p) => p.id === wProjectId);
     if (!wDate || !proj) return;
-    if (!proj.sv_user_id) return setError("이 프로젝트에 에스브이가 정해져 있지 않습니다. 대표에게 알려 주세요.");
     setSaving(true);
     setError(null);
     const res = await fetch("/api/leave/weekend", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ workOn: wDate, reason: wReason.trim(), project: proj.name, projectId: proj.id, svId: proj.sv_user_id }) });
@@ -363,7 +369,13 @@ function Wizard() {
     setStep("wdone");
   }
   if (step === "wform") {
-    return <WeekendFormView data={data} ym={cur} onMonth={(y, m) => setYm([y, m])} date={wDate} onPick={(d) => { setWDate(d); setError(null); }} canWork={(d) => d >= asOf && (isWeekend(d) || holidays.has(d))} projects={wProjects} projectId={wProjectId} onProject={setWProjectId} hours={wHours} onHours={setWHours} reason={wReason} onReason={setWReason} saving={saving} error={error} onSend={() => void sendWeekend()} />;
+    const project = wProjects.find((p) => p.id === wProjectId);
+    return (
+      <>
+        {project && (!project.sv_user_id || !project.cd_user_id) ? <p className="notice" role="status">SV·CD 미지정 시 대표가 대신 승인합니다</p> : null}
+        <WeekendFormView data={data} ym={cur} onMonth={(y, m) => setYm([y, m])} date={wDate} onPick={(d) => { setWDate(d); setError(null); }} canWork={(d) => d >= asOf && (isWeekend(d) || holidays.has(d))} projects={wProjects} projectId={wProjectId} onProject={setWProjectId} hours={wHours} onHours={setWHours} reason={wReason} onReason={setWReason} saving={saving} error={error} onSend={() => void sendWeekend()} />
+      </>
+    );
   }
   if (step === "wdone" && wResult) return <WeekendDoneView id={wResult.id} mode="request" date={wResult.date} project={wResult.project} svcd={wResult.svcd} reason={wResult.reason} hours={wResult.hours} refresh={null} mail={wResult.mail} />;
   if (step === "short" && start && endEff) return <ShortView kind={kind} startOn={start} endOn={endEff} cost={cost} left={Math.min(before, accLeft ?? before)} onRedo={() => (setStart(null), setEnd(null), setAnchor(null), setStep("date"))} />;

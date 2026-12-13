@@ -78,8 +78,8 @@ function Inner({ linkedId, linkedTab }: { linkedId: string; linkedTab: string })
     void load();
   }, [load]);
 
-  if (!data) return null;
   if (forbidden) return <p className="card">대표만 볼 수 있는 화면입니다.</p>;
+  if (!data) return null;
   const cur = ym ?? [+data.asOf.slice(0, 4), +data.asOf.slice(5, 7)];
 
   const reset = () => {

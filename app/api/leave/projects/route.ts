@@ -31,7 +31,7 @@ export async function GET(request: NextRequest) {
   const query = gate.admin
     .from("hub_projects")
     .select("id, code, name, type, status, note, sv_user_id, cd_user_id, sort_no")
-    .order("sort_no", { ascending: true }).order("id");
+    .order("code").order("name").order("id");
   const { data, error } = await (manage ? query : query.neq("status", "종료"));
   if (error) return NextResponse.json({ error: "프로젝트 표를 읽지 못했습니다" }, { status: 500 });
   const ids = (data ?? []).flatMap((p) => [p.sv_user_id, p.cd_user_id]).filter(Boolean).map(String);

@@ -49,8 +49,10 @@ export type StaffBalance = LeaveLotBalances & {
 
 export type AnnualOverview = {
   asOf: string;
+  ledgerYears?: number[];
   requestDebits?: Record<string, { refresh: number; carry: number; grant: number }>;
   holidayDebits?: AnnualOverview["requestDebits"];
+  companyHolidayUsed?: { days: number; refresh: number; carry: number; grant: number };
   me: { userId?: string; name: string; dept: string | null; position: string | null; hireDate: string | null; birthday: string | null };
   pending: PendingLeave[];
   balance: LeaveLotBalances & {

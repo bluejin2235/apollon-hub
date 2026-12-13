@@ -202,7 +202,7 @@ const SERVICES: { label: string; sub: string; icon: string; color: string; href:
   { label: "물품창고", sub: "Supplies", icon: "ti-package", color: "#1D9E75", href: "/supplies" },
   { label: "아슐랭", sub: "Restaurant", icon: "ti-tools-kitchen-2", color: "#D85A30", href: "/restaurants" },
   { label: "문의 게시판", sub: "Issues", icon: "ti-message-report", color: "#4f46e5", href: "/issues" },
-  { label: "연차대장", sub: "Leave", icon: "ti-calendar-event", color: "#1D9E75", href: "/leave", previewOnly: true },
+  { label: "연차대장", sub: "Leave", icon: "ti-calendar-event", color: "#1D9E75", href: "/leave/annual", previewOnly: true },
   { label: "프로젝트 코드 관리", sub: "프로젝트", icon: "ti-tags", color: "#7C3AED", href: "/leave/projects", projectManagement: true }
 ];
 

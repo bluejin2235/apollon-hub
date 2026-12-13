@@ -207,7 +207,7 @@ export async function POST(request: NextRequest) {
   let targetId = gate.user.id;
   const forUserId = String(body.forUserId ?? "");
   if (forUserId && forUserId !== gate.user.id) {
-    if ((type === "congrats" || type === "birthday_half") && !(await isLeaveCeo(gate.admin, gate.user))) {
+    if (type !== "sick_work" && type !== "sick_other" && !(await isLeaveCeo(gate.admin, gate.user))) {
       return NextResponse.json({ error: "이 신청을 대신 등록할 권한이 없습니다." }, { status: 403 });
     }
     const { data: t } = await gate.admin.from("leave_staff").select("user_id").eq("user_id", forUserId).maybeSingle();
