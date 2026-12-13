@@ -2,13 +2,15 @@ import { NextRequest, NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { leaveMailLive, notifyCeoBirthdayRequest, notifyCeoMenstrualConfirmed, sendLeaveConfirmedMail } from "@/lib/leave/mail";
 import { isMenstrualDateAllowed, isMenstrualPortion, MENSTRUAL_DATE_RANGE, MENSTRUAL_LIMIT } from "@/lib/leave/menstrual";
-import { LEAVE_PAGE_SIZE, LIST_TYPES, leaveYearPage } from "@/lib/leave/annual";
+import { LEAVE_PAGE_SIZE, leaveYearPage } from "@/lib/leave/annual";
+import { activeLeaveStatus, changeRequestUnavailable, validLeaveDate } from "@/lib/leave/edit";
+import { changeWeekend } from "@/lib/leave/weekend-edit";
 import { birthdayRuleDate } from "@/lib/leave/birthday";
 import { isLeaveCeo, requireLeaveUser } from "@/lib/leave/access";
 import { getCalendarSink } from "@/lib/leave/notion-sink";
-import { kstToday, loadLedger } from "@/lib/leave/ledger-db";
+import { isMissingLeaveColumn, kstToday, loadLedger } from "@/lib/leave/ledger-db";
 import { recalcCarryAfter } from "@/lib/leave/carry";
-import { accruedMonthly } from "@/lib/leave/calc";
+import { accruedMonthly, addDays } from "@/lib/leave/calc";
 import { BIRTH_MAX_SPLITS, congratsPlan, congratsReason, congratsRow } from "@/lib/leave/congrats";
 import { LEAVE_TYPES, LEAVE_TYPE_LABEL, requestDays, type LeaveType } from "@/lib/leave/rules";
 
@@ -31,23 +33,26 @@ async function birthdayEligibility(admin: SupabaseClient, userId: string, startO
   return { ruleDate: birthdayRuleDate(Number(year), Number(staff.data.birthday_month), Number(staff.data.birthday_day), holidays) };
 }
 
-function birthUsage(admin: SupabaseClient, userId: string, eventOn: string) {
-  return admin.from("leave_requests").select("days").eq("user_id", userId)
+function birthUsage(admin: SupabaseClient, userId: string, eventOn: string, exceptId?: string) {
+  const query = admin.from("leave_requests").select("days").eq("user_id", userId)
     .eq("leave_type", "congrats").eq("status", "confirmed").eq("congrats_kind", "birth_spouse").eq("event_on", eventOn);
+  return exceptId ? query.neq("id", exceptId) : query;
 }
 
 function birthTotal(rows: { days: number | null }[]) {
   return { count: rows.length, days: rows.reduce((sum, row) => sum + Number(row.days ?? 0), 0) };
 }
 
-async function menstrualUsed(admin: SupabaseClient, userId: string, date: string) {
+async function menstrualUsed(admin: SupabaseClient, userId: string, date: string, exceptId?: string) {
   const first = date.slice(0, 7) + "-01";
   const last = new Date(first + "T00:00:00Z");
   last.setUTCMonth(last.getUTCMonth() + 1, 0);
   const end = last.toISOString().slice(0, 10);
+  const query = admin.from("leave_requests").select("id").eq("user_id", userId).eq("leave_type", "menstrual")
+      .in("status", ["confirmed", "requested"]).gte("start_on", first).lte("start_on", end).limit(1);
+  if (exceptId) query.neq("id", exceptId);
   const [requests, imported] = await Promise.all([
-    admin.from("leave_requests").select("id").eq("user_id", userId).eq("leave_type", "menstrual")
-      .in("status", ["confirmed", "requested"]).gte("start_on", first).lte("start_on", end).limit(1),
+    query,
     admin.from("leave_legacy_daily").select("id").eq("user_id", userId).eq("kind", "menstrual")
       .gte("end_on", first).lte("start_on", end).limit(1)
   ]);
@@ -132,32 +137,49 @@ export async function GET(request: NextRequest) {
   const id = request.nextUrl.searchParams.get("id");
   if (id && !/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ requests: [] });
   const congrats = request.nextUrl.searchParams.get("kind") === "congrats";
-  const own = gate.admin
-    .from("leave_requests")
-    .select("id, leave_type, start_on, end_on, days, status, congrats_kind, event_on, annual_days, sick_days, sick_pay_ratio, reason, registered_by, created_at, cert_path, sick_approved_at, decision_note")
-    .eq("user_id", gate.user.id);
+  const own = (portion: boolean) => {
+    const table = gate.admin.from("leave_requests");
+    const query = portion ? table.select("id, leave_type, start_on, end_on, days, status, congrats_kind, event_on, annual_days, sick_days, sick_pay_ratio, reason, registered_by, created_at, cert_path, sick_approved_at, decision_note, menstrual_portion") : table.select("id, leave_type, start_on, end_on, days, status, congrats_kind, event_on, annual_days, sick_days, sick_pay_ratio, reason, registered_by, created_at, cert_path, sick_approved_at, decision_note");
+    return query.eq("user_id", gate.user.id);
+  };
   if (!id && request.nextUrl.searchParams.has("year")) {
     const range = leaveYearPage(request.nextUrl.searchParams);
     if (!range) return NextResponse.json({ error: "조회 연도 또는 페이지가 올바르지 않습니다." }, { status: 400 });
-    const { data, error } = await own
+    const load = (portion: boolean) => own(portion)
       .neq("status", "cancelled")
       .or(`and(start_on.lte.${range.end},end_on.gte.${range.start}),and(leave_type.in.(sick_work,sick_other),status.eq.confirmed,sick_approved_at.is.null,or(end_on.lt.${kstToday()},cert_path.not.is.null))`)
       .order("start_on", { ascending: false }).order("id").range(range.offset, range.offset + LEAVE_PAGE_SIZE);
+    let result = await load(true);
+    if (isMissingLeaveColumn(result.error, "menstrual_portion")) result = await load(false);
+    const { data, error } = result;
     if (error) return NextResponse.json({ error: "연차 기록을 불러오지 못했습니다." }, { status: 500 });
     const rows = data.slice(0, LEAVE_PAGE_SIZE);
-    const ids = rows.filter((row) => row.status === "confirmed" && LIST_TYPES.includes(row.leave_type)).map((row) => row.id);
+    const ids = rows.filter((row) => activeLeaveStatus(row.status)).map((row) => row.id);
     const changes = ids.length ? await gate.admin.from("leave_change_requests").select("request_id")
       .eq("user_id", gate.user.id).eq("status", "open").in("request_id", ids) : null;
-    if (changes?.error) return NextResponse.json({ error: "수정 요청을 불러오지 못했습니다." }, { status: 500 });
-    const open = new Set(changes?.data.map((row) => row.request_id));
+    if (changes?.error && !changeRequestUnavailable(changes.error)) return NextResponse.json({ error: "수정 요청을 불러오지 못했습니다." }, { status: 500 });
+    const open = new Set(changes?.data?.map((row) => row.request_id));
     return NextResponse.json({ requests: rows.map((row) => ({ ...row, change_requested: open.has(row.id) })), hasMore: data.length > LEAVE_PAGE_SIZE }, { headers: { "Cache-Control": "private, no-store" } });
   }
-  const { data, error } = await (id ? own.eq("id", id) : congrats ? own.eq("leave_type", "congrats").eq("status", "confirmed") : own)
-    .order("start_on", { ascending: false })
-    .limit(100);
+  const load = (portion: boolean) => {
+    const query = own(portion);
+    if (id) query.eq("id", id);
+    else if (congrats) query.eq("leave_type", "congrats").eq("status", "confirmed");
+    return query.order("start_on", { ascending: false }).limit(100);
+  };
+  let result = await load(true);
+  if (isMissingLeaveColumn(result.error, "menstrual_portion")) result = await load(false);
+  const { data, error } = result;
   if (error && (congrats || id)) return NextResponse.json({ error: "경조 연차 내역을 불러오지 못했습니다." }, { status: 500 });
   if (error) return NextResponse.json({ requests: [] });
-  return NextResponse.json({ requests: data ?? [] }, { headers: { "Cache-Control": "private, no-store" } });
+  const rows = data ?? [];
+  if (!id || !rows.some((row) => activeLeaveStatus(row.status))) {
+    return NextResponse.json({ requests: rows }, { headers: { "Cache-Control": "private, no-store" } });
+  }
+  const pending = await gate.admin.from("leave_change_requests").select("id").eq("user_id", gate.user.id)
+    .eq("request_id", id).eq("status", "open").maybeSingle();
+  if (pending.error && !changeRequestUnavailable(pending.error)) return NextResponse.json({ error: "수정 요청을 불러오지 못했습니다." }, { status: 500 });
+  return NextResponse.json({ requests: rows.map((row) => ({ ...row, change_requested: !!pending.data })) }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
 /**
@@ -176,7 +198,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "요청 형식이 올바르지 않습니다." }, { status: 400 });
   }
   if (body?.leaveType === "menstrual") return confirmMenstrual(gate.admin, gate.user.id, body);
-  const type = String(body?.leaveType ?? "") as LeaveType;
+  const type = body?.leaveType as LeaveType;
   if (!LEAVE_TYPES.includes(type)) return NextResponse.json({ error: "신청 종류가 올바르지 않습니다." }, { status: 400 });
 
   const congratsKind = type === "congrats" ? String(body.congratsKind ?? "") : null;
@@ -359,9 +381,10 @@ export async function POST(request: NextRequest) {
  * 여러 날 신청은 첫날에는 1일(반차 0.5)만, 마지막 날에는 전체를 썼다고 본다 (기간 중 월차가 생기는 경우를 허용).
  * upTo: 동시 신청을 가릴 때 쓴다 — 이 신청보다 먼저 저장된 건(created_at, id 순)만 합한다.
  */
-async function accrualViolation(admin: SupabaseClient, userId: string, hire: string, extra: { date: string; endOn: string; days: number } | null, upTo?: { createdAt: string; id: string }): Promise<{ date: string; accrued: number; used: number } | null> {
-  const { data } = await admin.from("leave_requests").select("id, start_on, end_on, days, created_at").eq("user_id", userId).eq("status", "confirmed").in("leave_type", ["annual", "half_am", "half_pm"]);
-  let rows = data ?? [];
+async function accrualViolation(admin: SupabaseClient, userId: string, hire: string, extra: { date: string; endOn: string; days: number } | null, upTo?: { createdAt: string; id: string }, exceptId?: string): Promise<{ date: string; accrued: number; used: number } | null> {
+  const { data, error } = await admin.from("leave_requests").select("id, start_on, end_on, days, created_at").eq("user_id", userId).eq("status", "confirmed").in("leave_type", ["annual", "half_am", "half_pm"]);
+  if (error && exceptId) throw error;
+  let rows = (data ?? []).filter((row) => row.id !== exceptId);
   if (upTo) rows = rows.filter((x) => String(x.created_at) < upTo.createdAt || (String(x.created_at) === upTo.createdAt && String(x.id) <= upTo.id));
   const list = [...rows.map((x) => ({ date: String(x.start_on), endOn: String(x.end_on ?? x.start_on), days: Number(x.days ?? 0) })), ...(extra ? [extra] : [])].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   let used = 0;
@@ -409,122 +432,175 @@ async function mailConfirmed(admin: SupabaseClient, targetId: string, id: string
   }
 }
 
-/**
- * 수정 (시안 09 「수정」): 오늘 포함 미래 날짜는 본인이 고치고, 지난 날짜는 대표만. 연차·반차·오전/오후 반차 안에서 종류와 날짜를 바꾼다.
- * 겹침·입사 1년 미만 발생분·마이너스 동의 검사는 새로 신청할 때와 같다 (자기 자신은 빼고 본다). 노션 일정은 지우고 새로 만든다.
- */
 export async function PATCH(request: NextRequest) {
   const gate = await requireLeaveUser(request);
   if ("error" in gate) return gate.error;
-  let body: Record<string, unknown>;
-  try {
-    body = (await request.json()) as Record<string, unknown>;
-  } catch {
-    return NextResponse.json({ error: "요청 형식이 올바르지 않습니다." }, { status: 400 });
-  }
-  const id = String(body.id ?? "");
-  if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: "신청 번호 형식이 올바르지 않습니다." }, { status: 400 });
-  const type = String(body.leaveType ?? "") as LeaveType;
-  const birthday = type === "birthday_half";
-  if (!birthday && type !== "annual" && type !== "half_am" && type !== "half_pm") return NextResponse.json({ error: "신청 종류가 올바르지 않습니다." }, { status: 400 });
-  const startOn = String(body.startOn ?? "");
-  const endOn = type === "annual" ? String(body.endOn ?? startOn) : startOn;
-  if (!DATE_RE.test(startOn) || !DATE_RE.test(endOn)) return NextResponse.json({ error: "날짜 형식" }, { status: 400 });
-
-  const { data: cur } = await gate.admin.from("leave_requests").select("id, user_id, leave_type, start_on, end_on, days, status, notion_page_id, reason").eq("id", id).maybeSingle();
-  if (!cur || cur.status !== "confirmed") return NextResponse.json({ error: "없거나 이미 취소됨" }, { status: 404 });
-  const ceo = await isLeaveCeo(gate.admin, gate.user);
-  if (!ceo && cur.user_id !== gate.user.id) return NextResponse.json({ error: "본인 연차만 고칠 수 있습니다." }, { status: 403 });
-  if ((birthday || cur.leave_type === "birthday_half") && !ceo) return NextResponse.json({ error: "생일 반차 날짜는 대표만 바꿀 수 있습니다." }, { status: 403 });
-  if (birthday ? cur.leave_type !== "birthday_half" : !["annual", "half_am", "half_pm"].includes(String(cur.leave_type))) return NextResponse.json({ error: "이 종류는 여기서 고칠 수 없습니다." }, { status: 400 });
+  const body = await request.json().catch(() => null) as Record<string, unknown> | null;
+  const id = String(body?.id ?? "");
+  if (!body || !/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: "신청 번호 형식이 올바르지 않습니다." }, { status: 400 });
+  const { admin, user } = gate;
+  const ceo = await isLeaveCeo(admin, user);
+  if (body.leaveType === "weekend") return changeWeekend(admin, user.id, ceo, id, body, false);
+  const { data: cur, error: readError } = await admin.from("leave_requests").select("*").eq("id", id).maybeSingle();
+  if (readError) return NextResponse.json({ error: "휴가를 확인하지 못했습니다." }, { status: 500 });
+  if (!cur || !activeLeaveStatus(cur.status)) return NextResponse.json({ error: "수정할 휴가를 찾지 못했습니다." }, { status: 404 });
   const today = kstToday();
-  if (!ceo && (String(cur.start_on) < today || startOn < today)) return NextResponse.json({ error: "지난 날짜는 수정할 수 없습니다. 대표에게 요청해 주세요." }, { status: 403 });
+  if (!ceo && (cur.user_id !== user.id || cur.start_on < today)) return NextResponse.json({ error: "본인의 오늘 이후 휴가만 직접 수정할 수 있습니다." }, { status: 403 });
+  if (cur.start_on < today) {
+    const pending = await admin.from("leave_change_requests").select("id").eq("request_id", id).eq("status", "open").maybeSingle();
+    if (pending.error && !changeRequestUnavailable(pending.error)) return NextResponse.json({ error: "수정 요청을 확인하지 못했습니다." }, { status: 500 });
+    if (!pending.data) return NextResponse.json({ error: "지난 휴가는 승인함의 수정 요청을 통해 처리해 주세요." }, { status: 403 });
+  }
   const targetId = String(cur.user_id);
+  const type = body.leaveType ?? cur.leave_type;
+  const annualKinds = ["annual", "half_am", "half_pm"];
+  const deducts = annualKinds.includes(cur.leave_type);
+  if (type !== cur.leave_type && !(deducts && typeof type === "string" && annualKinds.includes(type))) {
+    return NextResponse.json({ error: "이 휴가의 종류는 바꿀 수 없습니다." }, { status: 400 });
+  }
+  if (type !== "menstrual" && !LEAVE_TYPES.includes(type as LeaveType)) return NextResponse.json({ error: "휴가 종류가 올바르지 않습니다." }, { status: 400 });
+  const kind = type as LeaveType | "menstrual";
+  let startOn = String(body.startOn ?? cur.start_on);
+  let endOn = String(body.endOn ?? startOn);
+  if (!validLeaveDate(startOn) || !validLeaveDate(endOn)) return NextResponse.json({ error: "날짜를 올바르게 입력해 주세요." }, { status: 400 });
 
-  const { data: hol, error: holidayError } = await gate.admin.from("leave_holidays").select("holiday_on");
-  if (holidayError) return NextResponse.json({ error: "휴일을 확인하지 못했습니다." }, { status: 500 });
-  const holidays = new Set((hol ?? []).map((h) => String(h.holiday_on)));
-  const days = requestDays(type, startOn, endOn, holidays);
-  if (days === null) return NextResponse.json({ error: "쉴 수 있는 평일이 없거나 날짜가 맞지 않습니다 (반차는 하루만)." }, { status: 400 });
-
-  let birthdayReason: string | null = null;
-  if (birthday) {
-    const eligibility = await birthdayEligibility(gate.admin, targetId, startOn, holidays, id);
-    if (eligibility.error) return eligibility.error;
-    if (startOn !== eligibility.ruleDate) {
-      birthdayReason = String(body.reason || cur.reason || "").trim().slice(0, 500);
-      if (!birthdayReason) return NextResponse.json({ error: "생일 기준일과 다른 날짜는 변경 사유를 적어 주세요.", code: "reason_required" }, { status: 400 });
+  const changes: Record<string, unknown> = {};
+  let days: number | null;
+  let annualDays: number | null = null;
+  if (kind === "menstrual") {
+    if (!(await menstrualEligible(admin, targetId))) return menstrualForbidden();
+    if (!isMenstrualDateAllowed(startOn, today)) return NextResponse.json({ error: MENSTRUAL_DATE_RANGE }, { status: 400 });
+    const portion = body.portion ?? cur.menstrual_portion ?? (Number(cur.days) === 1 ? "full" : "am");
+    if (!isMenstrualPortion(portion) || startOn !== endOn) return NextResponse.json({ error: "날짜와 종일·오전·오후를 확인해 주세요." }, { status: 400 });
+    const used = await menstrualUsed(admin, targetId, startOn, id);
+    if (used === null) return NextResponse.json({ error: "생리 휴가 사용 내역을 확인하지 못했습니다." }, { status: 500 });
+    if (used) return NextResponse.json({ error: MENSTRUAL_LIMIT, code: "menstrual_limit" }, { status: 409 });
+    if (cur.menstrual_portion !== undefined || body.portion !== undefined) changes.menstrual_portion = portion;
+    days = portion === "full" ? 1 : 0.5;
+  } else {
+    const { data: hol, error } = await admin.from("leave_holidays").select("holiday_on");
+    if (error) return NextResponse.json({ error: "휴일을 확인하지 못했습니다." }, { status: 500 });
+    const holidays = new Set((hol ?? []).map((h) => String(h.holiday_on)));
+    if (kind === "congrats") {
+      const birth = cur.congrats_kind === "birth_spouse";
+      if (birth && body.eventOn !== undefined && body.eventOn !== cur.event_on) {
+        return NextResponse.json({ error: "배우자 출산일은 직접 변경할 수 없습니다." }, { status: 400 });
+      }
+      const eventOn = String(birth ? cur.event_on ?? "" : body.eventOn ?? startOn);
+      if (!validLeaveDate(eventOn)) return NextResponse.json({ error: "경조사일을 입력해 주세요." }, { status: 400 });
+      const used = birth
+        ? await birthUsage(admin, targetId, eventOn, id)
+        : await admin.from("leave_requests").select("days").eq("user_id", targetId).eq("congrats_kind", cur.congrats_kind)
+          .eq("event_on", eventOn).in("status", ["confirmed", "requested"]).neq("id", id).limit(1);
+      if (used.error) return NextResponse.json({ error: "경조 휴가 내역을 확인하지 못했습니다." }, { status: 500 });
+      if (!birth && used.data.length) return NextResponse.json({ error: "같은 경조사로 이미 신청했습니다." }, { status: 409 });
+      const plan = congratsPlan({ kind: cur.congrats_kind, eventOn, startOn, holidays,
+        ...(birth ? { birth: birthTotal(used.data), wantDays: Number(body.wantDays ?? cur.days) } : {}) });
+      if (!plan.ok) return NextResponse.json({ error: plan.error }, { status: 400 });
+      ({ startOn, endOn, days } = plan);
+      if (!birth) changes.event_on = eventOn;
+    } else {
+      if (ceo && kind.startsWith("sick") && body.leaveReason === undefined && startOn === endOn) {
+        const duration = (Date.parse(cur.end_on) - Date.parse(cur.start_on)) / 86400000;
+        if (duration > 0) endOn = addDays(startOn, duration);
+      }
+      days = requestDays(kind, startOn, endOn, holidays);
+      if (kind === "birthday_half") {
+        const eligibility = await birthdayEligibility(admin, targetId, startOn, holidays, id);
+        if (eligibility.error) return eligibility.error;
+        if (startOn !== eligibility.ruleDate) {
+          return NextResponse.json({ error: "기준일 밖 날짜는 대표 승인이 필요합니다. 수정 요청으로 사유를 적어 주세요" }, { status: 400 });
+        }
+      }
+      if (kind === "sick_work" || kind === "sick_other") {
+        const reason = String(body.leaveReason ?? cur.reason ?? "").trim().slice(0, 500);
+        if (!reason) return NextResponse.json({ error: "병가 사유를 적어 주세요." }, { status: 400 });
+        changes.reason = reason;
+        const splitChanged = cur.annual_days != null && Number(cur.days) !== days;
+        if (splitChanged) Object.assign(changes, { annual_days: null, sick_days: null, sick_pay_ratio: null, sick_approved_at: null });
+        annualDays = !splitChanged && cur.annual_days != null ? Number(cur.annual_days) : kind === "sick_other" ? days : 0;
+      }
     }
   }
-  const { data: dup, error: duplicateError } = await gate.admin.from("leave_requests").select("id").eq("user_id", targetId)
-    .in("status", birthday ? ["confirmed", "requested"] : ["confirmed"]).neq("id", id).lte("start_on", endOn).gte("end_on", startOn).limit(1);
-  if (duplicateError) return NextResponse.json({ error: "겹치는 연차를 확인하지 못했습니다." }, { status: 500 });
-  if (dup && dup.length > 0) return NextResponse.json({ error: "같은 날짜에 이미 신청한 연차가 있습니다." }, { status: 409 });
+  if (days === null) return NextResponse.json({ error: "쉴 수 있는 평일이 없거나 날짜가 맞지 않습니다." }, { status: 400 });
+  if (!ceo && startOn < today) return NextResponse.json({ error: "변경할 시작일은 오늘 이후여야 합니다." }, { status: 403 });
+  if (deducts) annualDays = days;
+  const { data: dup, error: duplicateError } = await admin.from("leave_requests").select("id").eq("user_id", targetId)
+    .in("status", ["confirmed", "requested"]).neq("id", id).lte("start_on", endOn).gte("end_on", startOn).limit(1);
+  if (duplicateError) return NextResponse.json({ error: "겹치는 휴가를 확인하지 못했습니다." }, { status: 500 });
+  if (dup.length) return NextResponse.json({ error: "같은 날짜에 이미 신청한 휴가가 있습니다." }, { status: 409 });
 
-  const { data: st } = await gate.admin.from("leave_staff").select("hire_date").eq("user_id", targetId).maybeSingle();
-  const hire = st?.hire_date ? String(st.hire_date) : null;
-  const accrued = !birthday && hire ? accruedMonthly(hire, startOn) : null;
-  if (accrued !== null) {
-    const { data: used } = await gate.admin.from("leave_requests").select("days").eq("user_id", targetId).eq("status", "confirmed").neq("id", id).in("leave_type", ["annual", "half_am", "half_pm"]);
-    const usedDays = (used ?? []).reduce((a, x) => a + Number(x.days ?? 0), 0);
-    if (usedDays + days > accrued) {
-      return NextResponse.json({ error: `입사 1년 미만은 입사일 기준 매달 1일씩 생긴 연차만 쓸 수 있습니다 (${startOn} 기준 생긴 ${accrued.toFixed(2)}일, 사용 ${usedDays.toFixed(2)}일). 아직 안 생긴 연차는 미리 쓸 수 없습니다.`, code: "not_accrued" }, { status: 400 });
+  let warnNegative = false;
+  if (annualDays !== null && annualDays > 0) {
+    try {
+      if (deducts) {
+        const { data: staff, error } = await admin.from("leave_staff").select("hire_date").eq("user_id", targetId).maybeSingle();
+        if (error) throw error;
+        const bad = staff?.hire_date && await accrualViolation(admin, targetId, staff.hire_date, { date: startOn, endOn, days }, undefined, id);
+        if (bad) return NextResponse.json({ error: `입사 1년 미만은 발생한 연차만 쓸 수 있습니다 (${bad.date} 기준 ${bad.accrued}일, 사용 ${bad.used}일).`, code: "not_accrued" }, { status: 400 });
+      }
+      const ledger = await loadLedger(admin, targetId, today, { replaceRequest: { id, date: startOn, days: annualDays } });
+      warnNegative = (ledger?.debt ?? 0) > (ledger?.debtBase ?? 0);
+    } catch {
+      return NextResponse.json({ error: "연차 잔여를 확인하지 못했습니다." }, { status: 500 });
     }
   }
+  if (warnNegative && body.negativeConsent !== true) return NextResponse.json({
+    error: "초과 사용 일수의 급여 공제에 동의해 주세요.", code: "negative_consent_required"
+  }, { status: 400 });
+  if (warnNegative) changes.negative_consent_at = new Date().toISOString();
 
-  // 마이너스 확인: 지금 장부에는 이 건이 이미 빠져 있으므로 옛 일수를 돌려놓고 새 일수를 뺀다
-  const ledger = birthday ? null : await loadLedger(gate.admin, targetId, today).catch(() => null);
-  const warnNegative = !!ledger && ledger.totalRemaining + Number(cur.days) - days < 0;
-  if (warnNegative && body.negativeConsent !== true) {
-    return NextResponse.json({ error: "마이너스 일수는 급여에서 공제합니다. 확인(동의)하면 수정할 수 있습니다.", code: "negative_consent_required" }, { status: 400 });
-  }
-
-  const { data: updated, error } = await gate.admin
-    .from("leave_requests")
-    .update({ leave_type: type, start_on: startOn, end_on: endOn, days, ...(birthdayReason ? { reason: birthdayReason } : {}), ...(warnNegative ? { negative_consent_at: new Date().toISOString() } : {}) })
-    .eq("id", id).eq("status", "confirmed").eq("leave_type", cur.leave_type).eq("start_on", cur.start_on).eq("end_on", cur.end_on)
+  const { data: updated, error } = await admin.from("leave_requests")
+    .update({ ...changes, leave_type: kind, start_on: startOn, end_on: endOn, days })
+    .eq("id", id).eq("status", cur.status).eq("leave_type", cur.leave_type).eq("start_on", cur.start_on).eq("end_on", cur.end_on).eq("days", cur.days)
     .select("id").maybeSingle();
-  if (error?.code === "23505") return NextResponse.json({ error: "같은 날짜에 이미 신청한 연차가 있습니다." }, { status: 409 });
-  if (error) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
+  if (isMissingLeaveColumn(error, "menstrual_portion")) return NextResponse.json({ error: "생리 휴가 시간대 저장에 필요한 데이터베이스 변경이 아직 적용되지 않았습니다." }, { status: 409 });
+  if (error?.code === "P4091" || error?.code === "P4092") return NextResponse.json({ error: error.message }, { status: 409 });
+  if (error?.code === "23505") return NextResponse.json({
+    error: error.message.includes("leave_requests_menstrual_month_uq") ? MENSTRUAL_LIMIT : "같은 날짜에 이미 신청한 휴가가 있습니다."
+  }, { status: 409 });
+  if (error) return NextResponse.json({ error: "저장하지 못했습니다." }, { status: 500 });
+  if (!updated) return NextResponse.json({ error: "휴가가 이미 변경되었습니다. 다시 불러와 주세요." }, { status: 409 });
 
-  if (!updated) return NextResponse.json({ error: "연차가 이미 변경되었습니다. 다시 불러와 주세요." }, { status: 409 });
-
-  // 지난해 이전 날짜가 바뀌면 이월·이월 마이너스를 다시 계산
-  const earliest = String(cur.start_on) < startOn ? String(cur.start_on) : startOn;
-  if (!birthday && earliest < `${kstToday().slice(0, 4)}-01-01`) await recalcCarryAfter(gate.admin, targetId, earliest, kstToday());
-
-  // 노션: 옛 일정은 거두고 새 일정을 만든다
-  if (cur.notion_page_id) await getCalendarSink().cancel(String(cur.notion_page_id)).catch(() => undefined);
-  await gate.admin.from("leave_requests").update({ notion_page_id: null }).eq("id", id);
-  const notion = await createNotionEvent(gate.admin, targetId, gate.user.email, type, startOn, endOn, id);
-  await mailConfirmed(gate.admin, targetId, id, type, startOn, endOn, days, true, warnNegative);
+  const earliest = cur.start_on < startOn ? cur.start_on : startOn;
+  if (annualDays !== null && earliest < `${today.slice(0, 4)}-01-01`) await recalcCarryAfter(admin, targetId, earliest, today);
+  let notion: "created" | "failed" | undefined;
+  if (kind !== "menstrual" && cur.status === "confirmed") {
+    if (!kind.startsWith("sick")) {
+      if (cur.notion_page_id) await getCalendarSink().cancel(cur.notion_page_id).catch(() => undefined);
+      notion = await createNotionEvent(admin, targetId, user.email, kind, startOn, endOn, id);
+    } else if (cur.notion_page_id) {
+      const names = await admin.from("profiles").select("name").eq("id", targetId).maybeSingle();
+      await getCalendarSink().update(cur.notion_page_id, { title: `${names.data?.name ?? ""} ${LEAVE_TYPE_LABEL[kind]}`, start: startOn, end: endOn, leaveType: kind }).catch(() => undefined);
+    }
+    await mailConfirmed(admin, targetId, id, kind, startOn, endOn, days, true, warnNegative);
+  }
   return NextResponse.json({ ok: true, id, days, startOn, endOn, warnNegative, notion, mail: leaveMailLive() ? "sent" : "off" });
 }
 
-/** 취소: 확정 취소 + 노션 일정 삭제(보관). 본인 것 또는 내가 대신 신청한 것만. */
 export async function DELETE(request: NextRequest) {
   const gate = await requireLeaveUser(request);
   if ("error" in gate) return gate.error;
   const id = request.nextUrl.searchParams.get("id") ?? "";
   if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: "신청 번호 형식이 올바르지 않습니다." }, { status: 400 });
-  // 수정 규칙 (블루진 12-10): 오늘 포함 미래 날짜는 본인이 취소, 지난 날짜는 대표만
-  const ceo = await isLeaveCeo(gate.admin, gate.user);
-  if (!ceo) {
-    const { data: cur } = await gate.admin.from("leave_requests").select("start_on").eq("id", id).maybeSingle();
-    if (cur && String(cur.start_on) < kstToday()) return NextResponse.json({ error: "지난 날짜는 수정할 수 없습니다. 대표에게 요청해 주세요." }, { status: 403 });
+  const { admin, user } = gate;
+  const today = kstToday();
+  const ceo = await isLeaveCeo(admin, user);
+  const { data: cur, error } = await admin.from("leave_requests").select("status, start_on, user_id, notion_page_id").eq("id", id).maybeSingle();
+  if (error) return NextResponse.json({ error: "휴가를 확인하지 못했습니다." }, { status: 500 });
+  if (!cur && ceo) return changeWeekend(admin, user.id, ceo, id, {}, true);
+  if (!cur || !activeLeaveStatus(cur.status)) return NextResponse.json({ error: "취소할 휴가를 찾지 못했습니다." }, { status: 404 });
+  if (!ceo && (cur.user_id !== user.id || cur.start_on < today)) return NextResponse.json({ error: "본인의 오늘 이후 휴가만 직접 취소할 수 있습니다." }, { status: 403 });
+  if (cur.start_on < today) {
+    const pending = await admin.from("leave_change_requests").select("id").eq("request_id", id).eq("status", "open").maybeSingle();
+    if (pending.error && !changeRequestUnavailable(pending.error)) return NextResponse.json({ error: "수정 요청을 확인하지 못했습니다." }, { status: 500 });
+    if (!pending.data) return NextResponse.json({ error: "지난 휴가는 승인함의 수정 요청을 통해 처리해 주세요." }, { status: 403 });
   }
-  let q = gate.admin
-    .from("leave_requests")
-    .update({ status: "cancelled" })
-    .eq("id", id);
-  if (!ceo) q = q.or(`user_id.eq.${gate.user.id},registered_by.eq.${gate.user.id}`);
-  const { data, error } = await q
-    .eq("status", "confirmed")
-    .select("notion_page_id, user_id, start_on");
-  if (error) return NextResponse.json({ error: "취소하지 못했습니다" }, { status: 500 });
-  if (!data || data.length === 0) return NextResponse.json({ error: "없거나 이미 취소됨" }, { status: 404 });
-  if (String(data[0].start_on) < `${kstToday().slice(0, 4)}-01-01`) await recalcCarryAfter(gate.admin, String(data[0].user_id), String(data[0].start_on), kstToday());
-  const pageId = data[0].notion_page_id as string | null;
-  if (pageId) await getCalendarSink().cancel(pageId).catch(() => undefined);
+  const cancelled = await admin.from("leave_requests").update({ status: "cancelled" }).eq("id", id)
+    .eq("status", cur.status).eq("start_on", cur.start_on).select("id").maybeSingle();
+  if (cancelled.error) return NextResponse.json({ error: "취소하지 못했습니다." }, { status: 500 });
+  if (!cancelled.data) return NextResponse.json({ error: "휴가가 이미 변경되었습니다. 다시 불러와 주세요." }, { status: 409 });
+  if (cur.start_on < `${today.slice(0, 4)}-01-01`) await recalcCarryAfter(admin, cur.user_id, cur.start_on, today);
+  if (cur.notion_page_id) await getCalendarSink().cancel(cur.notion_page_id).catch(() => undefined);
   return NextResponse.json({ ok: true });
 }

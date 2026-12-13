@@ -1,13 +1,14 @@
 // 신청·주말근무 규칙 (순수 함수). 기준: 연차대장_기획.md 2·3·4절
 import { addDays, refreshDaysForHours, refreshExpiresOn } from "./calc";
+import { activeWeekendStatus } from "./edit";
 
 export const LEAVE_REFRESH_12H_FROM = "2026-10-20";
 
 export const SICK_LEDGER_READER = { name: "양진영", dept: "임원", position: "이사", hireDate: "2020-06-11" } as const;
 
 export function weekendCancellation(status: string, workOn: string, today: string, owner: boolean, ceo: boolean) {
-  if (!ceo && (!owner || workOn < today)) return "forbidden";
-  return status === "requested" || status === "approved" ? "allowed" : "invalid_status";
+  if ((!owner && !ceo) || workOn < today) return "forbidden";
+  return activeWeekendStatus(status) ? "allowed" : "invalid_status";
 }
 
 export type LeaveType = "annual" | "half_am" | "half_pm" | "birthday_half" | "congrats" | "sick_work" | "sick_other";

@@ -1,32 +1,37 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { dateShort, fmt, LIST_TYPES, type AnnualOverview, type MyLeave, type PublicLeave } from "@/lib/leave/annual";
-import type { LeaveType } from "@/lib/leave/rules";
+import { dateShort, fmt, type AnnualOverview, type PublicLeave } from "@/lib/leave/annual";
+import { activeLeaveStatus, activeWeekendStatus } from "@/lib/leave/edit";
+import type { MenstrualPortion } from "@/lib/leave/menstrual";
 import { congratsReason } from "@/lib/leave/congrats";
 import type { LegacyYear } from "@/lib/leave/legacy";
 import { LeaveApplyButton, Mark, Title } from "./base";
 import { displayDays, leaveLabel, leaveResponse, shortPeriod, TimelineDate, YearSelect } from "./ledger-ui";
 import { useLegacyRecords } from "./legacy-views";
-import { MyLeaveDetail } from "./my-leave-detail";
+import { MyLeaveDetail, type LeaveAction } from "./my-leave-detail";
 import type { MySick } from "./sick-views";
 import type { MyWeekend } from "./weekend-views";
 
-type OwnRequest = MySick & { status: string; congrats_kind: string | null; decision_note?: string | null; change_requested?: boolean };
+type OwnWeekend = MyWeekend & { change_requested?: boolean };
+type OwnRequest = MySick & { status: string; congrats_kind: string | null; menstrual_portion?: MenstrualPortion; decision_note?: string | null; change_requested?: boolean };
 export type TimelineItem = Omit<PublicLeave, "days"> & {
   id: string;
   days: number | null;
   reason?: string | null;
   note?: string | null;
   status?: string;
-  leave?: MyLeave;
+  editable?: boolean;
+  changeRequested?: boolean;
+  menstrualPortion?: MenstrualPortion;
+  birthSpouse?: boolean;
   sick?: MySick;
-  weekend?: MyWeekend;
+  weekend?: OwnWeekend;
 };
 
 const FILTERS = [
   ["annual", "연차"], ["half", "반차"], ["birthday_half", "생일 반차"], ["congrats", "경조 연차"],
-  ["sick", "병가"], ["refresh", "리프레시"], ["weekend", "휴일 근무"]
+  ["menstrual", "생리 휴가"], ["sick", "병가"], ["refresh", "리프레시"], ["weekend", "휴일 근무"]
 ] as const;
 
 export function groupOf(kind: string) {
@@ -47,7 +52,7 @@ function BalanceEntry({ label, days, direction }: { label: string; days?: number
   );
 }
 
-function Balance({ data, year, current, legacy, items, weekend }: { data: AnnualOverview; year: number; current: number; legacy?: LegacyYear; items: TimelineItem[]; weekend: MyWeekend[] }) {
+function Balance({ data, year, current, legacy, items, weekend }: { data: AnnualOverview; year: number; current: number; legacy?: LegacyYear; items: TimelineItem[]; weekend: OwnWeekend[] }) {
   const balance = data.balance;
   const live = year === current;
   const remaining = live ? balance.remaining : legacy?.remaining;
@@ -144,7 +149,9 @@ export function MyLeaveView({ data, reload, initialKind, initialItem }: { data: 
   const [selectedYear, setYear] = useState<number | null>(null);
   const [kind, setKind] = useState(initialKind);
   const [selected, setSelected] = useState(initialItem);
-  const [source, setSource] = useState<{ year: number; linkedYear?: number; requests: OwnRequest[]; weekend: MyWeekend[]; failures: string[] }>();
+  const [action, setAction] = useState<LeaveAction | null>(null);
+  const openDetail = (id: string, mode: LeaveAction | null = null) => { setAction(mode); setSelected(id); };
+  const [source, setSource] = useState<{ year: number; linkedYear?: number; requests: OwnRequest[]; weekend: OwnWeekend[]; failures: string[] }>();
   const year = selectedYear ?? source?.linkedYear ?? current;
   const { record } = useLegacyRecords();
   const loadNumber = useRef(0);
@@ -153,9 +160,9 @@ export function MyLeaveView({ data, reload, initialKind, initialItem }: { data: 
     const query = initialItem ? "?" + new URLSearchParams({ id: initialItem }) : "";
     const [requests, weekend, linkedRequest, linkedWeekend] = await Promise.allSettled([
       loadYear<OwnRequest>("/api/leave/requests", "requests", year, signal),
-      loadYear<MyWeekend>("/api/leave/weekend", "mine", year, signal),
+      loadYear<OwnWeekend>("/api/leave/weekend", "mine", year, signal),
       query ? leaveResponse<{ requests: OwnRequest[] }>("/api/leave/requests" + query, { signal }) : undefined,
-      query ? leaveResponse<{ mine: MyWeekend[] }>("/api/leave/weekend" + query, { signal }) : undefined
+      query ? leaveResponse<{ mine: OwnWeekend[] }>("/api/leave/weekend" + query, { signal }) : undefined
     ]);
     if (signal?.aborted || number !== loadNumber.current) return;
     const merge = <T extends { id: string },>(rows: T[], linked: T[]) => [...new Map([...rows, ...linked].map((row) => [row.id, row])).values()];
@@ -189,19 +196,19 @@ export function MyLeaveView({ data, reload, initialKind, initialItem }: { data: 
       id: row.id, kind: row.leave_type, startOn: row.start_on, endOn: row.end_on, days: Number(row.days),
       status: row.status, reason: row.leave_type === "congrats" ? congratsReason(row.congrats_kind, row.reason) : row.reason,
       note: row.decision_note ?? pending.get(row.id)?.note,
-      leave: row.status === "confirmed" && LIST_TYPES.includes(row.leave_type as LeaveType) ? {
-        id: row.id, type: row.leave_type as LeaveType, startOn: row.start_on, endOn: row.end_on, days: Number(row.days),
-        changeRequested: row.change_requested ?? mine.get(row.id)?.changeRequested ?? false
-      } : undefined,
+      editable: activeLeaveStatus(row.status),
+      changeRequested: row.change_requested ?? mine.get(row.id)?.changeRequested ?? false,
+      menstrualPortion: row.menstrual_portion,
+      birthSpouse: row.congrats_kind === "birth_spouse",
       sick: row.status === "confirmed" && row.leave_type.startsWith("sick") ? row : undefined
     });
     mine.delete(row.id);
     pending.delete(row.id);
   }
-  for (const row of mine.values()) items.push({ ...row, kind: row.type, status: "confirmed", reason: row.requestReason, leave: row });
+  for (const row of mine.values()) items.push({ ...row, kind: row.type, status: "confirmed", reason: row.requestReason, editable: true, changeRequested: row.changeRequested });
   for (const row of pending.values()) items.push({ ...row, kind: row.type, reason: row.requestReason });
   for (const row of source?.weekend ?? []) {
-    if (row.status !== "cancelled" || row.id === initialItem) items.push({ id: row.id, kind: "weekend", startOn: row.work_on, endOn: row.work_on, days: row.refresh_days, status: row.status, weekend: row });
+    if (row.status !== "cancelled" || row.id === initialItem) items.push({ id: row.id, kind: "weekend", startOn: row.work_on, endOn: row.work_on, days: row.refresh_days, status: row.status, weekend: row, editable: activeWeekendStatus(row.status), changeRequested: row.change_requested });
   }
   for (const row of data.refreshUses ?? []) items.push({ ...row, id: "리프레시-" + row.startOn });
   const active = items.find((item) => item.id === initialItem);
@@ -254,12 +261,19 @@ export function MyLeaveView({ data, reload, initialKind, initialItem }: { data: 
         <article className="history-event">
           <div className="stack">
             <div className="row ledger-controls">
-              <h2><button type="button" className="text-link ledger-link-button" aria-haspopup="dialog" onClick={() => setSelected(item.id)}>{item.sick ? "병가" : leaveLabel(item.kind)}</button></h2>
+              <h2><button type="button" className="text-link ledger-link-button" aria-haspopup="dialog" onClick={() => openDetail(item.id)}>{item.sick ? "병가" : leaveLabel(item.kind)}</button></h2>
               <span className={"badge " + status[1]}>{status[0]}</span>
               {debitLabel ? <span className="badge tint">{debitLabel}</span> : null}
             </div>
             <div><p>{shortPeriod(item.startOn, item.endOn)}</p>{item.days != null ? <strong>{fmt(item.days)}</strong> : null}</div>
           </div>
+          {item.editable ? <div className="actions">
+            {item.startOn >= data.asOf ? <>
+              <button type="button" className="btn alt" aria-haspopup="dialog" onClick={() => openDetail(item.id, "edit")}>수정</button>
+              <button type="button" className="btn danger-outline" aria-haspopup="dialog" onClick={() => openDetail(item.id, "cancel")}>취소</button>
+            </> : item.changeRequested ? <span className="small muted">수정 요청 처리 대기</span> :
+              <button type="button" className="btn alt" aria-haspopup="dialog" onClick={() => openDetail(item.id, "request")}>수정 요청</button>}
+          </div> : null}
         </article>
       </li>
     );
@@ -292,7 +306,7 @@ export function MyLeaveView({ data, reload, initialKind, initialItem }: { data: 
           {!visible.length && source && (year === current || record) ? <p className="muted">선택한 조건의 연차 기록이 없습니다.</p> : null}
         </section>
       </div>
-      {detail ? <MyLeaveDetail key={detail.id} item={detail} today={data.asOf} ceo={data.me.position === "대표"} openReport={initialItem === detail.id} onRefresh={refresh} onClose={() => setSelected("")} /> : null}
+      {detail ? <MyLeaveDetail key={detail.id} item={detail} today={data.asOf} initialMode={action} openReport={initialItem === detail.id} onRefresh={refresh} onClose={() => setSelected("")} /> : null}
     </>
   );
 }

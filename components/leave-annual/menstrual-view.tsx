@@ -120,7 +120,7 @@ export function MenstrualView({ today, annualRemaining, onBack }: { today: strin
             <tbody><tr>{week.map((day) => (
               <td key={day} aria-current={day === today ? "date" : undefined}>
                 {day === today ? <span className="menstrual-today"><strong>{Number(day.slice(8))}</strong>오늘</span> : Number(day.slice(8))}
-                {day === date ? <span className="menstrual-off">휴무</span> : null}
+                {day === date ? <span className="menstrual-off">보건 휴가</span> : null}
               </td>
             ))}</tr></tbody>
           </table>

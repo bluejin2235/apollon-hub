@@ -22,12 +22,20 @@ export async function POST(request: NextRequest) {
   const result = String(b.result ?? "");
   if (!/^[0-9a-f-]{36}$/i.test(id) || !["changed", "cancelled", "rejected"].includes(result)) return NextResponse.json({ error: "요청이 올바르지 않습니다." }, { status: 400 });
   const note = String(b.note ?? "").trim().slice(0, 300) || null;
-  const { data: cur } = await gate.admin.from("leave_change_requests").select("id, user_id, request_id").eq("id", id).eq("status", "open").maybeSingle();
+  const { data: cur } = await gate.admin.from("leave_change_requests").select("*").eq("id", id).eq("status", "open").maybeSingle();
   if (!cur) return NextResponse.json({ error: "처리할 요청이 없습니다." }, { status: 404 });
+  const { data: orig } = cur.weekend_id
+    ? await gate.admin.from("leave_weekend_work").select("*").eq("id", cur.weekend_id).maybeSingle()
+    : await gate.admin.from("leave_requests").select("*").eq("id", cur.request_id).maybeSingle();
+  if (result === "cancelled" && orig?.status !== "cancelled") {
+    return NextResponse.json({ error: "원본 기록의 취소를 먼저 처리해 주세요." }, { status: 409 });
+  }
+  if (result === "changed" && (!b.newStartOn || (orig?.work_on ?? orig?.start_on) !== b.newStartOn)) {
+    return NextResponse.json({ error: "원본 기록의 날짜 변경을 먼저 처리해 주세요." }, { status: 409 });
+  }
   const { data: done, error } = await gate.admin.from("leave_change_requests").update({ status: "done", result, result_note: note, handled_at: new Date().toISOString() }).eq("id", id).eq("status", "open").select("id");
   if (error) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
   if (!done || done.length === 0) return NextResponse.json({ ok: true, already: true }); // 이미 처리됨: 결과 메일을 다시 보내지 않는다
-  const { data: orig } = await gate.admin.from("leave_requests").select("start_on").eq("id", cur.request_id as string).maybeSingle();
-  await sendChangeResultMail(gate.admin, String(cur.user_id), String(cur.request_id), String(orig?.start_on ?? ""), result as "changed" | "cancelled" | "rejected", String(b.newStartOn ?? "") || null, note).catch(() => undefined);
+  await sendChangeResultMail(gate.admin, String(cur.user_id), String(cur.weekend_id ?? cur.request_id), String(orig?.work_on ?? orig?.start_on ?? ""), result as "changed" | "cancelled" | "rejected", String(b.newStartOn ?? "") || null, note).catch(() => undefined);
   return NextResponse.json({ ok: true });
 }

@@ -62,11 +62,10 @@ const EVENT_LABEL = {
   sick: "병가",
   congrats: "경조",
   birthday_half: "생일 반차",
-  refresh: "리프레시 사용",
   other: "기타 연차",
-  off: "휴무",
+  off: "보건 휴가",
   birthday: "생일"
-} satisfies Record<TeamEvent["kind"] | "birthday", string>;
+} satisfies Record<Exclude<TeamEvent["kind"], "refresh"> | "birthday", string>;
 type EventKind = keyof typeof EVENT_LABEL;
 const EVENT_ORDER = Object.keys(EVENT_LABEL) as EventKind[];
 type CalItem = { requestId?: string; fullName: string; days: number | null; key: string; start: string; end: string; lane: number; cls: EventKind; name: string; title: string };
@@ -75,12 +74,12 @@ function buildCalItems(team: AnnualTeam, ym: [number, number], hol: Map<string, 
   const departments = new Map([...team.everyone, ...(team.formerStaff ?? [])].map((person) => [person.userId, person.dept]));
   const matches = (userId: string, kind: EventKind) =>
     (!filters.dept || departments.get(userId) === filters.dept) && (!filters.person || userId === filters.person) && (!filters.kind || kind === filters.kind);
-  const groups = new Map<string, TeamEvent[]>();
+  const groups = new Map<string, (TeamEvent & { kind: Exclude<EventKind, "birthday"> })[]>();
   for (const [index, event] of team.team.entries()) {
-    if (!matches(event.userId, event.kind) || (!event.startOn && event.kind === "whole" && hol.has(event.date))) continue;
+    if (event.kind === "refresh" || !matches(event.userId, event.kind) || (!event.startOn && event.kind === "whole" && hol.has(event.date))) continue;
     const key = event.requestId ? event.requestId + event.kind : event.kind === "whole" ? event.userId + event.kind : String(index);
     const group = groups.get(key) ?? [];
-    group.push(event);
+    group.push({ ...event, kind: event.kind });
     groups.set(key, group);
   }
 
@@ -218,7 +217,7 @@ export function OverviewView({ data, team, teamError, onRetryTeam, ym, onMonth, 
   const [detail, setDetail] = useState<CalItem | null>(null);
   const [dept, setDept] = useState("");
   const [person, setPerson] = useState("");
-  const [kind, setKind] = useState(initialKind);
+  const [kind, setKind] = useState(initialKind === "refresh" ? "" : initialKind);
   const [monthYear, month] = ym;
   const hol = useMemo(() => new Map(data.holidays.map((h) => [h.date, h.label])), [data.holidays]);
   const monthKey = `${monthYear}-${String(month).padStart(2, "0")}`;
@@ -271,7 +270,7 @@ export function OverviewView({ data, team, teamError, onRetryTeam, ym, onMonth, 
                 {first ? (
                   <span className="bar-label">
                     <i className="dot" aria-hidden="true" />
-                    {it.name} {it.cls === "refresh" ? "리프레시" : EVENT_LABEL[it.cls]}
+                    {it.name} {EVENT_LABEL[it.cls]}
                   </span>
                 ) : null}
               </button>

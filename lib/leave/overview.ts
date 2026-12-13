@@ -5,6 +5,8 @@ import { addDays, summarizeLedger } from "@/lib/leave/calc";
 import { isWeekend, type LeaveType } from "@/lib/leave/rules";
 import { LIST_TYPES, type AnnualOverview, type AnnualTeam, type MyLeave, type PendingLeave, type StaffBalance, type StaffRecords, type TeamEvent } from "@/lib/leave/annual";
 
+const isCalendarKind = (kind: string) => kind !== "refresh" && kind !== "refresh_use";
+
 const TEAM_KIND: Record<string, TeamEvent["kind"]> = {
   annual: "whole",
   half: "afternoon",
@@ -15,9 +17,7 @@ const TEAM_KIND: Record<string, TeamEvent["kind"]> = {
   sick: "sick",
   congrats: "congrats",
   birthday_half: "birthday_half",
-  menstrual: "off",
-  refresh: "refresh",
-  refresh_use: "refresh"
+  menstrual: "off"
 };
 
 async function readAll<T>(read: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>): Promise<T[]> {
@@ -148,7 +148,7 @@ export async function buildCalendarMonth(admin: SupabaseClient, first: string, l
   const names = new Map((await Promise.all(Array.from({ length: Math.ceil(ids.length / 100) }, (_, i) =>
     nameMap(admin, ids.slice(i * 100, (i + 1) * 100))
   ))).flatMap((map) => [...map]));
-  const events: TeamEvent[] = requests.map((row) => ({
+  const events: TeamEvent[] = requests.filter((row) => isCalendarKind(row.leave_type)).map((row) => ({
     ...(row.leave_type === "menstrual" ? {} : { requestId: String(row.id), days: Number(row.days) }),
     date: row.start_on, startOn: row.start_on, endOn: row.end_on,
     userId: String(row.user_id), name: names.get(String(row.user_id)) || "이름 미등록", kind: TEAM_KIND[row.leave_type] ?? "other"
@@ -156,6 +156,7 @@ export async function buildCalendarMonth(admin: SupabaseClient, first: string, l
   const key = (event: TeamEvent) => JSON.stringify([event.userId, event.kind, event.startOn, event.endOn, event.days]);
   const existing = new Set(events.map(key));
   for (const row of imported) {
+    if (!isCalendarKind(row.kind)) continue;
     const event: TeamEvent = {
       date: row.start_on, startOn: row.start_on, endOn: row.end_on,
       ...(row.kind === "menstrual" ? {} : { days: Number(row.days) }),
@@ -163,32 +164,7 @@ export async function buildCalendarMonth(admin: SupabaseClient, first: string, l
     };
     if (!row.user_id || !existing.has(key(event))) events.push(event);
   }
-  const debits = new Map<string, TeamEvent[]>();
-  for (const event of events) {
-    if (!event.requestId || !["whole", "morning", "afternoon", "sick"].includes(event.kind) || event.date < first || event.date > last) continue;
-    const bucket = debits.get(event.userId) ?? [];
-    bucket.push(event);
-    debits.set(event.userId, bucket);
-  }
-  const jobs = [...debits];
-  let next = 0;
-  const markers = await Promise.all(Array.from({ length: Math.min(8, jobs.length) }, async () => {
-    const result: TeamEvent[] = [];
-    while (next < jobs.length) {
-      const [userId, candidates] = jobs[next++];
-      const debited = refreshDebits(await loadLedger(admin, userId, kstToday()));
-      for (const { requestId, date, name } of candidates) {
-        if (debited.has(`r:${requestId}`) || debited.has(`s:${requestId}`)) result.push({ date, name, userId, kind: "refresh" });
-      }
-    }
-    return result;
-  }));
-  return events.concat(markers.flat());
-}
-
-function refreshDebits(ledger: LeaveLedger | null): Set<string> {
-  const refreshLots = new Set(ledger?.lots.filter((lot) => lot.kind === "refresh").map((lot) => lot.id));
-  return new Set(ledger?.uses.filter((use) => use.from.some((source) => refreshLots.has(source.lotId))).map((use) => use.id));
+  return events;
 }
 
 export async function buildAnnualTeam(admin: SupabaseClient, asOf = kstToday(), includeCalendar = true): Promise<AnnualTeam> {
@@ -203,16 +179,15 @@ export async function buildAnnualTeam(admin: SupabaseClient, asOf = kstToday(), 
   ]);
   const activeStaff = staffRows.filter((row) => !row.leave_date);
   const staffIds = activeStaff.map((row) => String(row.user_id));
-  const ledgerIds = [...new Set([...staffIds, ...teamRows.map((row) => String(row.user_id))])];
-  const nameIds = [...new Set([...staffRows.map((row) => String(row.user_id)), ...ledgerIds])];
+  const nameIds = [...new Set([...staffRows, ...teamRows].map((row) => String(row.user_id)))];
   const ledgers = new Map<string, LeaveLedger | null>();
   let next = 0;
   const [names] = await Promise.all([
     Promise.all(Array.from({ length: Math.ceil(nameIds.length / 100) }, (_, i) => nameMap(admin, nameIds.slice(i * 100, (i + 1) * 100))))
       .then((maps) => new Map(maps.flatMap((map) => [...map]))),
-    Promise.all(Array.from({ length: Math.min(8, ledgerIds.length) }, async () => {
-      while (next < ledgerIds.length) {
-        const id = ledgerIds[next++];
+    Promise.all(Array.from({ length: Math.min(8, staffIds.length) }, async () => {
+      while (next < staffIds.length) {
+        const id = staffIds[next++];
         ledgers.set(id, await loadLedger(admin, id, asOf));
       }
     }))
@@ -240,8 +215,8 @@ export async function buildAnnualTeam(admin: SupabaseClient, asOf = kstToday(), 
   }
 
   const team: TeamEvent[] = [];
-  const refreshUses = new Map(includeCalendar ? [...ledgers].map(([id, ledger]) => [id, refreshDebits(ledger)] as const) : []);
   for (const row of teamRows) {
+    if (!isCalendarKind(row.leave_type)) continue;
     const id = String(row.user_id);
     const kind = TEAM_KIND[String(row.leave_type)] ?? "other";
     const name = names.get(id) || "이름 미등록";
@@ -250,11 +225,6 @@ export async function buildAnnualTeam(admin: SupabaseClient, asOf = kstToday(), 
     for (let date = start < firstRecordDate ? firstRecordDate : start; date <= end && date <= lastDate; date = addDays(date, 1)) {
       if (kind !== "congrats" && kind !== "off" && isWeekend(date)) continue;
       team.push({ ...(kind === "off" ? {} : { requestId: String(row.id), days: Number(row.days) }), startOn: start, endOn: end, date, userId: id, name, kind });
-    }
-    // 자동 차감된 리프레시는 장부의 사용일(신청 시작일)에 표시한다.
-    const debited = refreshUses.get(id);
-    if (kind !== "refresh" && start >= firstDate && (debited?.has(`r:${row.id}`) || debited?.has(`s:${row.id}`))) {
-      team.push({ date: start, userId: id, name, kind: "refresh" });
     }
   }
 

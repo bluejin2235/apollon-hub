@@ -35,7 +35,7 @@ export async function notifyCeoCertUploaded(admin: SupabaseClient, id: string, o
   );
 }
 
-const KIND_MAIL: Record<string, string> = { annual: "연차(종일)", half_am: "오전 반차", half_pm: "오후 반차", birthday_half: "생일 반차" };
+const KIND_MAIL: Record<string, string> = { annual: "연차(종일)", half_am: "오전 반차", half_pm: "오후 반차", birthday_half: "생일 반차", congrats: "경조 휴가", menstrual: "생리 휴가", sick_work: "업무상 병가", sick_other: "그 외 병가", weekend: "휴일 근무" };
 const fmtMailDate = (d: string): string => `${+d.slice(0, 4)}년 ${+d.slice(5, 7)}월 ${+d.slice(8, 10)}일 ${["일", "월", "화", "수", "목", "금", "토"][new Date(`${d}T00:00:00Z`).getUTCDay()]}요일`;
 const mailRow = (k: string, v: string): string => `<tr><td style="padding:6px 0;color:#5A5353;font-size:14px;">${escapeHtml(k)}</td><td style="padding:6px 0;text-align:right;font-weight:700;font-size:14px;">${escapeHtml(v)}</td></tr>`;
 
@@ -126,9 +126,9 @@ export async function sendChangeResultMail(admin: SupabaseClient, userId: string
   const { data: prof } = await admin.from("profiles").select("name, email").eq("id", userId).maybeSingle();
   const to = String(prof?.email ?? "");
   const day = startOn ? fmtMailDate(startOn) : "";
-  const text = result === "changed" ? `${day} 연차의 날짜가 ${newStartOn ? fmtMailDate(newStartOn) : "새 날짜"}로 바뀌었습니다.` : result === "cancelled" ? `${day} 연차가 취소되었고 차감된 연차 일수가 돌아왔습니다.` : `${day} 연차 수정 요청이 거절되었습니다.`;
+  const text = result === "changed" ? `${day} 기록의 날짜가 ${newStartOn ? fmtMailDate(newStartOn) : "새 날짜"}로 바뀌었습니다.` : result === "cancelled" ? `${day} 기록이 취소되었습니다.` : `${day} 기록 수정 요청이 반려되었습니다.`;
   const body = `<p style="font-size:14px;line-height:1.7;margin:0 0 12px;">${escapeHtml(String(prof?.name ?? ""))}님, 안녕하세요.<br>${escapeHtml(text)}</p>` + (note ? `<p style="font-size:14px;line-height:1.7;margin:0;">사유: ${escapeHtml(note)}</p>` : "");
-  const title = result === "changed" ? "연차 날짜 변경 완료" : result === "cancelled" ? "연차 취소 완료" : "수정 요청 거절";
+  const title = result === "changed" ? "기록 날짜 변경 완료" : result === "cancelled" ? "기록 취소 완료" : "수정 요청 거절";
   await sendLeaveMail(to, `[연차대장] ${title}`, title, day, body, historyPath(id), "내 연차 내역 보기");
 }
 
@@ -139,9 +139,9 @@ export async function notifyCeoChangeRequest(admin: SupabaseClient, ownerName: s
   const period = startOn === endOn ? fmtMailDate(startOn) : `${fmtMailDate(startOn)} ~ ${fmtMailDate(endOn)}`;
   await sendLeaveMail(
     to,
-    "[연차대장] 지난 연차 수정 요청이 왔습니다",
-    "지난 연차 수정 요청",
-    `${escapeHtml(ownerName)} 님이 지난 연차의 수정을 요청했습니다`,
+    "[연차대장] 지난 휴가·근무 수정 요청이 왔습니다",
+    "지난 휴가·근무 수정 요청",
+    `${escapeHtml(ownerName)} 님이 지난 기록의 수정을 요청했습니다`,
     `<p style="font-size:14px;line-height:1.7;color:#5A5353;margin:0;">${escapeHtml(KIND_MAIL[type] ?? type)} · ${escapeHtml(period)}</p>`,
     inboxPath("changes", changeId),
     "대표 관리 열기"

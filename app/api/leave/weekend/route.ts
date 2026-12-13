@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { NextRequest, NextResponse } from "next/server";
 import { isLeaveCeo, requireLeaveUser } from "@/lib/leave/access";
 import { projectLabel } from "@/components/leave-annual/project-codes";
+import { changeRequestUnavailable } from "@/lib/leave/edit";
 import { isWeekend, SV_POSITIONS } from "@/lib/leave/rules";
 import { notifyWeekendRequest } from "@/lib/leave/mail";
 import { LEAVE_PAGE_SIZE, leaveYearPage } from "@/lib/leave/annual";
@@ -13,11 +14,17 @@ const COLS = "id, user_id, work_on, reason, project, sv_id, status, sv_approved_
 
 async function withProject(admin: SupabaseClient, rows: Record<string, unknown>[], mine = false) {
   const label = await loadLeaveProjectLabels(admin, rows);
+  const pending = mine && rows.length ? await admin.from("leave_change_requests").select("weekend_id")
+    .eq("status", "open").eq("user_id", rows[0].user_id).in("weekend_id", rows.map((row) => row.id)) : null;
+  if (pending?.error && !changeRequestUnavailable(pending.error) && !isMissingLeaveColumn(pending.error, "weekend_id")) {
+    throw new Error("근무 수정 요청을 불러오지 못했습니다.");
+  }
+  const requested = new Set(pending?.data?.map((row) => row.weekend_id));
   return rows.map((record) => ({
     ...Object.fromEntries(COLS.map((column) => [column, record[column]])),
     project: label(record),
     recognized_hours: record.status === "done" ? record.recognized_hours ?? record.hours : null,
-    ...(mine ? { work_place: record.work_place ?? null, reject_note: record.reject_note, report_reject_note: record.report_reject_note } : {})
+    ...(mine ? { change_requested: requested.has(record.id), work_place: record.work_place ?? null, reject_note: record.reject_note, report_reject_note: record.report_reject_note } : {})
   }));
 }
 

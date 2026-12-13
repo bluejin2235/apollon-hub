@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { ANNUAL_KINDS, LIST_TYPES, rangeFull, type AnnualKind } from "@/lib/leave/annual";
-import type { LeaveType } from "@/lib/leave/rules";
+import { rangeFull } from "@/lib/leave/annual";
+import { MENSTRUAL_PORTIONS, type MenstrualPortion } from "@/lib/leave/menstrual";
 import { LedgerDialog, displayDays, leaveLabel, leaveResponse } from "./ledger-ui";
 import type { TimelineItem } from "./my-leave";
 import { SickHistory } from "./sick-views";
@@ -34,17 +34,22 @@ function WeekendReport({ row, busy, error, onSend }: { row: MyWeekend; busy: boo
     error={error} onSend={() => { if (hours !== null) onSend(hours, note.trim(), workPlace.trim()); }} embedded />;
 }
 
-export function MyLeaveDetail({ item, today, ceo, openReport, onRefresh, onClose }: {
+export type LeaveAction = "edit" | "cancel" | "request";
+
+export function MyLeaveDetail({ item, today, initialMode, openReport, onRefresh, onClose }: {
   item: TimelineItem;
   today: string;
   openReport: boolean;
-  ceo: boolean;
+  initialMode: LeaveAction | null;
   onRefresh: () => Promise<void>;
   onClose: () => void;
 }) {
-  const [mode, setMode] = useState<"edit" | "cancel" | "request" | null>(null);
+  const [mode, setMode] = useState<LeaveAction | null>(initialMode);
   const [report, setReport] = useState(openReport);
   const [reason, setReason] = useState("");
+  const [portion, setPortion] = useState<MenstrualPortion>(item.menstrualPortion ?? (item.days === 1 ? "full" : "am"));
+  const [wantDays, setWantDays] = useState(String(item.days ?? 1));
+  const [recordReason, setRecordReason] = useState(item.sick?.reason ?? item.weekend?.reason ?? "");
   const [start, setStart] = useState(item.startOn);
   const [end, setEnd] = useState(item.endOn);
   const [needsConsent, setNeedsConsent] = useState(false);
@@ -53,10 +58,12 @@ export function MyLeaveDetail({ item, today, ceo, openReport, onRefresh, onClose
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const upcoming = item.startOn >= today;
-  const canEdit = item.leave && upcoming && ANNUAL_KINDS.includes(item.kind as AnnualKind);
-  const canCancel = item.leave && upcoming;
-  const changeRequested = item.leave?.changeRequested;
-  const canRequest = item.leave && !upcoming && !changeRequested && LIST_TYPES.includes(item.kind as LeaveType);
+  const canEdit = item.editable && upcoming;
+  const canCancel = canEdit;
+  const changeRequested = item.changeRequested;
+  const canRequest = item.editable && !upcoming && !changeRequested;
+  const multipleDays = item.kind === "annual" || !!item.sick;
+  const weekendUrl = "/api/leave/weekend/" + encodeURIComponent(item.id);
   const canReport = item.weekend?.status === "approved" && item.startOn <= today;
 
   async function run<T>(task: () => Promise<T>, success: string | ((result: T) => string), close = false) {
@@ -83,15 +90,17 @@ export function MyLeaveDetail({ item, today, ceo, openReport, onRefresh, onClose
   function edit() {
     void run(async () => {
       const response = await fetch("/api/leave/requests", {
-        ...json({ id: item.id, leaveType: item.kind, startOn: start, endOn: item.kind === "annual" ? end : start, negativeConsent: consent }),
+        ...json({ id: item.id, leaveType: item.kind, startOn: start, endOn: multipleDays ? end : start, negativeConsent: consent,
+          ...(item.kind === "menstrual" ? { portion } : {}), ...(item.birthSpouse ? { wantDays } : {}),
+          ...(item.sick ? { leaveReason: recordReason } : {}), ...(item.weekend ? { workReason: recordReason } : {}) }),
         method: "PATCH", credentials: "same-origin"
       });
       const result = await response.json().catch(() => ({})) as { code?: string; error?: string };
       if (!response.ok) {
         setNeedsConsent(result.code === "negative_consent_required");
-        throw new Error(result.error ?? "연차를 수정하지 못했습니다.");
+        throw new Error(result.error ?? "기록을 수정하지 못했습니다.");
       }
-    }, "연차 날짜를 수정했습니다.");
+    }, "수정 내용을 저장했습니다.");
   }
 
   function upload(id: string, file?: File) {
@@ -104,62 +113,53 @@ export function MyLeaveDetail({ item, today, ceo, openReport, onRefresh, onClose
     }, "증명서를 올렸습니다. 대표 확인과 상담을 거쳐 승인합니다.");
   }
 
-  if (item.sick) return (
-    <LedgerDialog title="병가 상세" onClose={onClose}>
-      {error ? <p role="alert" className="notice warn">{error}</p> : null}
-      <SickHistory items={[item.sick]} today={today} onUpload={upload} uploading={busy ? item.id : null} message={message} embedded />
-    </LedgerDialog>
-  );
-
-  if (item.weekend) {
-    const row = item.weekend;
-    return (
-      <LedgerDialog title="휴일 근무 상세" onClose={onClose}>
-        {message ? <p role="status" className="toast">{message}</p> : null}
-        {error && !(canReport && report) ? <p role="alert" className="notice warn">{error}</p> : null}
-        <WeekendHistory items={[row]} today={today} ceo={ceo} onCancel={(id) => void run(() => leaveResponse("/api/leave/weekend/" + encodeURIComponent(id), json({ action: "cancel" })), "", true)}
-          onReport={() => { setReport((value) => !value); setError(null); }} embedded busy={busy} />
-        {canReport && report ? <WeekendReport row={row} busy={busy} error={error} onSend={(hours, note, workPlace) => void run(
-          () => leaveResponse<{ placeSaved: boolean }>("/api/leave/weekend/" + encodeURIComponent(row.id), json({ action: "complete", hours, note, workPlace })),
+  return (
+    <LedgerDialog title={(item.sick ? "병가" : leaveLabel(item.kind)) + " 상세"} onClose={onClose}>
+      {item.sick ? <SickHistory items={[item.sick]} today={today} onUpload={upload} uploading={busy ? item.id : null} message={null} embedded /> : item.weekend ? <>
+        <WeekendHistory items={[item.weekend]} today={today} onCancel={() => { setReport(false); setError(null); setMode("cancel"); }}
+          onReport={() => { setMode(null); setReport((value) => !value); setError(null); }} embedded busy={busy} />
+        {canReport && report && item.weekend ? <WeekendReport row={item.weekend} busy={busy} error={error} onSend={(hours, note, workPlace) => void run(
+          () => leaveResponse<{ placeSaved: boolean }>("/api/leave/weekend/" + encodeURIComponent(item.id), json({ action: "complete", hours, note, workPlace })),
           (result) => workPlace && !result.placeSaved
             ? "근무 보고를 보냈습니다. 근무 장소는 기록 칸이 추가된 뒤부터 저장할 수 있습니다."
             : "근무 보고를 보냈습니다. 대표 확인을 기다리고 있습니다."
         )} /> : null}
-      </LedgerDialog>
-    );
-  }
-
-  return (
-    <LedgerDialog title={leaveLabel(item.kind) + " 상세"} onClose={onClose}>
-      <div className="details"><dl className="facts">
+      </> : <div className="details"><dl className="facts">
         <div><dt>종류</dt><dd>{leaveLabel(item.kind)}</dd></div>
         <div><dt>기간</dt><dd>{rangeFull(item.startOn, item.endOn)}</dd></div>
         <div><dt>일수</dt><dd>{displayDays(item.days)}</dd></div>
         <div><dt>상태</dt><dd><span className="badge tint">{item.status === "cancelled" ? "취소" : item.status === "rejected" ? "반려" : item.status === "requested" ? "승인 대기" : upcoming ? "예정" : "완료"}</span></dd></div>
-      </dl></div>
-      {item.reason ? <p className="private-reason">{item.reason}</p> : null}
+      </dl></div>}
+      {item.reason && !item.sick && !item.weekend ? <p className="private-reason">{item.reason}</p> : null}
       {item.note ? <p className="notice">{item.note}</p> : null}
       {message ? <p role="status" className="toast">{message}</p> : null}
-      {error ? <p role="alert" className="notice warn">{error}</p> : null}
+      {error && !(canReport && report) ? <p role="alert" className="notice warn">{error}</p> : null}
       {changeRequested && !message ? <p className="notice">대표가 수정 요청을 확인하고 있습니다.</p> : null}
       <div className="actions">
-        {canEdit ? <button type="button" className="btn alt" onClick={() => { setStart(item.startOn); setEnd(item.endOn); setNeedsConsent(false); setConsent(false); setError(null); setMode(mode === "edit" ? null : "edit"); }} aria-expanded={mode === "edit"}>수정</button> : null}
-        {canCancel ? <button type="button" className="btn danger-outline" onClick={() => setMode(mode === "cancel" ? null : "cancel")} aria-expanded={mode === "cancel"}>취소</button> : null}
+        {canEdit ? <button type="button" className="btn alt" onClick={() => { setReport(false); setStart(item.startOn); setEnd(item.endOn); setNeedsConsent(false); setConsent(false); setError(null); setMode(mode === "edit" ? null : "edit"); }} aria-expanded={mode === "edit"}>수정</button> : null}
+        {canCancel && !item.weekend ? <button type="button" className="btn danger-outline" onClick={() => setMode(mode === "cancel" ? null : "cancel")} aria-expanded={mode === "cancel"}>취소</button> : null}
         {canRequest ? <button type="button" className="btn" onClick={() => setMode(mode === "request" ? null : "request")} aria-expanded={mode === "request"}>수정 요청</button> : null}
       </div>
-      {mode === "edit" ? <form className="details stack" onSubmit={(event) => { event.preventDefault(); edit(); }}>
-        <label className="stack input-label">시작일<input className="field" type="date" required min={today} value={start} onChange={(event) => { setStart(event.target.value); setNeedsConsent(false); setConsent(false); }} /></label>
-        {item.kind === "annual" ? <label className="stack input-label">마지막 날<input className="field" type="date" required min={start || today} value={end} onChange={(event) => { setEnd(event.target.value); setNeedsConsent(false); setConsent(false); }} /></label> : null}
+      {mode === "edit" && canEdit ? <form className="details stack" onSubmit={(event) => { event.preventDefault(); edit(); }}>
+        <label className="stack input-label">{item.weekend ? "근무일" : item.kind === "congrats" && !item.birthSpouse ? "경조사일" : "시작일"}<input className="field" type="date" required min={today} value={start} onChange={(event) => { setStart(event.target.value); setNeedsConsent(false); setConsent(false); }} /></label>
+        {multipleDays ? <label className="stack input-label">마지막 날<input className="field" type="date" required min={start || today} value={end} onChange={(event) => { setEnd(event.target.value); setNeedsConsent(false); setConsent(false); }} /></label> : null}
+        {item.kind === "menstrual" ? <label className="stack input-label">사용 시간
+          <select className="field" value={portion} onChange={(event) => setPortion(event.target.value as MenstrualPortion)}>
+            {Object.entries(MENSTRUAL_PORTIONS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </label> : null}
+        {item.birthSpouse ? <label className="stack input-label">사용 일수<input className="field" type="number" min={1} max={10} required value={wantDays} onChange={(event) => setWantDays(event.target.value)} /></label> : null}
+        {item.sick || item.weekend ? <label className="stack input-label">{item.sick ? "병가 사유" : "근무 사유"}<textarea className="field" required maxLength={item.sick ? 500 : 300} value={recordReason} onChange={(event) => setRecordReason(event.target.value)} /></label> : null}
         {needsConsent ? <label className="row"><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} />초과 사용 일수의 급여 공제에 동의합니다.</label> : null}
         <button type="submit" className="btn" disabled={busy || (needsConsent && !consent)}>저장</button>
       </form> : null}
-      {mode === "cancel" ? <div className="details stack">
-        <p>연차를 취소할까요?</p>
-        <button type="button" className="btn danger" disabled={busy} onClick={() => void run(() => leaveResponse("/api/leave/requests?id=" + encodeURIComponent(item.id), { method: "DELETE" }), "", true)}>취소하기</button>
+      {mode === "cancel" && canCancel ? <div className="details stack">
+        <p>이 기록을 취소할까요?</p>
+        <button type="button" className="btn danger" disabled={busy} onClick={() => void run(() => item.weekend ? leaveResponse(weekendUrl, json({ action: "cancel" })) : leaveResponse("/api/leave/requests?id=" + encodeURIComponent(item.id), { method: "DELETE" }), "", true)}>취소하기</button>
       </div> : null}
-      {mode === "request" ? <form className="details stack" onSubmit={(event) => {
+      {mode === "request" && canRequest ? <form className="details stack" onSubmit={(event) => {
         event.preventDefault();
-        if (reason.trim()) void run(() => leaveResponse("/api/leave/annual/change-request", json({ id: item.id, reason: reason.trim() })), "대표에게 수정 요청을 보냈습니다.");
+        if (reason.trim()) void run(() => leaveResponse("/api/leave/annual/change-request", json({ id: item.id, kind: item.kind, reason: reason.trim() })), "대표에게 수정 요청을 보냈습니다.");
       }}>
         <label className="stack input-label">수정 요청 내용<textarea className="field" required maxLength={300} value={reason} onChange={(event) => setReason(event.target.value)} /></label>
         <button type="submit" className="btn" disabled={busy || !reason.trim()}>대표에게 보내기</button>

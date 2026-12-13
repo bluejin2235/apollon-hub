@@ -55,7 +55,7 @@ export const sickAnnualDays = (leaveType: string, days: Num, annualDays: Num): n
   annualDays !== null && annualDays !== undefined ? n(annualDays) : leaveType === "sick_other" ? n(days) : 0;
 
 /** DB 의 한 직원 기록으로 장부를 만든다. 기록이 하나도 없으면 null. */
-export async function loadLedger(admin: SupabaseClient, userId: string, asOf: string, opts: { cutoff?: boolean; extraUses?: UseInput[]; includeRequestDetails?: boolean } = {}): Promise<LeaveLedger | null> {
+export async function loadLedger(admin: SupabaseClient, userId: string, asOf: string, opts: { cutoff?: boolean; extraUses?: UseInput[]; replaceRequest?: UseInput; includeRequestDetails?: boolean } = {}): Promise<LeaveLedger | null> {
   // opts.cutoff: 기준일 이후의 지급·사용은 장부에서 뺀다 (퇴사 정산·해 말 이월 계산용)
   // opts.extraUses: 아직 저장 전인 사용을 더해 계산한다 (신청 전에 「이 신청으로 마이너스가 늘어나는가」를 사용일 기준으로 볼 때)
   const [g, w, r, h, st] = await Promise.all([
@@ -119,12 +119,16 @@ export async function loadLedger(admin: SupabaseClient, userId: string, asOf: st
   const lotsUsed = cut ? lots.filter((l) => l.grantedOn <= asOf) : lots;
   const baseUses = cut ? uses.filter((u) => u.date <= asOf) : uses;
   const extra = opts.extraUses ?? [];
+  const replacement = opts.replaceRequest;
+  const finalUses = replacement
+    ? [...baseUses.filter((use) => use.id !== `r:${replacement.id}` && use.id !== `s:${replacement.id}`), replacement]
+    : [...baseUses, ...extra];
   const requestsById = opts.includeRequestDetails
     ? new Map((r.data ?? []).map((x) => [String(x.id), { kind: String(x.leave_type), endOn: String(x.end_on ?? x.start_on) }]))
     : undefined;
   return {
-    ...buildLedger(lotsUsed, [...baseUses, ...extra], asOf, { debtSettledBefore: settledBefore }),
-    ...(extra.length > 0 ? { debtBase: buildLedger(lotsUsed, baseUses, asOf, { debtSettledBefore: settledBefore }).debt } : {}),
+    ...buildLedger(lotsUsed, finalUses, asOf, { debtSettledBefore: settledBefore }),
+    ...(extra.length > 0 || replacement ? { debtBase: buildLedger(lotsUsed, baseUses, asOf, { debtSettledBefore: settledBefore }).debt } : {}),
     ...(requestsById ? { requestsById } : {}),
     asOf,
     sample: false

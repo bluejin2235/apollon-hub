@@ -6,7 +6,7 @@ export type CalendarEvent = {
   title: string;
   start: string;
   end?: string;
-  leaveType?: LeaveType | "weekend_work";
+  leaveType?: LeaveType | "weekend_work" | "menstrual";
   attendeeNotionUserId?: string | null;
 };
 
@@ -33,6 +33,10 @@ const fake: CalendarSink = {
   }
 };
 
+function calendarTitle(ev: CalendarEvent): string {
+  return ev.leaveType === "menstrual" ? ev.title.replace(/생리 휴가$/, "보건 휴가") : ev.title;
+}
+
 const NOTION_VERSION = "2022-06-28";
 
 function notionSink(token: string, dbId: string): CalendarSink {
@@ -47,9 +51,9 @@ function notionSink(token: string, dbId: string): CalendarSink {
     return (await res.json()) as { id: string };
   };
   const props = (ev: CalendarEvent) => ({
-    일정명: { title: [{ text: { content: ev.title.slice(0, 200) } }] },
+    일정명: { title: [{ text: { content: calendarTitle(ev).slice(0, 200) } }] },
     날짜: { date: { start: ev.start, ...(ev.end && ev.end !== ev.start ? { end: ev.end } : {}) } },
-    유형: { select: { name: ev.leaveType && ev.leaveType !== "weekend_work" ? NOTION_TYPE[ev.leaveType] : "기타" } },
+    유형: { select: { name: ev.leaveType && ev.leaveType !== "weekend_work" && ev.leaveType !== "menstrual" ? NOTION_TYPE[ev.leaveType] : "기타" } },
     ...(ev.attendeeNotionUserId ? { 참석자: { people: [{ id: ev.attendeeNotionUserId }] } } : {})
   });
   return {

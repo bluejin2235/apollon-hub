@@ -10,7 +10,7 @@ import { dateFull, fmt, type AnnualOverview } from "@/lib/leave/annual";
 
 const md = (d: string) => `${+d.slice(5, 7)}월 ${+d.slice(8, 10)}일`;
 const mdw = (d: string) => dateFull(d).replace(/^\d+년 /, "");
-const KIND: Record<string, string> = { annual: "연차", half_am: "오전 반차", half_pm: "오후 반차", sick_work: "업무상 병가", sick_other: "그 외 병가" };
+const KIND: Record<string, string> = { annual: "연차", half_am: "오전 반차", half_pm: "오후 반차", sick_work: "업무상 병가", sick_other: "그 외 병가", menstrual: "생리 휴가", birthday_half: "생일 반차", congrats: "경조 휴가", weekend: "휴일 근무" };
 
 export type Person = { name: string; title: string };
 export type BirthdayItem = Person & { id: string; startOn: string; days: number; reason: string };
@@ -21,7 +21,7 @@ export type WeekendRepItem = Person & { id: string; workOn: string; project: str
 export type ChangeItem = Person & { id: string; requestId: string; reason: string; requestedAt: string; leaveType: string; startOn: string; endOn: string; days: number };
 export type InboxData = { birthday: BirthdayItem[]; sick: SickItem[]; congrats: CongratsItem[]; weekendRequest: WeekendReqItem[]; weekendReport: WeekendRepItem[]; changes: ChangeItem[] };
 export type InboxTab = Exclude<keyof InboxData, "congrats">;
-export const TAB_NAMES: Record<InboxTab, string> = { birthday: "생일 반차", sick: "병가", weekendRequest: "휴일 근무 사전", weekendReport: "휴일 근무 보고", changes: "지난 연차 수정 요청" };
+export const TAB_NAMES: Record<InboxTab, string> = { birthday: "생일 반차", sick: "병가", weekendRequest: "휴일 근무 사전", weekendReport: "휴일 근무 보고", changes: "지난 휴가·근무 수정 요청" };
 export const TAB_ORDER: InboxTab[] = ["birthday", "sick", "weekendRequest", "weekendReport", "changes"];
 export const countOf = (d: InboxData, t: InboxTab): number => d[t].length;
 
@@ -164,7 +164,7 @@ export function BirthdayReviewView(p: { item: BirthdayItem; note: string; onNote
           <dl className="facts">
             <Row k="신청자" v={who(i)} />
             <Row k="신청 날짜" v={dateFull(i.startOn)} />
-            <Row k="연차 종류" v="생일 반차 · 오후" />
+            <Row k="종류" v="생일 반차 · 오후" />
             <Row k="사용 일수" v={fmt(i.days)} />
             <Row k="신청 사유" v={i.reason || "-"} />
           </dl>
@@ -304,7 +304,7 @@ export function ChangeReviewView(p: { item: ChangeItem; data: AnnualOverview; me
   const ready = p.method === "change" ? !!p.newDate : p.method === "reject" ? !!p.note.trim() : true;
   return (
     <>
-      <Head h="지난 연차 수정 처리" p="원래 연차와 요청 사유를 확인한 뒤 처리 방법을 선택하세요." onBack={p.onBack} />
+      <Head h="지난 연차 수정 처리" p="원래 기록과 요청 사유를 확인한 뒤 처리 방법을 선택하세요." onBack={p.onBack} />
       <div className="grid split review">
         <div className="stack">
           <section className="card stack">
@@ -354,7 +354,7 @@ export function ChangeReviewView(p: { item: ChangeItem; data: AnnualOverview; me
               <textarea className="field" value={p.note} onChange={(e) => p.onNote(e.target.value)} maxLength={300} />
             </label>
           ) : null}
-          {p.method === "cancel" ? <p className="small muted">취소하면 차감된 연차 일수가 돌아가고 노션 일정이 지워집니다.</p> : null}
+          {p.method === "cancel" ? <p className="small muted">취소하면 관련 연차·리프레시 내역과 일정에 반영됩니다.</p> : null}
           {p.error ? <p className="warning small">{p.error}</p> : null}
           <div className="actions">
             <button className="btn" type="button" disabled={!ready || p.busy} onClick={p.onSubmit}>

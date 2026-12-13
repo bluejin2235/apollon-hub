@@ -23,7 +23,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ item: { name: names.get(userId) ?? "", ...item } }, { headers });
     };
     if (tab === "changes") {
-      const changes = () => a.from("leave_change_requests").select("request_id, user_id, status, reason, result, result_note");
+      const changes = () => a.from("leave_change_requests").select("*");
       let change = await changes().eq("id", id).maybeSingle();
       // 이전 메일은 원본 휴가 번호로 연결했다.
       if (!change.error && !change.data) change = await changes().eq("request_id", id)
@@ -31,10 +31,12 @@ export async function GET(request: NextRequest) {
       if (change.error) return failed();
       if (!change.data) return empty();
       const row = change.data;
-      const original = await a.from("leave_requests").select("start_on, end_on, days").eq("id", row.request_id).maybeSingle();
+      const original = row.weekend_id
+        ? await a.from("leave_weekend_work").select("*").eq("id", row.weekend_id).maybeSingle()
+        : await a.from("leave_requests").select("*").eq("id", row.request_id).maybeSingle();
       if (original.error) return failed();
       return detail(row.user_id, {
-        startOn: original.data?.start_on, endOn: original.data?.end_on, days: original.data?.days,
+        startOn: original.data?.work_on ?? original.data?.start_on, endOn: original.data?.work_on ?? original.data?.end_on, days: original.data?.days,
         status: row.result ?? row.status, reason: row.reason, note: row.result_note
       });
     }
@@ -76,7 +78,7 @@ export async function GET(request: NextRequest) {
     a.from("leave_requests").select("id, user_id, start_on, end_on, days, reason, created_at").eq("leave_type", "birthday_half").eq("status", "requested").order("created_at"),
     a.from("leave_requests").select("id, user_id, leave_type, start_on, end_on, days, reason, cert_path, cert_uploaded_at").in("leave_type", ["sick_work", "sick_other"]).eq("status", "confirmed").is("sick_approved_at", null).order("start_on"),
     a.from("leave_weekend_work").select("*").in("status", ["requested", "reported"]).order("work_on"),
-    a.from("leave_change_requests").select("id, request_id, user_id, reason, created_at").eq("status", "open").order("created_at"),
+    a.from("leave_change_requests").select("*").eq("status", "open").order("created_at"),
     a.from("leave_requests").select("id, user_id, start_on, end_on, days, reason, congrats_kind").eq("leave_type", "congrats").eq("status", "confirmed").order("start_on", { ascending: false })
   ]);
   if (congrats.error) {
@@ -84,8 +86,12 @@ export async function GET(request: NextRequest) {
   }
   if (wk.error) return NextResponse.json({ error: "휴일근무 내역을 불러오지 못했습니다." }, { status: 500 });
   const projectFor = await loadLeaveProjectLabels(a, wk.data ?? []);
-  const reqIds = (ch.data ?? []).map((c) => String(c.request_id));
+  const reqIds = (ch.data ?? []).flatMap((c) => c.request_id ? [String(c.request_id)] : []);
+  const weekendIds = (ch.data ?? []).flatMap((c) => c.weekend_id ? [String(c.weekend_id)] : []);
   const orig = reqIds.length ? await a.from("leave_requests").select("id, leave_type, start_on, end_on, days").in("id", reqIds) : { data: [] as { id: string; leave_type: string; start_on: string; end_on: string; days: number }[] };
+  const weekendOriginals = weekendIds.length ? await a.from("leave_weekend_work").select("id, work_on").in("id", weekendIds) : null;
+  if (("error" in orig && orig.error) || weekendOriginals?.error) return NextResponse.json({ error: "수정 요청의 원본을 불러오지 못했습니다." }, { status: 500 });
+  const weekendDates = new Map(weekendOriginals?.data?.map((row) => [row.id, row.work_on]));
   const origMap = new Map((orig.data ?? []).map((o) => [String(o.id), o]));
   const uids = [...(bd.data ?? []), ...(sick.data ?? []), ...(wk.data ?? []), ...(ch.data ?? []), ...(congrats.data ?? [])].map((r) => String(r.user_id));
   const names = await nameMap(a, uids);
@@ -99,6 +105,10 @@ export async function GET(request: NextRequest) {
     weekendRequest: (wk.data ?? []).filter((r) => r.status === "requested").map((r) => ({ id: r.id, ...person(r.user_id), workOn: r.work_on, project: projectFor(r) ?? "", reason: r.reason ?? "" })),
     weekendReport: (wk.data ?? []).filter((r) => r.status === "reported").map((r) => ({ id: r.id, ...person(r.user_id), workOn: r.work_on, project: projectFor(r) ?? "", hours: r.hours, note: r.work_note ?? "", workPlace: r.work_place ?? null, refreshDays: r.refresh_days, expiresOn: r.expires_on })),
     changes: (ch.data ?? []).map((c) => {
+      if (c.weekend_id) {
+        const date = weekendDates.get(c.weekend_id) ?? "";
+        return { id: c.id, requestId: c.weekend_id, ...person(c.user_id), reason: c.reason ?? "", requestedAt: c.created_at, leaveType: "weekend", startOn: date, endOn: date, days: 0 };
+      }
       const o = origMap.get(String(c.request_id));
       return { id: c.id, requestId: c.request_id, ...person(c.user_id), reason: c.reason ?? "", requestedAt: c.created_at, leaveType: o?.leave_type ?? "annual", startOn: o?.start_on ?? "", endOn: o?.end_on ?? "", days: o?.days ?? 0 };
     })

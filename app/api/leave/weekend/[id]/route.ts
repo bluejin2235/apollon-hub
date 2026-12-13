@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isLeaveCeo, requireLeaveUser } from "@/lib/leave/access";
+import { changeWeekend } from "@/lib/leave/weekend-edit";
 import { getCalendarSink } from "@/lib/leave/notion-sink";
 import { isMissingLeaveColumn, kstToday } from "@/lib/leave/ledger-db";
 import { refreshDaysForHours, refreshExpiresOn } from "@/lib/leave/calc";
-import { completeWeekend, weekendCancellation } from "@/lib/leave/rules";
+import { completeWeekend } from "@/lib/leave/rules";
 import { claimMail, sendWeekendDecisionMail, sendWeekendReportResultMail } from "@/lib/leave/mail";
 
 export const runtime = "nodejs";
@@ -120,16 +121,7 @@ export async function POST(request: NextRequest, ctx: Ctx) {
     if (await claimMail(admin, `wk:${id}:done`)) await sendWeekendReportResultMail(admin, { ...mailRow, hours: reportedHours, recognized_hours: recognizedHours, refresh_days: refreshDays, expires_on: expiresOn }, true, null).catch(() => undefined);
     return NextResponse.json({ ok: true, status: "done", recognizedHours, refreshDays, expiresOn, notion });
   }
-  if (action === "cancel") {
-    const permission = weekendCancellation(w.status, String(w.work_on), kstToday(), w.user_id === me, isCeo);
-    if (permission === "forbidden") return NextResponse.json({ error: "본인 신청만 취소할 수 있으며 지난 날짜는 대표에게 요청해야 합니다." }, { status: 403 });
-    if (permission === "invalid_status") return NextResponse.json({ error: "취소할 수 없는 상태입니다." }, { status: 409 });
-    const { data: cancelled, error } = await admin.from("leave_weekend_work").update({ status: "cancelled" })
-      .eq("id", id).in("status", ["requested", "approved"]).select("id").maybeSingle();
-    if (error) return NextResponse.json({ error: "취소하지 못했습니다." }, { status: 500 });
-    if (!cancelled) return NextResponse.json({ error: "취소할 수 없는 상태입니다." }, { status: 409 });
-    return NextResponse.json({ ok: true, status: "cancelled" });
-  }
+  if (action === "cancel" || action === "edit") return changeWeekend(admin, me, isCeo, id, body, action === "cancel");
   if (w.user_id !== me) return NextResponse.json({ error: "본인 신청만 처리할 수 있습니다" }, { status: 403 });
 
   if (action === "complete") {
