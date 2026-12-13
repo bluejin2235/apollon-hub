@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { fetchWithTimeout } from "@/components/leave-annual/fetch-timeout";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { fmtDays } from "@/lib/leave/format";
 import type { LeaveMailDelivery } from "@/lib/leave/mail";
 
@@ -27,15 +28,19 @@ type Settle = {
   refreshRemaining: number; totalRemaining: number; debt: number; result: string;
 };
 
-const input = "rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500";
+const input = "min-w-0 max-w-full min-h-11 rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500";
 async function api<T>(url: string, init?: RequestInit): Promise<{ ok: boolean; status: number; data: T }> {
-  const res = await fetch(url, { credentials: "same-origin", ...init });
-  return { ok: res.ok, status: res.status, data: (await res.json().catch(() => ({}))) as T };
+  return fetchWithTimeout(url, { credentials: "same-origin", ...init }, async (res) => ({
+    ok: res.ok, status: res.status, data: (await res.json().catch(() => ({}))) as T
+  }));
 }
 const send = (url: string, method: string, body: unknown) => api<{ error?: string } & Record<string, unknown>>(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
 export default function LeaveAdminView() {
   const [msg, setMsg] = useState<string | null>(null);
+  const activeLoad = useRef<AbortController | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState(false);
   const [denied, setDenied] = useState(false);
   const [holidays, setHolidays] = useState<Holiday[]>([]);
   const [hOn, setHOn] = useState("");
@@ -54,6 +59,7 @@ export default function LeaveAdminView() {
   const gender = genderDraft || selectedStaff?.gender || "";
   const [who, setWho] = useState("");
   const [asOf, setAsOf] = useState("");
+  const settleRequest = useRef(0);
   const [settle, setSettle] = useState<Settle | null>(null);
   const [year, setYear] = useState(String(new Date().getFullYear()));
   const [preview, setPreview] = useState<string | null>(null);
@@ -66,20 +72,46 @@ export default function LeaveAdminView() {
   const [mailResult, setMailResult] = useState<MailTestResult | null>(null);
 
   const load = useCallback(async () => {
-    const [h, s, st] = await Promise.all([
-      api<{ holidays: Holiday[] }>("/api/leave/admin/holidays"),
-      api<{ sick: Sick[]; limit: number }>("/api/leave/admin/sick"),
-      api<{ staff?: Staff[]; error?: string }>("/api/leave/admin/staff")
-    ]);
+    activeLoad.current?.abort();
+    const controller = new AbortController();
+    activeLoad.current = controller;
+    setLoading(true);
+    const { signal } = controller;
+    const results = await Promise.all([
+      api<{ holidays: Holiday[] }>("/api/leave/admin/holidays", { signal }),
+      api<{ sick: Sick[]; limit: number }>("/api/leave/admin/sick", { signal }),
+      api<{ staff?: Staff[]; error?: string }>("/api/leave/admin/staff", { signal })
+    ]).catch(() => {
+      controller.abort();
+      return null;
+    });
+    if (activeLoad.current !== controller) return;
+    activeLoad.current = null;
+    setLoading(false);
+    if (!results) {
+      setLoadError(true);
+      return;
+    }
+    const [h, s, st] = results;
     if (h.status === 403 || h.status === 401) setDenied(true);
-    setHolidays(h.data.holidays ?? []);
-    setSick(s.data.sick ?? []);
-    setLimit(s.data.limit ?? 60);
-    setStaff(st.data.staff ?? []);
+    setLoadError(!h.ok || !s.ok || !st.ok);
+    if (h.ok) setHolidays(h.data.holidays ?? []);
+    if (s.ok) {
+      setSick(s.data.sick ?? []);
+      setLimit(s.data.limit ?? 60);
+    }
+    if (st.ok) setStaff(st.data.staff ?? []);
     setMailTestAllowed(st.ok && process.env.LEAVE_CLIENT_VERCEL_ENV !== "production");
     setStaffError(st.ok ? "" : st.data.error ?? "직원 목록을 불러오지 못했습니다.");
   }, []);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    void load();
+    return () => {
+      activeLoad.current?.abort();
+      activeLoad.current = null;
+      settleRequest.current += 1;
+    };
+  }, [load]);
 
   if (denied) return <p className="text-sm text-slate-500">대표만 볼 수 있는 화면입니다.</p>;
 
@@ -107,8 +139,14 @@ export default function LeaveAdminView() {
     if (r.ok) { setHOn(""); setHLabel(""); void load(); }
   }
   async function viewCert(id: string) {
-    const r = await api<{ url?: string; error?: string }>(`/api/leave/sick-cert?id=${id}`);
-    if (r.ok && r.data.url) window.open(r.data.url, "_blank", "noopener"); else setMsg(String(r.data.error ?? "열지 못했습니다"));
+    setMsg(null);
+    try {
+      const r = await api<{ url?: string; error?: string }>(`/api/leave/sick-cert?id=${encodeURIComponent(id)}`);
+      if (r.ok && r.data.url) window.open(r.data.url, "_blank", "noopener");
+      else setMsg(r.data.error ?? "증명서를 열지 못했습니다.");
+    } catch {
+      setMsg("증명서를 불러오지 못했습니다. 다시 시도해 주세요.");
+    }
   }
   async function saveSplit(x: Sick) {
     const v = split[x.id] ?? { a: String(x.annual_days ?? ""), s: String(x.sick_days ?? ""), r: "" };
@@ -117,9 +155,18 @@ export default function LeaveAdminView() {
     if (r.ok) void load();
   }
   async function runSettle() {
+    const request = ++settleRequest.current;
+    setSettle(null);
+    setMsg(null);
     const q = new URLSearchParams({ userId: who, ...(asOf ? { asOf } : {}) });
-    const r = await api<Settle & { error?: string }>(`/api/leave/admin/settlement?${q}`);
-    if (r.ok) { setSettle(r.data); setMsg(null); } else { setSettle(null); setMsg(String(r.data.error ?? "실패")); }
+    try {
+      const r = await api<Settle & { error?: string }>(`/api/leave/admin/settlement?${q}`);
+      if (request !== settleRequest.current) return;
+      if (r.ok && r.data.name) setSettle(r.data);
+      else setMsg(r.data.error ?? "퇴사 정산 결과를 불러오지 못했습니다.");
+    } catch {
+      if (request === settleRequest.current) setMsg("퇴사 정산 결과를 불러오지 못했습니다. 다시 시도해 주세요.");
+    }
   }
   async function grants(dryRun: boolean) {
     const r = await send("/api/leave/admin/grants", "POST", { year: Number(year), dryRun });
@@ -162,19 +209,23 @@ export default function LeaveAdminView() {
     <div className="space-y-4">
       <div className="flex items-baseline gap-3">
         <h1 className="text-xl font-bold text-slate-900">대표 관리</h1>
-        <Link href="/leave" className="text-xs text-blue-600 underline">← 연차대장</Link>
+        <Link href="/leave" className="inline-flex min-h-11 items-center text-xs text-blue-600 underline">← 연차대장</Link>
       </div>
-      {msg ? <p className="whitespace-pre-line rounded-lg bg-slate-100 px-3 py-2 text-sm text-slate-700">{msg}</p> : null}
+      {loadError && <div className="flex flex-wrap items-center gap-2 text-sm">
+        <p role="alert">대표 관리 자료를 불러오지 못했습니다.</p>
+        <button type="button" className="min-h-11 rounded-lg border border-slate-300 px-4 font-semibold" disabled={loading} onClick={() => void load()}>{loading ? "불러오는 중" : "다시 불러오기"}</button>
+      </div>}
+      {msg ? <p role="status" className="whitespace-pre-line rounded-lg bg-slate-100 px-3 py-2 text-sm text-slate-700">{msg}</p> : null}
 
         {mailTestAllowed && <section className="rounded-xl border border-slate-200 bg-white p-4">
           <div className="flex flex-wrap items-end gap-2">
-            <label className="grid gap-1 text-sm">시험 메일 종류
+            <label className="grid min-w-0 max-w-full gap-1 text-sm">시험 메일 종류
               <select className={input} value={mailJob} disabled={mailBusy} onChange={(e) => setMailJob(e.target.value)}>
                 <option value="all">전체</option>
                 {Object.entries(mailJobs).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
               </select>
             </label>
-            <button type="button" className="rounded-lg bg-slate-900 px-3 py-2 text-sm text-white disabled:opacity-50" disabled={mailBusy} onClick={runMailTest}>
+            <button type="button" className="min-h-11 rounded-lg bg-slate-900 px-3 py-2 text-sm text-white disabled:opacity-50" disabled={mailBusy} onClick={runMailTest}>
               {mailBusy ? "시험 메일 보내는 중…" : "시험 메일 지금 보내기"}
             </button>
           </div>
@@ -204,13 +255,13 @@ export default function LeaveAdminView() {
         <h2 className="text-sm font-bold">직원 관리</h2>
         {staffError ? <p role="alert">{staffError}</p> : null}
         <div className="mt-3 flex flex-wrap items-end gap-2">
-          <label className="grid gap-1 text-sm">직원
+          <label className="grid min-w-0 max-w-full gap-1 text-sm">직원
             <select className={input} value={staffId} disabled={savingGender} onChange={(event) => { setStaffId(event.target.value); setGenderDraft(""); }}>
               <option value="">직원 선택</option>
               {staff.map((person) => <option key={person.id} value={person.id}>{[person.name, person.dept, person.position].filter(Boolean).join(" · ")}</option>)}
             </select>
           </label>
-          <label className="grid gap-1 text-sm">성별
+          <label className="grid min-w-0 max-w-full gap-1 text-sm">성별
             <select className={input} value={gender} disabled={!selectedStaff || savingGender} onChange={(event) => setGenderDraft(event.target.value === "M" ? "M" : "F")}>
               <option value="" disabled>미지정</option>
               <option value="M">남</option>
@@ -218,7 +269,7 @@ export default function LeaveAdminView() {
             </select>
           </label>
           <button type="button" onClick={() => void saveGender()} disabled={!selectedStaff || !gender || gender === selectedStaff.gender || savingGender}
-            className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:bg-slate-300">저장</button>
+            className="min-h-11 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:bg-slate-300">저장</button>
         </div>
       </section>
 
@@ -232,13 +283,13 @@ export default function LeaveAdminView() {
               <li key={x.id} className="flex flex-wrap items-center gap-2 py-2">
                 <b className="w-16">{x.name}</b>
                 <span className="text-xs">{x.leave_type === "sick_work" ? "업무 관련" : "그 외"}</span>
-                <span className="text-xs text-slate-600">{x.start_on}{x.end_on !== x.start_on ? ` ~ ${x.end_on}` : ""} ({fmtDays(x.days)}일)</span>
+                <span className="text-xs text-slate-600"><span className="whitespace-nowrap tabular-nums">{x.start_on}</span>{x.end_on !== x.start_on ? <> ~ <span className="whitespace-nowrap tabular-nums">{x.end_on}</span></> : null} <span className="whitespace-nowrap">({fmtDays(x.days)}일)</span></span>
                 <span className="text-xs text-slate-500">사유: {x.reason}</span>
-                <span className="ml-auto flex items-center gap-1">
+                <span className="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto">
                   연차<input className={`${input} w-16`} value={v.a} onChange={(e) => setSplit({ ...split, [x.id]: { ...v, a: e.target.value } })} />
                   병가<input className={`${input} w-16`} value={v.s} onChange={(e) => setSplit({ ...split, [x.id]: { ...v, s: e.target.value } })} />
-                  {x.hasCert ? <button onClick={() => void viewCert(x.id)} className="rounded-lg border border-slate-300 px-3 py-2 text-xs">증명서 보기</button> : <span className="text-xs text-amber-700">증명서 없음</span>}
-                  <button onClick={() => void saveSplit(x)} disabled={!x.hasCert} className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white disabled:bg-slate-300">{x.sick_approved_at ? "수정 저장" : "최종 승인"}</button>
+                  {x.hasCert ? <button onClick={() => void viewCert(x.id)} className="rounded-lg border border-slate-300 px-3 py-2 text-xs min-h-11">증명서 보기</button> : <span className="text-xs text-amber-700">증명서 없음</span>}
+                  <button onClick={() => void saveSplit(x)} disabled={!x.hasCert} className="min-h-11 rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white disabled:bg-slate-300">{x.sick_approved_at ? "수정 저장" : "최종 승인"}</button>
                 </span>
                 <span className="w-full text-xs text-slate-400">
                   {x.sick_approved_at ? `승인함: 연차 ${fmtDays(x.annual_days ?? 0)} + 병가 ${fmtDays(x.sick_days ?? 0)}` : x.hasCert ? "증명서가 올라왔습니다 · 확인 대기" : "증명서 첨부 대기"}
@@ -267,15 +318,15 @@ export default function LeaveAdminView() {
             <option value="1">1일</option>
             <option value="0.5">0.5일</option>
           </select>
-          <button onClick={() => void addHoliday()} disabled={!hOn || !hLabel} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:bg-slate-300">등록</button>
+          <button onClick={() => void addHoliday()} disabled={!hOn || !hLabel} className="min-h-11 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:bg-slate-300">등록</button>
         </div>
         <ul className="mt-3 divide-y divide-slate-100 text-sm">
           {holidays.map((h) => (
-            <li key={h.holiday_on} className="flex items-center gap-3 py-2">
-              <span className="text-xs text-slate-600">{h.holiday_on}</span>
-              <b>{h.label}</b>
+            <li key={h.holiday_on} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
+              <span className="whitespace-nowrap text-xs tabular-nums text-slate-600">{h.holiday_on}</span>
+              <b className="break-keep">{h.label}</b>
               <span className="text-xs text-slate-500">{h.kind === "public" ? "법정·대체 (차감 없음)" : `전사연휴 ${fmtDays(h.days)}일 차감`}</span>
-              <button className="ml-auto text-xs text-rose-600 underline" onClick={() => void send(`/api/leave/admin/holidays?on=${h.holiday_on}`, "DELETE", {}).then(load)}>삭제</button>
+              <button className="ml-auto min-h-11 min-w-11 text-xs text-rose-600 underline" onClick={() => void send(`/api/leave/admin/holidays?on=${h.holiday_on}`, "DELETE", {}).then(load)}>삭제</button>
             </li>
           ))}
         </ul>
@@ -290,7 +341,7 @@ export default function LeaveAdminView() {
             {staff.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.position ?? ""})</option>)}
           </select>
           <label className="text-xs text-slate-500">기준일(비우면 퇴사일, 없으면 오늘)<input type="date" className={`${input} ml-1`} value={asOf} onChange={(e) => setAsOf(e.target.value)} /></label>
-          <button onClick={() => void runSettle()} disabled={!who} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:bg-slate-300">계산</button>
+          <button onClick={() => void runSettle()} disabled={!who} className="min-h-11 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:bg-slate-300">계산</button>
         </div>
         {settle ? (
           <table className="mt-3 w-full text-sm">
@@ -313,8 +364,8 @@ export default function LeaveAdminView() {
         <h2 className="text-sm font-bold">해 시작 연차 만들기 (올해 할당 + 지난해 남은 연차 이월)</h2>
         <div className="mt-3 flex flex-wrap items-end gap-2">
           <input className={`${input} w-24`} value={year} onChange={(e) => setYear(e.target.value)} />
-          <button onClick={() => void grants(true)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold">미리보기</button>
-          <button onClick={() => void grants(false)} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white">만들기</button>
+          <button onClick={() => void grants(true)} className="min-h-11 rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold">미리보기</button>
+          <button onClick={() => void grants(false)} className="min-h-11 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white">만들기</button>
         </div>
         {preview ? <pre className="mt-3 whitespace-pre-wrap rounded-lg bg-slate-50 p-3 text-xs text-slate-700">{preview}</pre> : null}
         <p className="mt-2 text-xs text-slate-400">이월분은 다음 해 6/30에 소멸합니다 (법무 확인 대기 · 가정). 1년 미만 직원은 입사월별 산정표가 오기 전까지 연차 계산기 규칙(입사한 해: 채운 개월 수, 최대 11일)을 씁니다.</p>
@@ -329,7 +380,7 @@ export default function LeaveAdminView() {
             {staff.map((s) => <option key={s.id} value={s.id}>{s.name} {s.position}</option>)}
           </select>
           <input className={`${input} w-24`} placeholder="일수" value={manDays} onChange={(e) => setManDays(e.target.value)} />
-          <button onClick={() => void saveManual()} disabled={!manWho || manDays === ""} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:bg-slate-300">직접 입력 저장</button>
+          <button onClick={() => void saveManual()} disabled={!manWho || manDays === ""} className="min-h-11 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:bg-slate-300">직접 입력 저장</button>
         </div>
       </section>
     </div>

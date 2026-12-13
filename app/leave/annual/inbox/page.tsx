@@ -1,5 +1,6 @@
 "use client";
 
+import { fetchWithTimeout } from "@/components/leave-annual/fetch-timeout";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useAnnual, useCrumb } from "@/components/leave-annual/base";
@@ -36,6 +37,7 @@ function Inner({ linkedId, linkedTab }: { linkedId: string; linkedTab: string })
   const { data } = useAnnual();
   const [inbox, setInbox] = useState<InboxData>(EMPTY);
   const [forbidden, setForbidden] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [tab, setTab] = useState<InboxTab>(TAB_ORDER.find((entry) => entry === linkedTab) ?? "birthday");
   const [open, setOpen] = useState<string | null>(linkedId || null);
@@ -53,11 +55,14 @@ function Inner({ linkedId, linkedTab }: { linkedId: string; linkedTab: string })
   useCrumb(done ? "처리 완료" : open ? `${TAB_NAMES[tab]} 처리` : "대표 승인함");
 
   const load = useCallback(async () => {
+    setLoading(true);
+    setLoadFailed(false);
     try {
-      const res = await fetch("/api/leave/admin/inbox", { credentials: "same-origin" });
-      if (res.status === 403) return setForbidden(true);
-      if (!res.ok) return setLoadFailed(true);
-      const body = await res.json() as InboxData;
+      const { status, body } = await fetchWithTimeout("/api/leave/admin/inbox", { credentials: "same-origin" }, async (res) => ({
+        status: res.status, body: res.ok ? await res.json() as InboxData : null
+      }));
+      if (status === 403) return setForbidden(true);
+      if (!body) return setLoadFailed(true);
       setInbox(body);
       const sick = linkedTab === "sick" && body.sick.find((item) => item.id === linkedId);
       if (sick) {
@@ -66,12 +71,17 @@ function Inner({ linkedId, linkedTab }: { linkedId: string; linkedTab: string })
       }
       const linkedPending = TAB_ORDER.find((entry) => entry === linkedTab);
       if (linkedId && (linkedTab === "weekendReport" || !linkedPendingItem(body, linkedPending, linkedId))) {
-        const response = await fetch("/api/leave/admin/inbox?" + new URLSearchParams({ id: linkedId, tab: linkedTab }), { credentials: "same-origin" });
-        setLinkedItem(response.ok ? (await response.json()).item as LinkedItem | null : null);
+        const item = await fetchWithTimeout("/api/leave/admin/inbox?" + new URLSearchParams({ id: linkedId, tab: linkedTab }), { credentials: "same-origin" }, async (response) => {
+          if (!response.ok && response.status !== 404) throw new Error();
+          return response.ok ? (await response.json()).item as LinkedItem | null : null;
+        });
+        setLinkedItem(item);
       }
       setLoadFailed(false);
     } catch {
       setLoadFailed(true);
+    } finally {
+      setLoading(false);
     }
   }, [linkedId, linkedTab]);
   useEffect(() => {
@@ -80,6 +90,7 @@ function Inner({ linkedId, linkedTab }: { linkedId: string; linkedTab: string })
 
   if (forbidden) return <p className="card">대표만 볼 수 있는 화면입니다.</p>;
   if (!data) return null;
+  if (loading) return <p role="status" className="card">승인함을 불러오는 중입니다.</p>;
   const cur = ym ?? [+data.asOf.slice(0, 4), +data.asOf.slice(5, 7)];
 
   const reset = () => {
@@ -241,10 +252,10 @@ function Inner({ linkedId, linkedTab }: { linkedId: string; linkedTab: string })
         {linkedItem.annualDays != null ? <div><dt>연차</dt><dd>{fmt(linkedItem.annualDays)}</dd></div> : null}
         {linkedItem.sickDays != null ? <div><dt>병가</dt><dd>{fmt(linkedItem.sickDays)}</dd></div> : null}
         {linkedItem.project ? <div><dt>프로젝트</dt><dd>{linkedItem.project}</dd></div> : null}
-      </dl> : <p role="status">{loadFailed || linkedItem === null ? "항목을 찾지 못했습니다." : "항목을 불러오는 중입니다."}</p>}
+      </dl> : loadFailed ? <div className="row ledger-controls"><p role="alert">항목을 불러오지 못했습니다.</p><button className="btn alt" type="button" onClick={() => void load()}>다시 불러오기</button></div> : <p role="status">항목을 찾지 못했습니다.</p>}
     </section>
   );
-  return <InboxListView data={inbox} loadFailed={loadFailed} tab={tab} onTab={(t) => (setTab(t), reset())} onOpen={pick} />;
+  return <InboxListView data={inbox} loadFailed={loadFailed} onRetry={() => void load()} tab={tab} onTab={(t) => (setTab(t), reset())} onOpen={pick} />;
 }
 
 function linkedPendingItem(inbox: InboxData, tab: InboxTab | undefined, id: string) {

@@ -1,5 +1,6 @@
 "use client";
 
+import { fetchWithTimeout } from "@/components/leave-annual/fetch-timeout";
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { KIND_TEXT, dateShort, fmt } from "@/lib/leave/annual";
 import Link from "next/link";
@@ -59,10 +60,11 @@ export function RulesLink() {
 }
 
 export async function leaveResponse<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url, { credentials: "same-origin", ...init });
-  const body = await response.json().catch(() => ({})) as T & { error?: string };
-  if (!response.ok) throw new Error(body.error || "처리하지 못했습니다. 잠시 뒤 다시 시도해 주세요.");
-  return body;
+  return fetchWithTimeout(url, { credentials: "same-origin", ...init }, async (response) => {
+    const body = await response.json().catch(() => ({})) as T & { error?: string };
+    if (!response.ok) throw new Error(body.error || "처리하지 못했습니다. 잠시 뒤 다시 시도해 주세요.");
+    return body;
+  });
 }
 
 export function TimelineDate({ date }: { date: string }) {

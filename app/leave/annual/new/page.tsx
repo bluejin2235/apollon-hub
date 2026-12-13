@@ -1,5 +1,6 @@
 "use client";
 
+import { fetchReadJson } from "@/components/leave-annual/fetch-timeout";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -68,9 +69,7 @@ function Wizard() {
     const controller = new AbortController();
     async function loadEligibility() {
       try {
-        const response = await fetch("/api/leave/requests?menstrualEligibility", { signal: controller.signal });
-        if (!response.ok) throw new Error();
-        const { eligible, today } = await response.json() as { eligible: boolean; today: string };
+        const { eligible, today } = await fetchReadJson<{ eligible: boolean; today: string }>("/api/leave/requests?menstrualEligibility", { signal: controller.signal });
         if (!controller.signal.aborted) setMenstrualToday(eligible ? today : null);
       } catch {
         if (!controller.signal.aborted) setMenstrualToday(null);
@@ -97,9 +96,7 @@ function Wizard() {
     const controller = new AbortController();
     async function loadProjects() {
       try {
-        const res = await fetch("/api/leave/projects", { credentials: "same-origin", signal: controller.signal });
-        if (!res.ok) throw new Error();
-        const d = (await res.json()) as { projects?: ProjectRow[] };
+        const d = await fetchReadJson<{ projects?: ProjectRow[] }>("/api/leave/projects", { credentials: "same-origin", signal: controller.signal });
         if (!controller.signal.aborted) setWProjects((d.projects ?? []).filter((p) => p.status !== "종료"));
       } catch {
         if (!controller.signal.aborted) setError("프로젝트 목록을 불러오지 못했습니다.");
@@ -115,9 +112,7 @@ function Wizard() {
     const controller = new AbortController();
     async function loadBirthUsed() {
       try {
-        const res = await fetch(`/api/leave/requests?birthEvent=${encodeURIComponent(event)}`, { credentials: "same-origin", signal: controller.signal });
-        if (!res.ok) throw new Error();
-        const { birthUsed } = (await res.json()) as { birthUsed: { count: number; days: number } };
+        const { birthUsed } = await fetchReadJson<{ birthUsed: { count: number; days: number } }>(`/api/leave/requests?birthEvent=${encodeURIComponent(event)}`, { credentials: "same-origin", signal: controller.signal });
         if (!controller.signal.aborted) setBirthLookup({ event, used: birthUsed });
       } catch {
         if (!controller.signal.aborted) setBirthLookup({ event, used: null });

@@ -1,5 +1,6 @@
 "use client";
 
+import { fetchWithTimeout } from "@/components/leave-annual/fetch-timeout";
 import "./project-sheet.css";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
@@ -19,7 +20,7 @@ type Project = {
 type Staff = { id: string; name: string; position: string | null };
 
 const field = "min-w-0 rounded-lg border border-violet-200 bg-white px-2.5 py-2 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-600";
-const primary = "rounded-lg bg-violet-700 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-800 disabled:opacity-50";
+const primary = "min-h-11 rounded-lg bg-violet-700 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-800 disabled:opacity-50";
 const statusColors: Record<string, string> = {
   상시: "bg-violet-100 text-violet-800",
   진행중: "bg-emerald-100 text-emerald-800",
@@ -37,14 +38,15 @@ function blankProject() {
 
 async function call(path: string, method?: string, body?: unknown) {
   try {
-    const res = await fetch(path, {
+    return await fetchWithTimeout(path, {
       method,
       cache: "no-store",
       headers: body ? { "Content-Type": "application/json" } : undefined,
       body: body ? JSON.stringify(body) : undefined
+    }, async (res) => {
+      const data = await res.json().catch(() => ({}));
+      return { ok: res.ok, status: res.status, data };
     });
-    const data = await res.json().catch(() => ({}));
-    return { ok: res.ok, status: res.status, data };
   } catch {
     return { ok: false, status: 0, data: { error: "서버에 연결하지 못했습니다. 다시 시도해 주세요." } };
   }
@@ -67,6 +69,7 @@ export default function LeaveProjectsPage() {
   const [statuses, setStatuses] = useState<string[]>([]);
   const [staff, setStaff] = useState<Staff[]>([]);
   const [access, setAccess] = useState(false);
+  const [canRetry, setCanRetry] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [filter, setFilter] = useState({ status: "", type: "", query: "" });
@@ -77,9 +80,11 @@ export default function LeaveProjectsPage() {
   const endpoint = "/api/leave/projects";
 
   const load = useCallback(async () => {
+    setError("");
     const result = await call(endpoint + "?manage=1");
     if (!result.ok) {
       setAccess(false);
+      setCanRetry(result.status !== 401 && result.status !== 403);
       setError(result.status === 401 || result.status === 403 ? "대표만 프로젝트 코드를 관리할 수 있습니다." : result.data.error ?? "프로젝트를 불러오지 못했습니다.");
       return;
     }
@@ -144,10 +149,15 @@ export default function LeaveProjectsPage() {
     setBusy(false);
   }
 
-  if (!access) return <p role="status" className="rounded-xl border border-violet-100 bg-white p-6 text-sm text-slate-600">{error || "프로젝트를 불러오는 중입니다."}</p>;
+  if (!access) return (
+    <div className="space-y-3 rounded-xl border border-violet-100 bg-white p-6 text-sm text-slate-600">
+      <p role={error ? "alert" : "status"}>{error || "프로젝트를 불러오는 중입니다."}</p>
+      {error && canRetry && <button type="button" className={primary} onClick={() => void load()}>다시 불러오기</button>}
+    </div>
+  );
 
   return (
-    <div className="grid min-w-0 gap-5 md:grid-cols-[148px_minmax(0,1fr)]">
+    <div className="leave-projects grid min-w-0 gap-5 md:grid-cols-[148px_minmax(0,1fr)]">
       <nav aria-label="연차대장" className="flex flex-wrap gap-1 self-start rounded-2xl border border-violet-100 bg-white p-2 text-sm md:flex-col">
         <Link href="/leave/annual" className="rounded-lg px-3 py-2 font-semibold text-slate-600 hover:bg-violet-50">전사 연차대장</Link>
         <Link href="/leave/annual/new" className="rounded-lg px-3 py-2 text-slate-600 hover:bg-violet-50">연차 신청</Link>
@@ -184,7 +194,7 @@ export default function LeaveProjectsPage() {
             <span className="whitespace-nowrap px-1 text-sm tabular-nums text-slate-500">{shown.length} / {projects.length}건</span>
           </div>
 
-          <div className="overflow-x-auto rounded-b-2xl border-t border-violet-100" role="region" aria-label="프로젝트 목록" tabIndex={0}>
+          <div className="project-list overflow-x-auto rounded-b-2xl border-t border-violet-100" role="region" aria-label="프로젝트 목록" tabIndex={0}>
             <table className="w-full text-left text-sm">
               <thead className="bg-violet-50 text-xs text-violet-900">
                 <tr>{["코드", "프로젝트명", "유형", "상태", "SV", "CD", "비고", "삭제"].map((heading) => (
@@ -195,20 +205,23 @@ export default function LeaveProjectsPage() {
                 {shown.map((project) => (
                   <tr key={project.id} className="border-t border-slate-100 hover:bg-violet-50/40">
                     <td className="whitespace-nowrap py-2 pl-3 pr-2 font-mono font-semibold tabular-nums text-violet-800">{project.code}</td>
-                    <th scope="row" className="whitespace-nowrap px-2 py-2 font-medium text-slate-900">{project.name}</th>
+                    <th scope="row" className="break-words px-2 py-2 font-medium text-slate-900">{project.name}</th>
                     <td className="max-w-32 px-2 py-2 text-xs text-slate-600">{project.type}</td>
                     <td className="whitespace-nowrap px-2 py-2">
+
                       <select aria-label={`${project.name} 상태`} disabled={busy} className={`rounded-full px-2 py-1 text-xs font-semibold ${statusColors[project.status] ?? ""}`} value={project.status} onChange={(e) => void updateProject(project.id, { status: e.target.value })}>
                         {statuses.map((status) => <option key={status}>{status}</option>)}
                       </select>
                     </td>
                     <td className="px-2 py-2">
                       <fieldset disabled={busy}>
+
                         <StaffSelect label={`${project.name} SV`} staff={supervisors} value={project.sv_user_id ?? ""} compact onChange={(id) => void updateProject(project.id, { svUserId: id || null })} />
                       </fieldset>
                     </td>
                     <td className="px-2 py-2">
                       <fieldset disabled={busy}>
+
                         <StaffSelect label={`${project.name} CD`} staff={staff} value={project.cd_user_id ?? ""} compact onChange={(id) => void updateProject(project.id, { cdUserId: id || null })} />
                       </fieldset>
                     </td>

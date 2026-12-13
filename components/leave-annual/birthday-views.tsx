@@ -37,14 +37,14 @@ export function BirthdayRuleView({ data, ruleDate, birthdayThisYear, birthdayInR
         <section className="card stack">
           <div className="between">
             <h2>{year ? `${year}년 생일 반차` : "생일 반차"}</h2>
-            {ruleDate && !birthdayInRuleYear ? <span className="badge tint">바로 확정</span> : null}
+            {ruleDate && !birthdayInRuleYear ? <span className="badge good">바로 확정</span> : null}
           </div>
           {birthdayInRuleYear ? (
             <p className="notice">이미 신청했어요 · {dateFull(birthdayInRuleYear)}</p>
           ) : ruleDate ? (
             <>
               <div className="details stack">
-                <strong style={{ fontSize: 28 }}>{dateFull(ruleDate)} 오후</strong>
+                <strong className="birthday-rule-date">{dateFull(ruleDate)} 오후</strong>
                 <div className="between">
                   <span>오후 반차</span>
                   <strong className="accent">0.50일</strong>
@@ -161,7 +161,7 @@ export function BirthdayDoneView({ id, date, reason, pending, mail }: { id: stri
         <Mark name={pending ? "calendar" : "check"} tone="good" />
         <div className="title">
           <div>
-            <span className="badge tint">{pending ? "대표 승인 대기" : "확정됨"}</span>
+            <span className={pending ? "badge tint" : "badge good"}>{pending ? "대표 승인 대기" : "확정됨"}</span>
             <h1>{pending ? "대표 승인을 기다리고 있어요" : "생일 반차가 확정됐어요"}</h1>
             <p className="muted">{pending ? "이택진 대표에게 승인·반려 요청 메일을 보냈습니다." : "연차 일정이 노션 통합 캘린더에 등록되었습니다."}</p>
           </div>

@@ -49,12 +49,12 @@ const Row = ({ k, v }: { k: string; v: ReactNode }) => (
 const who = (p: Person) => `${p.name}${p.title ? ` · ${p.title}` : ""}`;
 
 /* ===== 01 목록 ===== */
-export function InboxListView({ data, loadFailed, tab, onTab, onOpen }: { data: InboxData; loadFailed: boolean; tab: InboxTab; onTab: (t: InboxTab) => void; onOpen: (id: string) => void }) {
+export function InboxListView({ data, loadFailed, onRetry, tab, onTab, onOpen }: { data: InboxData; loadFailed: boolean; onRetry: () => void; tab: InboxTab; onTab: (t: InboxTab) => void; onOpen: (id: string) => void }) {
   if (loadFailed) {
     return (
       <>
         <Head h="대표 승인함" p="연차대장에 들어온 승인 요청을 확인하고 처리하세요." />
-        <p className="card" role="alert">대표 승인함을 불러오지 못했습니다.</p>
+        <div className="card row ledger-controls"><p role="alert">대표 승인함을 불러오지 못했습니다.</p><button type="button" className="btn alt" onClick={onRetry}>다시 불러오기</button></div>
       </>
     );
   }

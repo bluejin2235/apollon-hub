@@ -24,7 +24,7 @@ export function StaffDrawer({ person, current, year, onClose }: {
       setError("증명서를 열지 못했습니다.");
     }
   }
-  const { record } = useLegacyRecords<LegacyResponse | PublicLegacyResponse>(person.userId);
+  const { record, retry } = useLegacyRecords<LegacyResponse | PublicLegacyResponse>(person.userId);
   const summary = record?.years.find((entry) => entry.year === selectedYear);
   const daily: (PublicLegacyResponse["years"][number]["daily"][number] | LegacyDaily)[] = (record?.years.flatMap((entry) => entry.daily) ?? [])
     .filter((row) => row.startOn <= selectedYear + "-12-31" && row.endOn >= selectedYear + "-01-01")
@@ -36,7 +36,7 @@ export function StaffDrawer({ person, current, year, onClose }: {
         <div><h3>{person.name}</h3><p className="small muted">{person.dept || "팀 미등록"}</p></div>
         <YearSelect year={selectedYear} current={current} onChange={setYear} />
       </div>
-      {record === undefined ? <p role="status">기록을 불러오는 중입니다.</p> : record === null ? <p role="status">기록을 불러오지 못했습니다.</p> : <>
+      {record === undefined ? <p role="status">기록을 불러오는 중입니다.</p> : record === null ? <div className="row ledger-controls"><p role="alert">기록을 불러오지 못했습니다.</p><button type="button" className="btn alt" onClick={retry}>다시 불러오기</button></div> : <>
         <dl className="lg-summary">
           {([
             ["이월", summary?.carryIn], ["부여", summary?.grant], ["리프레시", summary?.refresh],

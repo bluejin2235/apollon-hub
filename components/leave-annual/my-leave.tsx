@@ -156,7 +156,7 @@ export function MyLeaveView({ data, reload, initialKind, initialItem }: { data: 
   const openDetail = (id: string, mode: LeaveAction | null = null) => { setAction(mode); setSelected(id); };
   const [source, setSource] = useState<{ year: number; linkedYear?: number; requests: OwnRequest[]; weekend: OwnWeekend[]; failures: string[] }>();
   const year = selectedYear ?? source?.linkedYear ?? current;
-  const { record } = useLegacyRecords();
+  const { record, retry: retryLegacy } = useLegacyRecords();
   const loadNumber = useRef(0);
   const load = useCallback(async (signal?: AbortSignal) => {
     const number = ++loadNumber.current;
@@ -309,7 +309,7 @@ export function MyLeaveView({ data, reload, initialKind, initialItem }: { data: 
           </div>
           {!source || source.year !== year || (year !== current && record === undefined) ? <p role="status">연차 기록을 불러오는 중입니다.</p> : null}
           {source?.failures.length ? <p role="status">{source.failures.join("·")} 기록을 불러오지 못했습니다. <button className="text-link" type="button" onClick={() => void load()}>다시 불러오기</button></p> : null}
-          {year !== current && record === null ? <p role="status">지난 연도 자료를 불러오지 못했습니다.</p> : null}
+          {year !== current && record === null ? <p role="alert">지난 연도 자료를 불러오지 못했습니다. <button className="text-link" type="button" onClick={retryLegacy}>다시 불러오기</button></p> : null}
           {selected === initialItem && initialItem && source && !active ? <p role="status">해당 연차 기록을 찾지 못했습니다.</p> : null}
           <ul className="history-list stack">
             {upcoming.map(renderItem)}

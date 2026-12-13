@@ -63,7 +63,7 @@ export function PromotionView({ data, mode, onMode }: { data: AnnualOverview; mo
         <div className="stack">
           <div className="between">
             <h2>사용 시기 알리기</h2>
-            <span className="badge tint">{overdue ? "기한 지남" : `${left}일 남음`}</span>
+            <span className={overdue ? "badge warn" : "badge tint"}>{overdue ? "기한 지남" : `${left}일 남음`}</span>
           </div>
           <dl className="facts">
             <div>

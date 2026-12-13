@@ -90,7 +90,7 @@ export function SickLedgerTable({ rows, today, onCertificate }: {
     cells: [row.name || "이름 미등록", row.leave_type === "sick_work" ? "업무 관련" : "그 외",
       period(row.start_on, row.end_on), days(row.days),
       row.hasCert ? <button key="certificate" className="ledger-link-button" type="button" onClick={() => onCertificate(row.id)}>진단서 보기</button> : "미제출",
-      <span key="status" className={"badge " + (row.sick_approved_at ? "good" : "warn")}>
+      <span key="status" className={"badge " + (row.sick_approved_at ? "good" : row.hasCert ? "tint" : row.end_on < today ? "warn" : "good")}>
         {row.sick_approved_at ? "최종 승인" : row.hasCert ? "대표 확인 대기" : row.end_on < today ? "진단서 대기" : "병가 사용"}
       </span>,
       row.sick_approved_at ? days(row.annual_days) : "—", row.sick_approved_at ? days(row.sick_days) : "—", row.reason || "—"]

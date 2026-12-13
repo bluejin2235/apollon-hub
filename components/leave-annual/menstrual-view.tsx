@@ -1,5 +1,6 @@
 "use client";
 
+import { fetchReadJson } from "@/components/leave-annual/fetch-timeout";
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { addDays } from "@/lib/leave/calc";
@@ -26,9 +27,7 @@ export function MenstrualView({ today, annualRemaining, onBack }: { today: strin
     const controller = new AbortController();
     async function load() {
       try {
-        const response = await fetch("/api/leave/requests?" + new URLSearchParams({ menstrualDate: date }), { signal: controller.signal });
-        if (!response.ok) throw new Error();
-        const data = await response.json() as { remaining: number };
+        const data = await fetchReadJson<{ remaining: number }>("/api/leave/requests?" + new URLSearchParams({ menstrualDate: date }), { signal: controller.signal });
         if (!controller.signal.aborted) setUsage({ month, remaining: data.remaining });
       } catch {
         if (!controller.signal.aborted) setUsage({ month, remaining: null });

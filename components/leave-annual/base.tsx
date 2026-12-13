@@ -1,5 +1,6 @@
 "use client";
 
+import { fetchReadJson, fetchWithTimeout } from "@/components/leave-annual/fetch-timeout";
 // 연차대장 공통 부품 (시안: UI설계/01_연차반차/00_디자인시스템). 스타일은 app/leave/annual/leave-ui.css (.lv 안에서만 적용).
 import Link from "next/link";
 import { MobileSubNav } from "@/components/portal/MobileSubNav";
@@ -101,12 +102,14 @@ export function AnnualProvider({ children, preset, loadTeam }: { children: (ctx:
   const reload = async () => {
     if (preset) return;
     const id = ++requestId.current;
+    setError(null);
     try {
-      const res = await fetch("/api/leave/annual/overview?scope=personal", { credentials: "same-origin" });
-      if (id !== requestId.current) return;
-      if (res.status === 403) return setError("이 화면을 볼 수 있는 계정이 아닙니다.");
-      if (!res.ok) throw new Error();
-      const result = await res.json() as AnnualOverview;
+      const { status, result } = await fetchWithTimeout("/api/leave/annual/overview?scope=personal", { credentials: "same-origin" }, async (res) => {
+        if (res.status === 403) return { status: res.status, result: null };
+        if (!res.ok) throw new Error();
+        return { status: res.status, result: await res.json() as AnnualOverview };
+      });
+      if (id === requestId.current && status === 403) return setError("이 화면을 볼 수 있는 계정이 아닙니다.");
       if (id !== requestId.current) return;
       setData(result);
       setError(null);
@@ -123,9 +126,7 @@ export function AnnualProvider({ children, preset, loadTeam }: { children: (ctx:
     const controller = new AbortController();
     void (async () => {
       try {
-        const res = await fetch("/api/leave/annual/overview?scope=team", { signal: controller.signal });
-        if (!res.ok) throw new Error();
-        const result = await res.json() as AnnualTeam;
+        const result = await fetchReadJson<AnnualTeam>("/api/leave/annual/overview?scope=team", { signal: controller.signal });
         if (controller.signal.aborted) return;
         setTeam(result);
         setTeamError(false);
@@ -153,9 +154,8 @@ export function Shell({ active, data, crumb, children }: { active: NavKey | null
   useEffect(() => {
     if (!isCeo || typeof window === "undefined" || window.location.pathname.startsWith("/leave-preview")) return;
     void (async () => {
-      const res = await fetch("/api/leave/admin/inbox", { credentials: "same-origin" });
-      if (!res.ok) return;
-      const d = (await res.json().catch(() => ({}))) as Record<string, unknown[]>;
+      const d = await fetchReadJson<Record<string, unknown[]>>("/api/leave/admin/inbox", { credentials: "same-origin" }).catch(() => null);
+      if (!d) return;
       setInboxCount(["birthday", "sick", "weekendRequest", "weekendReport", "changes"].reduce((a, k) => a + (d[k]?.length ?? 0), 0));
     })();
   }, [isCeo, active]);
@@ -247,11 +247,11 @@ export function Calendar({
           {year}년 {month}월
         </h2>
         <span className="row">
-          <button type="button" className="btn alt" aria-label="이전 달" disabled={minYear != null && prev[0] < minYear} onClick={() => onMonth(prev[0], prev[1])} style={{ minHeight: 32, padding: "4px 8px" }}>
+          <button type="button" className="btn alt month-button" aria-label="이전 달" disabled={minYear != null && prev[0] < minYear} onClick={() => onMonth(prev[0], prev[1])}>
             <Icon name="left" />
           </button>
           <span className="badge">{+today.slice(5, 7)}월 {+today.slice(8, 10)}일 기준</span>
-          <button type="button" className="btn alt" aria-label="다음 달" onClick={() => onMonth(next[0], next[1])} style={{ minHeight: 32, padding: "4px 8px" }}>
+          <button type="button" className="btn alt month-button" aria-label="다음 달" onClick={() => onMonth(next[0], next[1])}>
             <Icon name="right" />
           </button>
         </span>

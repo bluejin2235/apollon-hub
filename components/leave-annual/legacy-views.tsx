@@ -1,10 +1,12 @@
 "use client";
 
+import { fetchReadJson } from "@/components/leave-annual/fetch-timeout";
 import { useEffect, useState } from "react";
 import { formatLegacyCheckNote, type LegacyDaily, type LegacyRefreshRow, type LegacyResponse, type PublicLegacyResponse, type LegacyYear } from "@/lib/leave/legacy";
 
 export function useLegacyRecords<T extends LegacyResponse | PublicLegacyResponse = LegacyResponse>(userId = "") {
   const [result, setResult] = useState<{ userId: string; data: T | null }>();
+  const [attempt, setAttempt] = useState(0);
   const [people, setPeople] = useState<LegacyResponse["people"]>();
 
   useEffect(() => {
@@ -12,12 +14,10 @@ export function useLegacyRecords<T extends LegacyResponse | PublicLegacyResponse
     const query = userId ? `?userId=${encodeURIComponent(userId)}` : "";
     async function load() {
       try {
-        const response = await fetch(`/api/leave/annual/legacy${query}`, {
+        const data = await fetchReadJson<T>(`/api/leave/annual/legacy${query}`, {
           credentials: "same-origin",
           signal: controller.signal
         });
-        if (!response.ok) throw new Error();
-        const data = (await response.json()) as T;
         if (controller.signal.aborted) return;
         setPeople("people" in data ? data.people : undefined);
         setResult({ userId, data });
@@ -27,9 +27,9 @@ export function useLegacyRecords<T extends LegacyResponse | PublicLegacyResponse
     }
     void load();
     return () => controller.abort();
-  }, [userId]);
+  }, [userId, attempt]);
 
-  return { record: result?.userId === userId ? result.data : undefined, people };
+  return { record: result?.userId === userId ? result.data : undefined, people, retry: () => { setResult(undefined); setAttempt((value) => value + 1); } };
 }
 
 const numberFormat = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 10 });

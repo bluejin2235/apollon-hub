@@ -1,7 +1,6 @@
 /* 연차대장 모바일. 허브 방식 그대로: 분기점 767px(허브 md 아래), 왼쪽 메뉴 대신 하단 고정 메뉴(MobileSubNav 52px), 카드는 한 줄로 쌓는다.
    PC(768px 이상)는 leave-ui.css 그대로. */
 @media (max-width:767px){
-.lv{overflow-x:hidden}
 .lv .shell{display:block}
 .lv .side{display:none}
 .lv nav[aria-label="서비스 메뉴"] .icon{width:16px;height:16px}
@@ -39,7 +38,6 @@
 .lv .overview .day{min-height:52px;padding:3px}
 .lv .day.selcal{min-height:44px}
 .lv .event{max-width:100%;overflow:hidden;text-overflow:ellipsis;font-size:10px;padding:1px 3px}
-.lv .compact .day.selcal{min-height:36px}
 .lv .choice{min-height:auto}
 .lv .cancel-dialog{width:calc(100vw - 32px)}
 .lv .options,.lv .date-controls{grid-template-columns:minmax(0,1fr)}
@@ -82,4 +80,4 @@
 /* 팀 달력 막대(모바일) */
 @media (max-width:767px){.lv .bar{--bar-overhang:3px;min-height:30px;font-size:9px;margin:0 -3px;padding:2px 1px}.lv .overview .bar.first.last{margin-inline:-2px}.lv .overview .bar-label .dot{display:none}}
 
-@media (max-width:359px){.lv .bar{font-size:7.5px;padding-inline:0}}
+@media (max-width:359px){.lv .bar{font-size:9px;padding-inline:0}}

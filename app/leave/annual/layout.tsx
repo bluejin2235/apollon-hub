@@ -25,10 +25,13 @@ export default function AnnualLayout({ children }: { children: ReactNode }) {
                   {children}
                 </Shell>
               ) : ctx.error ? (
-                <p className="card" style={{ margin: 40 }}>{ctx.error}</p>
+                <div className="card stack" style={{ margin: 16 }}>
+                  <p role="alert">{ctx.error}</p>
+                  <div><button type="button" className="btn alt" onClick={() => void ctx.reload()}>다시 불러오기</button></div>
+                </div>
               ) : !ctx.data ? (
                 <div className="stack" style={{ margin: 40 }}>
-                  <p className="muted">불러오는 중</p>
+                  <p className="muted" role="status">불러오는 중</p>
                   {hasApplyButton ? <div><LeaveApplyButton /></div> : null}
                 </div>
               ) : bare ? (

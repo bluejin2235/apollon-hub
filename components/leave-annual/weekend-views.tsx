@@ -155,7 +155,7 @@ export function WeekendDoneView({ id, mode, date, project, svcd, reason, hours, 
         <Mark name="calendar" />
         <div className="title">
           <div>
-            <span className="badge tint">{ceo ? "기록됨" : "대표 승인 대기"}</span>
+            <span className={ceo ? "badge good" : "badge tint"}>{ceo ? "기록됨" : "대표 승인 대기"}</span>
             <h1>{request ? (ceo ? "휴일 근무를 기록했어요" : "사전 신청을 보냈어요") : ceo ? "휴일 근무 보고를 기록했어요" : "휴일 근무 보고를 보냈어요"}</h1>
             {request && !ceo ? <p className="muted">대표 승인 대기 중입니다.</p> : null}
           </div>

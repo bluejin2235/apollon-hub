@@ -128,7 +128,7 @@ export function MyLeaveDetail({ item, today, initialMode, openReport, onRefresh,
         <div><dt>종류</dt><dd>{leaveLabel(item.kind)}</dd></div>
         <div><dt>기간</dt><dd>{rangeFull(item.startOn, item.endOn)}</dd></div>
         <div><dt>일수</dt><dd>{displayDays(item.days)}</dd></div>
-        <div><dt>상태</dt><dd><span className="badge tint">{item.status === "cancelled" ? "취소" : item.status === "rejected" ? "반려" : item.status === "requested" ? "승인 대기" : upcoming ? "예정" : "완료"}</span></dd></div>
+        <div><dt>상태</dt><dd><span className={`badge ${item.status === "cancelled" ? "" : item.status === "rejected" ? "warn" : item.status === "requested" ? "tint" : "good"}`}>{item.status === "cancelled" ? "취소" : item.status === "rejected" ? "반려" : item.status === "requested" ? "승인 대기" : upcoming ? "예정" : "완료"}</span></dd></div>
       </dl></div>}
       {item.reason && !item.sick && !item.weekend ? <p className="private-reason">{item.reason}</p> : null}
       {item.note ? <p className="notice">{item.note}</p> : null}
