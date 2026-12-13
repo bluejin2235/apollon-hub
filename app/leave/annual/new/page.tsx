@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { useAnnual, useCrumb } from "@/components/leave-annual/base";
 import { BlockedView, ConfirmView, ConflictView, DateView, DoneView, KindView, MinusView, ShortView } from "@/components/leave-annual/views";
 import { BirthdayDoneView, BirthdayExceptionView, BirthdayRuleView } from "@/components/leave-annual/birthday-views";
+import { MenstrualView } from "@/components/leave-annual/menstrual-view";
 import { birthdayRuleDate } from "@/lib/leave/birthday";
 import { BirthSpouseView, CongratsDateView, CongratsDoneView, CongratsPickView } from "@/components/leave-annual/congrats-views";
 import { SickDoneView, SickFormView } from "@/components/leave-annual/sick-views";
@@ -22,7 +23,7 @@ function Wizard() {
   const { data, reload } = useAnnual();
   const searchParams = useSearchParams();
   const editId = searchParams.get("edit");
-  const [step, setStep] = useState<Step>(!editId && searchParams.get("kind") === "weekend" ? "wform" : "kind");
+  const [step, setStep] = useState<Step | "menstrual">(!editId && searchParams.get("kind") === "weekend" ? "wform" : "kind");
   const [kind, setKind] = useState<AnnualKind>("annual");
   const [start, setStart] = useState<string | null>(null);
   const [end, setEnd] = useState<string | null>(null);
@@ -55,7 +56,7 @@ function Wizard() {
   const [wHours, setWHours] = useState("");
   const [wReason, setWReason] = useState("");
   const [wResult, setWResult] = useState<{ id: string; date: string; project: string; svcd: string; reason: string; hours: number | null; mail: "sent" | "off" } | null>(null);
-  useCrumb(CRUMB[step]);
+  useCrumb(step === "menstrual" ? "생리 휴가 신청" : CRUMB[step]);
 
   const holidays = useMemo(() => new Set((data?.holidays ?? []).map((h) => h.date)), [data]);
   const editLeave: MyLeave | null = data && editId ? data.mine.find((m) => m.id === editId) ?? null : null;
@@ -109,6 +110,7 @@ function Wizard() {
   }, [step, cBirthEvent]);
 
   if (!data) return null;
+  if (step === "menstrual") return <MenstrualView today={data.asOf} annualRemaining={data.balance.remaining} onBack={() => setStep("kind")} />;
   if (editId && !editLeave && !result) {
     return (
       <p className="card">
@@ -347,7 +349,7 @@ function Wizard() {
   }
   if (step === "wdone" && wResult) return <WeekendDoneView id={wResult.id} mode="request" date={wResult.date} project={wResult.project} svcd={wResult.svcd} reason={wResult.reason} hours={wResult.hours} refresh={null} mail={wResult.mail} />;
   if (step === "short" && start && endEff) return <ShortView kind={kind} startOn={start} endOn={endEff} cost={cost} left={Math.min(before, accLeft ?? before)} onRedo={() => (setStart(null), setEnd(null), setAnchor(null), setStep("date"))} />;
-  if (step === "kind") return <KindView onWeekend={enterWeekend} onSick={() => { setError(null); setSStart(null); setSEnd(null); setSReason(""); setSPhase("start"); setYm(null); setStep("sform"); }} onPick={pickKind} onBirthday={() => { setError(null); setStep("bday"); }} onCongrats={() => { setError(null); setCRow(null); setStep("cpick"); }} editing={!!editId} />;
+  if (step === "kind") return <KindView onWeekend={enterWeekend} onMenstrual={() => setStep("menstrual")} onSick={() => { setError(null); setSStart(null); setSEnd(null); setSReason(""); setSPhase("start"); setYm(null); setStep("sform"); }} onPick={pickKind} onBirthday={() => { setError(null); setStep("bday"); }} onCongrats={() => { setError(null); setCRow(null); setStep("cpick"); }} editing={!!editId} />;
   if (step === "blocked" && hire) {
     const acc = accruedAt(asOf) ?? 0;
     return <BlockedView data={data} left={Math.max(0, acc - usedAcc)} used={usedAcc} accrued={acc} blockedDate={blockedDate} ym={cur} onMonth={(y, m) => setYm([y, m])} onBack={() => setStep("kind")} />;

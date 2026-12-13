@@ -8,7 +8,7 @@ export const runtime = "nodejs";
 
 /** 조회 범위에 따라 개인 자료 또는 전사 자료를 반환한다. */
 export async function GET(request: NextRequest) {
-  const gate = await requireLeaveUser(request);
+  const gate = await requireLeaveUser(request, "ledger");
   if ("error" in gate) return gate.error;
   const { admin, user } = gate;
   const scope = request.nextUrl.searchParams.get("scope");

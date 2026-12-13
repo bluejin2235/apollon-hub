@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireLeaveCeo } from "@/lib/leave/access";
+import { canReadSickLedger, requireLeaveCeo, requireLeaveUser } from "@/lib/leave/access";
 import { getCalendarSink } from "@/lib/leave/notion-sink";
 import { nameMap } from "@/lib/leave/names";
 import { certObjectExists } from "@/lib/leave/cert";
@@ -8,11 +8,15 @@ export const runtime = "nodejs";
 const SICK_YEAR_LIMIT = 60; // 비업무 병가 연 통합 60일 (31 인사팀 가정: 넘으면 경고만)
 const COLS = "id, user_id, leave_type, start_on, end_on, days, annual_days, sick_days, sick_pay_ratio, reason, status, notion_page_id, registered_by, cert_path, cert_uploaded_at, sick_approved_at";
 
-/** 병가 목록 — 사유·나눔 과정은 대표만 본다 (본인은 자기 신청 목록에서 본다). */
+/** 병가 대장 조회 권한은 최종 승인 권한과 별개다. */
 export async function GET(request: NextRequest) {
-  const gate = await requireLeaveCeo(request);
+  const gate = await requireLeaveUser(request, "ledger");
   if ("error" in gate) return gate.error;
-  const { data } = await gate.admin.from("leave_requests").select(COLS).in("leave_type", ["sick_work", "sick_other"]).eq("status", "confirmed").order("start_on", { ascending: false }).limit(200);
+  if (!(await canReadSickLedger(gate.admin, gate.user))) {
+    return NextResponse.json({ error: "병가 대장을 볼 수 있는 권한이 없습니다." }, { status: 403 });
+  }
+  const { data, error } = await gate.admin.from("leave_requests").select(COLS).in("leave_type", ["sick_work", "sick_other"]).eq("status", "confirmed").order("start_on", { ascending: false }).limit(200);
+  if (error) return NextResponse.json({ error: "병가 기록을 불러오지 못했습니다." }, { status: 500 });
   const rows = data ?? [];
   const names = await nameMap(gate.admin, rows.map((r) => String(r.user_id)));
   // 사람별 올해 비업무 병가 합
@@ -24,7 +28,7 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({
     limit: SICK_YEAR_LIMIT,
     sick: rows.map(({ cert_path, ...r }) => ({ ...r, hasCert: !!cert_path, name: names.get(String(r.user_id)) ?? "", yearSickDays: sum.get(String(r.user_id)) ?? 0 }))
-  });
+  }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
 /**

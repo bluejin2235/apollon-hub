@@ -60,8 +60,8 @@ export function StaffDrawer({ person, current, year, onClose }: {
             <li className="history-entry" key={index}>
               <TimelineDate date={item.startOn} />
               <article className="history-event stack">
-                <h3>{leaveLabel(item.kind)}</h3>
-                <div><p>{shortPeriod(item.startOn, item.endOn)}</p><strong>{fmt(item.days)}</strong></div>
+                <h3>{item.kind === "off" ? "휴무" : leaveLabel(item.kind)}</h3>
+                <div><p>{shortPeriod(item.startOn, item.endOn)}</p>{item.days != null ? <strong>{fmt(item.days)}</strong> : null}</div>
                 {"title" in item && item.title ? <p>{item.title}</p> : null}
                 {"certificateRequestId" in item && item.certificateRequestId ? <button type="button" className="text-link" onClick={() => void openCertificate(item.certificateRequestId)}>증명서 보기</button> : null}
                 {"note" in item && item.note ? <p className="small muted">{item.note}</p> : null}

@@ -3,7 +3,7 @@
 // 연차·반차 화면 12장 (시안: Z:\13 Working\연차대장\UI설계\01_연차반차). 화면은 자료를 받아 그리기만 한다.
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Calendar, Icon, LeaveApplyButton, Mark, Title, type CellView } from "./base";
+import { Calendar, Icon, Mark, Title, type CellView } from "./base";
 import {
   KIND_COST,
   KIND_TEXT,
@@ -64,6 +64,7 @@ const EVENT_LABEL = {
   birthday_half: "생일 반차",
   refresh: "리프레시 사용",
   other: "기타 연차",
+  off: "휴무",
   birthday: "생일"
 } satisfies Record<TeamEvent["kind"] | "birthday", string>;
 type EventKind = keyof typeof EVENT_LABEL;
@@ -296,12 +297,6 @@ export function OverviewView({ data, team, teamError, onRetryTeam, ym, onMonth, 
   };
   return (
     <div className="overview">
-      <Title h="전사 연차대장" p="전 직원의 연차 일정과 연차 현황을 확인하세요." right={
-        <div className="actions ledger-controls">
-          <LeaveApplyButton remaining={data.balance.remaining} />
-          <RulesLink />
-        </div>
-      } />
       {data.balance.sample ? <p className="notice warn">예시 자료입니다.</p> : null}
       <div className="stack">
         <section className="card">
@@ -392,7 +387,8 @@ function CalendarDetail({ detail, onClose }: { detail: CalItem; onClose: () => v
       .catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => controller.abort();
   }, [requestId]);
-  const rows: [string, ReactNode][] = [["이름", detail.fullName], ["종류", EVENT_LABEL[detail.cls]], ["기간", rangeFull(detail.start, detail.end)], ["일수", detail.days == null ? "해당 없음" : fmt(detail.days)]];
+  const rows: [string, ReactNode][] = [["이름", detail.fullName], [detail.cls === "off" ? "상태" : "종류", EVENT_LABEL[detail.cls]], ["기간", rangeFull(detail.start, detail.end)]];
+  if (detail.cls !== "off") rows.push(["일수", detail.days == null ? "해당 없음" : fmt(detail.days)]);
   if (reason) rows.push(["사유", reason]);
   return (
     <LedgerDialog title="일정 상세" onClose={onClose} compact>
@@ -424,7 +420,7 @@ const ART: Record<AnnualKind, ReactNode> = {
     </>
   )
 };
-export function KindView({ onPick, onBirthday, onCongrats, onSick, onWeekend, editing }: { onPick: (k: AnnualKind) => void; onBirthday?: () => void; onCongrats?: () => void; onSick?: () => void; onWeekend?: () => void; editing: boolean }) {
+export function KindView({ onPick, onBirthday, onMenstrual, onCongrats, onSick, onWeekend, editing }: { onPick: (k: AnnualKind) => void; onBirthday?: () => void; onMenstrual?: () => void; onCongrats?: () => void; onSick?: () => void; onWeekend?: () => void; editing: boolean }) {
   return (
     <>
       <Steps at={0} />
@@ -457,6 +453,21 @@ export function KindView({ onPick, onBirthday, onCongrats, onSick, onWeekend, ed
             <div>
               <h2>생일 반차</h2>
             </div>
+            <div className="between">
+              <strong className="accent">차감 없음</strong>
+              <Icon name="right" />
+            </div>
+          </button>
+        ) : null}
+        {onMenstrual && !editing ? (
+          <button type="button" className="card choice" onClick={onMenstrual}>
+            <span className="choice-art">
+              <svg className="illustration" viewBox="0 0 160 96" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="46" y="23" width="67" height="48" rx="8" />
+                <path d="M46 37h67M63 17v13m32-13v13M73 52l5 5 10-10" />
+              </svg>
+            </span>
+            <h2>생리 휴가</h2>
             <div className="between">
               <strong className="accent">차감 없음</strong>
               <Icon name="right" />

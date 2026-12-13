@@ -17,11 +17,12 @@ const minutes = (value: string) => {
   return hour * 60 + minute;
 };
 
-function WeekendReport({ row, busy, error, onSend }: { row: MyWeekend; busy: boolean; error: string | null; onSend: (hours: number, note: string) => void }) {
+function WeekendReport({ row, busy, error, onSend }: { row: MyWeekend; busy: boolean; error: string | null; onSend: (hours: number, note: string, workPlace: string) => void }) {
   const [start, setStart] = useState("09:00");
   const [end, setEnd] = useState("18:00");
   const [rest, setRest] = useState("60");
   const [note, setNote] = useState("");
+  const [workPlace, setWorkPlace] = useState("");
   const first = minutes(start);
   const last = minutes(end);
   const pause = Number(rest);
@@ -29,8 +30,8 @@ function WeekendReport({ row, busy, error, onSend }: { row: MyWeekend; busy: boo
     ? null : Math.round(Math.max(0, (last >= first ? last - first : last + 1440 - first) - pause) / 6) / 10;
   return <WeekendReportView date={row.work_on} project={row.project ?? ""} start={start} onStart={setStart}
     end={end} onEnd={setEnd} rest={rest} onRest={setRest} note={note} onNote={setNote}
-    hours={hours} saving={busy}
-    error={error} onSend={() => { if (hours !== null) onSend(hours, note.trim()); }} embedded />;
+    workPlace={workPlace} onWorkPlace={setWorkPlace} hours={hours} saving={busy}
+    error={error} onSend={() => { if (hours !== null) onSend(hours, note.trim(), workPlace.trim()); }} embedded />;
 }
 
 export function MyLeaveDetail({ item, today, ceo, openReport, onRefresh, onClose }: {
@@ -58,19 +59,19 @@ export function MyLeaveDetail({ item, today, ceo, openReport, onRefresh, onClose
   const canRequest = item.leave && !upcoming && !changeRequested && LIST_TYPES.includes(item.kind as LeaveType);
   const canReport = item.weekend?.status === "approved" && item.startOn <= today;
 
-  async function run(task: () => Promise<unknown>, success: string, close = false) {
+  async function run<T>(task: () => Promise<T>, success: string | ((result: T) => string), close = false) {
     if (busy) return;
     setBusy(true);
     setMessage(null);
     setError(null);
     try {
-      await task();
+      const result = await task();
       await onRefresh();
       if (close) onClose();
       else {
         setMode(null);
         setReport(false);
-        setMessage(success);
+        setMessage(typeof success === "function" ? success(result) : success);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "처리하지 못했습니다.");
@@ -118,9 +119,11 @@ export function MyLeaveDetail({ item, today, ceo, openReport, onRefresh, onClose
         {error && !(canReport && report) ? <p role="alert" className="notice warn">{error}</p> : null}
         <WeekendHistory items={[row]} today={today} ceo={ceo} onCancel={(id) => void run(() => leaveResponse("/api/leave/weekend/" + encodeURIComponent(id), json({ action: "cancel" })), "", true)}
           onReport={() => { setReport((value) => !value); setError(null); }} embedded busy={busy} />
-        {canReport && report ? <WeekendReport row={row} busy={busy} error={error} onSend={(hours, note) => void run(
-          () => leaveResponse("/api/leave/weekend/" + encodeURIComponent(row.id), json({ action: "complete", hours, note })),
-          "근무 보고를 보냈습니다. 대표 확인을 기다리고 있습니다."
+        {canReport && report ? <WeekendReport row={row} busy={busy} error={error} onSend={(hours, note, workPlace) => void run(
+          () => leaveResponse<{ placeSaved: boolean }>("/api/leave/weekend/" + encodeURIComponent(row.id), json({ action: "complete", hours, note, workPlace })),
+          (result) => workPlace && !result.placeSaved
+            ? "근무 보고를 보냈습니다. 근무 장소는 기록 칸이 추가된 뒤부터 저장할 수 있습니다."
+            : "근무 보고를 보냈습니다. 대표 확인을 기다리고 있습니다."
         )} /> : null}
       </LedgerDialog>
     );

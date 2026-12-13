@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { isLeaveCeo, requireLeaveUser } from "@/lib/leave/access";
+import { canReadSickLedger, requireLeaveUser } from "@/lib/leave/access";
 import { notifyCeoCertUploaded } from "@/lib/leave/mail";
 import { certObjectExists } from "@/lib/leave/cert";
 
@@ -25,19 +25,19 @@ export async function POST(request: NextRequest) {
   return NextResponse.json({ ok: true, path });
 }
 
-/** 증명서 보기: 신청한 본인과 대표만. 5분짜리 서명 주소를 준다. */
+/** 증명서 보기: 신청한 본인과 병가 대장 열람자. 5분짜리 서명 주소를 준다. */
 export async function GET(request: NextRequest) {
-  const gate = await requireLeaveUser(request);
+  const gate = await requireLeaveUser(request, "ledger");
   if ("error" in gate) return gate.error;
   const id = request.nextUrl.searchParams.get("id") ?? "";
   if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: "신청 번호 형식이 올바르지 않습니다." }, { status: 400 });
-  const ceo = await isLeaveCeo(gate.admin, gate.user);
-  const query = gate.admin.from("leave_requests").select("cert_path").eq("id", id);
-  const { data: r } = await (ceo ? query : query.eq("user_id", gate.user.id)).maybeSingle();
+  const canRead = await canReadSickLedger(gate.admin, gate.user);
+  const query = gate.admin.from("leave_requests").select("cert_path").eq("id", id).in("leave_type", ["sick_work", "sick_other"]);
+  const { data: r } = await (canRead ? query : query.eq("user_id", gate.user.id)).maybeSingle();
   if (!r?.cert_path) return NextResponse.json({ error: "증명서가 없습니다" }, { status: 404 });
   const { data, error } = await gate.admin.storage.from(BUCKET).createSignedUrl(String(r.cert_path), 300);
   if (error || !data) return NextResponse.json({ error: "열지 못했습니다" }, { status: 500 });
-  return NextResponse.json({ ok: true, url: data.signedUrl });
+  return NextResponse.json({ ok: true, url: data.signedUrl }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
 const PATH_RE = /^[0-9a-f-]{36}\/[0-9a-f-]{36}\.(pdf|jpg|png)$/i;

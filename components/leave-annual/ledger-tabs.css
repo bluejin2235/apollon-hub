@@ -1,0 +1,90 @@
+.lv .ledger-view-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0 0 20px;
+  border-bottom: 1px solid var(--line);
+}
+.lv .ledger-view-tabs a {
+  padding: 10px 8px;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  font-weight: 650;
+  white-space: nowrap;
+}
+.lv .ledger-view-tabs a[aria-current="page"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.lv .company-ledger { min-width: 0; }
+.lv .company-ledger-filters { gap: 12px; }
+.lv .company-ledger-filters label { min-width: 0; }
+.lv .company-ledger-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.lv .company-ledger-table :is(th, td) {
+  padding: 10px 8px;
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.lv .company-ledger-table :is(th, td):first-child { white-space: nowrap; }
+.lv .company-ledger-table thead {
+  background: var(--bg);
+  color: var(--muted);
+}
+.lv .company-ledger-table tbody { border-bottom: 1px solid var(--line); }
+.lv .company-ledger-table tbody th { font-weight: 750; }
+.lv .company-ledger-weekend thead th:nth-child(2) { width: 21%; }
+.lv .company-ledger-weekend thead th:last-child { width: 16%; }
+.lv .company-ledger-sick thead th:nth-child(3) { width: 16%; }
+.lv .company-ledger-sick thead th:nth-child(5) { width: 10%; }
+.lv .company-ledger-sick thead th:nth-child(6) { width: 15%; }
+.lv .company-ledger-sick thead th:last-child { width: 17%; }
+.lv .company-ledger-sick tbody td:last-child { white-space: pre-wrap; }
+.lv .company-ledger-table .company-ledger-note td {
+  padding-top: 2px;
+  padding-bottom: 14px;
+  white-space: pre-wrap;
+}
+.lv .company-ledger-note strong { margin-right: 6px; color: var(--muted); }
+.lv .company-ledger-mobile-label { display: none; }
+.lv .company-ledger-date,
+.lv .company-ledger-sick .ledger-link-button { white-space: nowrap; }
+
+@media (max-width: 900px) {
+  .lv .company-ledger-table,
+  .lv .company-ledger-table tbody { display: block; }
+  .lv .company-ledger-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .lv .company-ledger-table tbody {
+    margin-bottom: 12px;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+  }
+  .lv .company-ledger-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .lv .company-ledger-table tbody :is(th, td) { padding: 0; }
+  .lv .company-ledger-table tbody th { grid-column: 1 / -1; font-size: 16px; }
+  .lv .company-ledger-weekend tbody td:nth-child(2),
+  .lv .company-ledger-sick tbody td:last-child,
+  .lv .company-ledger-table .company-ledger-note td { grid-column: 1 / -1; }
+  .lv .company-ledger-mobile-label { display: block; color: var(--muted); }
+  .lv .company-ledger-table .company-ledger-note td {
+    margin-top: 10px;
+    padding: 10px 0 0;
+    border-top: 1px solid var(--line);
+  }
+}

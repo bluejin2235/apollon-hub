@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { Resend } from "resend";
 import { buildHubEmailShell, EMAIL_HEADER_DIGEST, escapeHtml } from "@/lib/mail/hub-email";
+import { MENSTRUAL_PORTIONS, type MenstrualPortion } from "./menstrual";
 
 /**
  * 연차대장 메일. 연차대장이 오픈 전이라 환경 변수 LEAVE_MAIL_LIVE=1 로 켜기 전에는 보내지 않는다 (실수로 직원에게 나가는 것 방지).
@@ -62,6 +63,20 @@ export async function sendLeaveConfirmedMail(
 async function ceoEmail(admin: SupabaseClient): Promise<string> {
   const { data } = await admin.from("leave_staff").select("user_id").eq("position", "대표").limit(1).maybeSingle();
   return emailOf(admin, data?.user_id);
+}
+
+export async function notifyCeoMenstrualConfirmed(admin: SupabaseClient, userId: string, date: string, portion: MenstrualPortion): Promise<boolean> {
+  if (!leaveMailLive()) return false;
+  const [to, { data }] = await Promise.all([
+    ceoEmail(admin),
+    admin.from("profiles").select("name").eq("id", userId).maybeSingle()
+  ]);
+  return sendLeaveMail(
+    to, "[연차대장] 생리 휴가 신청이 확정되었습니다", "생리 휴가 신청 확정",
+    escapeHtml(String(data?.name ?? "이름 미등록")),
+    `<table style="width:100%;border-collapse:collapse;">${mailRow("사용 날짜", fmtMailDate(date))}${mailRow("시간", MENSTRUAL_PORTIONS[portion])}</table>`,
+    "/leave/annual", "연차대장 보기"
+  );
 }
 
 /** 생일 반차 예외 신청이 오면 대표에게 승인·반려를 요청한다 (순서도 3-1). */

@@ -31,7 +31,7 @@ export type MyLeave = {
 };
 /** 대표 승인 대기·반려된 생일 반차 예외 신청 (순서도 3-1) */
 export type PendingLeave = { id: string; type: LeaveType; startOn: string; endOn: string; days: number; status: "requested" | "rejected"; note: string | null; requestReason?: string | null };
-export type TeamEvent = { requestId?: string; startOn?: string; endOn?: string; days?: number; date: string; userId: string; name: string; kind: "whole" | "morning" | "afternoon" | "sick" | "congrats" | "birthday_half" | "refresh" | "other" };
+export type TeamEvent = { requestId?: string; startOn?: string; endOn?: string; days?: number; date: string; userId: string; name: string; kind: "whole" | "morning" | "afternoon" | "sick" | "congrats" | "birthday_half" | "refresh" | "other" | "off" };
 export type TeamBirthday = { userId: string; name: string; month: number; day: number };
 export type HolidayRow = { date: string; label: string | null; kind: string };
 
@@ -158,8 +158,9 @@ export type StaffRecords = { years: StaffYear[] };
 export function publicLeaveKind(kind: string): string {
   switch (kind) {
     case "annual": case "birthday_half": case "company_holiday": case "carried_debt":
-    case "menstrual": case "health_check": case "congrats":
+    case "health_check": case "congrats":
       return kind;
+    case "menstrual": return "off";
     case "half": case "half_am": case "half_pm": return "half";
     case "sick": case "sick_work": case "sick_other": return "sick";
     case "refresh": case "refresh_use": return "refresh";

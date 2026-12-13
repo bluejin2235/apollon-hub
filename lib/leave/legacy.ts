@@ -60,14 +60,34 @@ export type PublicLegacyResponse = {
   years: (Pick<LegacyYear, "year" | "carryIn" | "grant" | "refresh" | "remaining"> & Partial<LeaveLotBalances> & {
     used: number | null;
     monthly: number[] | null;
-    daily: PublicLeave[];
+    daily: (Omit<PublicLeave, "days"> & { days?: number })[];
     refreshRows: Pick<LegacyRefreshRow, "workOn" | "days" | "validTo">[];
   })[];
 };
 
-const dailyKey = (row: PublicLeave) => JSON.stringify([publicLeaveKind(row.kind), row.startOn, row.endOn, row.days]);
+function publicDaily({ kind, startOn, endOn, days }: LegacyDaily) {
+  const publicKind = publicLeaveKind(kind);
+  return { kind: publicKind, startOn, endOn, ...(publicKind === "off" ? {} : { days }) };
+}
 
 const n = (v: unknown): number | null => (v === null || v === undefined || v === "" ? null : Number.isFinite(Number(v)) ? Number(v) : null);
+
+export function legacyRefreshRow(row: Record<string, unknown>, project: string | null): LegacyRefreshRow {
+  return {
+    project,
+    workNote: (row.work_note as string | null) ?? null,
+    workOn: row.work_on ? String(row.work_on) : null,
+    hours: n(row.hours),
+    days: n(row.refresh_days),
+    validFrom: row.valid_from ? String(row.valid_from) : null,
+    validTo: row.valid_to ? String(row.valid_to) : null,
+    place: (row.place as string | null) ?? null,
+    memo: (row.memo as string | null) ?? null
+  };
+}
+
+export const refreshRecordKey = (userId: string, workOn: string, validTo: string | null, days: number | null) =>
+  JSON.stringify([userId, workOn, validTo, days]);
 
 const TIMED_NOTE = "시각이 붙은 일정이라 하루로 읽음";
 const PLANNED_NOTE = "제목에 예정이 있어 확인 필요";
@@ -95,17 +115,7 @@ export async function loadLegacyYears(admin: SupabaseClient, userId: string): Pr
   for (const r of rq.data ?? []) {
     const y = Number(r.year);
     const list = rows.get(y) ?? [];
-    list.push({
-      project: projectFor(r),
-      workNote: (r.work_note as string | null) ?? null,
-      workOn: r.work_on ? String(r.work_on) : null,
-      hours: n(r.hours),
-      days: n(r.refresh_days),
-      validFrom: r.valid_from ? String(r.valid_from) : null,
-      validTo: r.valid_to ? String(r.valid_to) : null,
-      place: (r.place as string | null) ?? null,
-      memo: (r.memo as string | null) ?? null
-    });
+    list.push(legacyRefreshRow(r, projectFor(r)));
     rows.set(y, list);
   }
   const daily = new Map<number, LegacyDaily[]>();
@@ -298,7 +308,7 @@ export async function buildLegacyResponse(admin: SupabaseClient, target: string,
     carryUsed: entry.carryUsed, carryRemain: entry.carryRemain, carryExpired: entry.carryExpired,
     grantUsed: entry.grantUsed, grantRemain: entry.grantRemain,
     used: entry.dailyOnly ? null : entry.used, remaining: entry.remaining, monthly: entry.dailyOnly ? null : entry.monthly,
-    daily: [...new Map(entry.daily.map((row) => [dailyKey(row), { kind: publicLeaveKind(row.kind), startOn: row.startOn, endOn: row.endOn, days: row.days }])).values()],
+    daily: [...new Map(entry.daily.map(publicDaily).map((row) => [JSON.stringify(row), row])).values()],
     refreshRows: entry.refreshRows.map(({ workOn, days, validTo }) => ({ workOn, days, validTo }))
   })) };
 }

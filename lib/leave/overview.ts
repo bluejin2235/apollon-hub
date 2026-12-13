@@ -15,6 +15,7 @@ const TEAM_KIND: Record<string, TeamEvent["kind"]> = {
   sick: "sick",
   congrats: "congrats",
   birthday_half: "birthday_half",
+  menstrual: "off",
   refresh: "refresh",
   refresh_use: "refresh"
 };
@@ -148,14 +149,16 @@ export async function buildCalendarMonth(admin: SupabaseClient, first: string, l
     nameMap(admin, ids.slice(i * 100, (i + 1) * 100))
   ))).flatMap((map) => [...map]));
   const events: TeamEvent[] = requests.map((row) => ({
-    requestId: String(row.id), date: row.start_on, startOn: row.start_on, endOn: row.end_on, days: Number(row.days),
+    ...(row.leave_type === "menstrual" ? {} : { requestId: String(row.id), days: Number(row.days) }),
+    date: row.start_on, startOn: row.start_on, endOn: row.end_on,
     userId: String(row.user_id), name: names.get(String(row.user_id)) || "이름 미등록", kind: TEAM_KIND[row.leave_type] ?? "other"
   }));
   const key = (event: TeamEvent) => JSON.stringify([event.userId, event.kind, event.startOn, event.endOn, event.days]);
   const existing = new Set(events.map(key));
   for (const row of imported) {
     const event: TeamEvent = {
-      date: row.start_on, startOn: row.start_on, endOn: row.end_on, days: Number(row.days),
+      date: row.start_on, startOn: row.start_on, endOn: row.end_on,
+      ...(row.kind === "menstrual" ? {} : { days: Number(row.days) }),
       userId: row.user_id ? String(row.user_id) : "", name: row.person_name, kind: TEAM_KIND[row.kind] ?? "other"
     };
     if (!row.user_id || !existing.has(key(event))) events.push(event);
@@ -245,8 +248,8 @@ export async function buildAnnualTeam(admin: SupabaseClient, asOf = kstToday(), 
     const start = String(row.start_on);
     const end = String(row.end_on);
     for (let date = start < firstRecordDate ? firstRecordDate : start; date <= end && date <= lastDate; date = addDays(date, 1)) {
-      if (kind !== "congrats" && isWeekend(date)) continue;
-      team.push({ requestId: String(row.id), startOn: start, endOn: end, days: Number(row.days), date, userId: id, name, kind });
+      if (kind !== "congrats" && kind !== "off" && isWeekend(date)) continue;
+      team.push({ ...(kind === "off" ? {} : { requestId: String(row.id), days: Number(row.days) }), startOn: start, endOn: end, date, userId: id, name, kind });
     }
     // 자동 차감된 리프레시는 장부의 사용일(신청 시작일)에 표시한다.
     const debited = refreshUses.get(id);

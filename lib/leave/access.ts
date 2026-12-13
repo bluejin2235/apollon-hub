@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { LEAVE_DEFAULT_PREVIEW_EMAILS } from "./preview";
 import { getApiUser, getServiceSupabase } from "@/lib/auth/get-api-user";
+import { SICK_LEDGER_READER } from "./rules";
 
 /**
  * 오픈 전까지 연차대장은 대표(이택진)만 본다. 서버에서 로그인 메일로 검사한다 (화면 숨김만으로 끝내지 않음).
@@ -20,14 +21,33 @@ export function isLeavePreviewEmail(email: string | null | undefined): boolean {
 }
 
 export async function requireLeaveUser(
-  request: NextRequest
+  request: NextRequest,
+  scope?: "ledger"
 ): Promise<{ user: User; admin: SupabaseClient } | { error: NextResponse }> {
   const user = await getApiUser(request);
-  if (!user) return { error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };
-  if (!isLeavePreviewEmail(user.email)) return { error: NextResponse.json({ error: "Forbidden" }, { status: 403 }) };
+  if (!user) return { error: NextResponse.json({ error: scope ? "로그인이 필요합니다." : "Unauthorized" }, { status: 401 }) };
+  const preview = isLeavePreviewEmail(user.email);
+  if (!preview && !scope) return { error: NextResponse.json({ error: "Forbidden" }, { status: 403 }) };
   const admin = getServiceSupabase();
-  if (!admin) return { error: NextResponse.json({ error: "Server configuration error" }, { status: 500 }) };
+  if (!admin) return { error: NextResponse.json({ error: scope ? "조회 서비스에 연결하지 못했습니다." : "Server configuration error" }, { status: 500 }) };
+  if (!preview && !(await isSickLedgerReader(admin, user))) {
+    return { error: NextResponse.json({ error: "볼 수 있는 권한이 없습니다." }, { status: 403 }) };
+  }
   return { user, admin };
+}
+
+/** 직원 기초 자료의 이름 연결과 인사 정보가 일치하는 계정만 허용한다. */
+export async function isSickLedgerReader(admin: SupabaseClient, user: User): Promise<boolean> {
+  const reader = SICK_LEDGER_READER;
+  const { data: staff, error } = await admin.from("leave_staff").select("user_id")
+    .eq("dept", reader.dept).eq("position", reader.position).eq("hire_date", reader.hireDate).maybeSingle();
+  if (error || staff?.user_id !== user.id) return false;
+  const { data: profile, error: profileError } = await admin.from("profiles").select("id").eq("name", reader.name).maybeSingle();
+  return !profileError && profile?.id === user.id;
+}
+
+export async function canReadSickLedger(admin: SupabaseClient, user: User): Promise<boolean> {
+  return (isLeavePreviewEmail(user.email) && await isLeaveCeo(admin, user)) || await isSickLedgerReader(admin, user);
 }
 
 /** 대표인지: 직급이 「대표」이거나 기본 미리보기 메일(이택진). 서버 API 에서만 쓴다. */

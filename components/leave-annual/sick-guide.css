@@ -1,0 +1,78 @@
+.lv .sick-process {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 20px;
+  list-style: none;
+  margin: 0 0 20px;
+  padding: 0;
+}
+
+.lv .sick-process li {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+  font-weight: 700;
+  word-break: keep-all;
+}
+
+.lv .sick-process-number {
+  display: grid;
+  flex: 0 0 26px;
+  height: 26px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--tint);
+  color: var(--accent);
+}
+
+.lv .sick-process-arrow {
+  position: absolute;
+  left: calc(100% + 2px);
+  display: grid;
+  color: var(--muted);
+}
+
+.lv .sick-process-arrow svg { width: 14px; height: 14px; }
+.lv .sick-form { min-width: 0; }
+.lv .sick-form form { min-width: 0; }
+.lv .sick-form .sick-kind-selected { border-color: var(--accent); background: var(--tint); }
+
+.lv .sick-guide {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  background: var(--paper);
+}
+
+.lv .sick-guide :is(th, td) {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.lv .sick-guide :is(thead th, th[scope="row"]) { background: var(--bg); }
+.lv .sick-guide th:first-child { width: 66px; }
+.lv .sick-guide [data-selected="true"] { background: var(--tint); }
+.lv .sick-guide thead [data-selected="true"] { color: var(--accent); box-shadow: inset 0 3px var(--accent); }
+.lv .sick-common { display: grid; gap: 4px; }
+
+@media (max-width: 767px) {
+  .lv .sick-process { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .lv .sick-process li { padding: 7px 10px; }
+  .lv .sick-process-arrow {
+    top: 100%;
+    left: 16px;
+    transform: rotate(90deg);
+  }
+  .lv .sick-guide [data-selected="false"] { display: none; }
+  .lv .sick-guide :is(th, td) { padding: 8px; }
+  .lv .sick-guide th:first-child { width: 48px; }
+}

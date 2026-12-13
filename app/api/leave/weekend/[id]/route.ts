@@ -137,17 +137,22 @@ export async function POST(request: NextRequest, ctx: Ctx) {
     if (String(w.work_on) > kstToday()) return NextResponse.json({ error: "근무일이 지난 뒤에 기록할 수 있습니다" }, { status: 409 });
     const hours = Number(body.hours);
     const workNote = String(body.note ?? "").trim().slice(0, 500);
+    const workPlace = typeof body.workPlace === "string" ? body.workPlace.trim().slice(0, 120) || null : null;
     if (!workNote) return NextResponse.json({ error: "근무 내용을 적어 주세요" }, { status: 400 });
     const r = completeWeekend(String(w.work_on), hours);
     if (!r) return NextResponse.json({ error: "근무 시간이 올바르지 않습니다 (휴식 제외, 0~24)" }, { status: 400 });
-    const { data: up, error } = await admin
-      .from("leave_weekend_work")
-      .update({ status: "reported", hours, work_note: workNote, refresh_days: null, expires_on: null })
+    const report = { status: "reported", hours, work_note: workNote, refresh_days: null, expires_on: null };
+    const save = (record: typeof report & { work_place?: string | null }) => admin.from("leave_weekend_work")
+      .update(record)
       .eq("id", id)
       .eq("status", "approved")
       .select("id");
+    let result = await save({ ...report, work_place: workPlace });
+    const placeUnavailable = isMissingLeaveColumn(result.error, "work_place");
+    if (placeUnavailable) result = await save(report);
+    const { data: up, error } = result;
     if (error || !up || up.length === 0) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
-    return NextResponse.json({ ok: true, status: "reported" });
+    return NextResponse.json({ ok: true, status: "reported", placeSaved: !placeUnavailable });
   }
   return NextResponse.json({ error: "action 이 올바르지 않습니다" }, { status: 400 });
 }

@@ -117,9 +117,8 @@ function Balance({ data, year, current, legacy, items, weekend }: { data: Annual
         <div><dt>생리 휴가 사용</dt><dd className="num">{fmt(sum("menstrual"))}</dd></div>
       </dl>
       <div className="small muted balance-notes">
-        <p>연차 차감 없음</p>
-        <p>전년 이월은 해당 연도 6월 30일까지 쓸 수 있고, 쓰지 않으면 소멸됩니다.</p>
-        <p>리프레시는 휴일 근무 다음 날부터 3개월 안에 써야 합니다. 건별 기한은 상세에서 확인하세요.</p>
+        <p>· 전년 이월은 해당 연도 6월 30일까지 쓸 수 있고, 쓰지 않으면 소멸</p>
+        <p>· 리프레시는 부여받은 이후 3개월 안에 써야 하며 기간이 지나면 소멸</p>
       </div>
     </section>
   );

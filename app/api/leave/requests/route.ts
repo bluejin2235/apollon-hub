@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { leaveMailLive, notifyCeoBirthdayRequest, sendLeaveConfirmedMail } from "@/lib/leave/mail";
+import { leaveMailLive, notifyCeoBirthdayRequest, notifyCeoMenstrualConfirmed, sendLeaveConfirmedMail } from "@/lib/leave/mail";
+import { isMenstrualDate, isMenstrualPortion, MENSTRUAL_LIMIT, MENSTRUAL_PAST_DATE } from "@/lib/leave/menstrual";
 import { LEAVE_PAGE_SIZE, LIST_TYPES, leaveYearPage } from "@/lib/leave/annual";
 import { birthdayRuleDate } from "@/lib/leave/birthday";
 import { isLeaveCeo, requireLeaveUser } from "@/lib/leave/access";
@@ -39,10 +40,65 @@ function birthTotal(rows: { days: number | null }[]) {
   return { count: rows.length, days: rows.reduce((sum, row) => sum + Number(row.days ?? 0), 0) };
 }
 
+async function menstrualUsed(admin: SupabaseClient, userId: string, date: string) {
+  const first = date.slice(0, 7) + "-01";
+  const last = new Date(first + "T00:00:00Z");
+  last.setUTCMonth(last.getUTCMonth() + 1, 0);
+  const end = last.toISOString().slice(0, 10);
+  const [requests, imported] = await Promise.all([
+    admin.from("leave_requests").select("id").eq("user_id", userId).eq("leave_type", "menstrual")
+      .in("status", ["confirmed", "requested"]).gte("start_on", first).lte("start_on", end).limit(1),
+    admin.from("leave_legacy_daily").select("id").eq("user_id", userId).eq("kind", "menstrual")
+      .gte("end_on", first).lte("start_on", end).limit(1)
+  ]);
+  if (requests.error || imported.error) return null;
+  return requests.data.length > 0 || imported.data.length > 0;
+}
+
+async function confirmMenstrual(admin: SupabaseClient, userId: string, body: Record<string, unknown>) {
+  const date = String(body.startOn ?? "");
+  const portion = body.portion;
+  if (body.forUserId && body.forUserId !== userId) return NextResponse.json({ error: "생리 휴가는 본인만 신청할 수 있습니다." }, { status: 403 });
+  if (!isMenstrualDate(date) || (body.endOn !== undefined && body.endOn !== date) || !isMenstrualPortion(portion)) {
+    return NextResponse.json({ error: "날짜와 종일·오전·오후 중 하나를 선택해 주세요." }, { status: 400 });
+  }
+  if (date < kstToday()) return NextResponse.json({ error: MENSTRUAL_PAST_DATE }, { status: 400 });
+  const used = await menstrualUsed(admin, userId, date);
+  if (used === null) return NextResponse.json({ error: "생리 휴가 사용 내역을 확인하지 못했습니다." }, { status: 500 });
+  if (used) return NextResponse.json({ error: MENSTRUAL_LIMIT, code: "menstrual_limit" }, { status: 409 });
+  const overlap = await admin.from("leave_requests").select("leave_type").eq("user_id", userId)
+    .in("status", ["confirmed", "requested"]).lte("start_on", date).gte("end_on", date).limit(1);
+  if (overlap.error) return NextResponse.json({ error: "겹치는 일정을 확인하지 못했습니다." }, { status: 500 });
+  if (overlap.data[0]?.leave_type === "menstrual") return NextResponse.json({ error: MENSTRUAL_LIMIT, code: "menstrual_limit" }, { status: 409 });
+  if (overlap.data.length) return NextResponse.json({ error: "같은 날짜에 이미 신청한 일정이 있습니다." }, { status: 409 });
+  const days = portion === "full" ? 1 : 0.5;
+  const { data, error } = await admin.from("leave_requests").insert({
+    user_id: userId, leave_type: "menstrual", start_on: date, end_on: date, days,
+    menstrual_portion: portion, status: "confirmed"
+  }).select("id").single();
+  if (error?.code === "23505") {
+    const monthly = error.message.includes("leave_requests_menstrual_month_uq") || await menstrualUsed(admin, userId, date);
+    return NextResponse.json(monthly ? { error: MENSTRUAL_LIMIT, code: "menstrual_limit" } : { error: "같은 날짜에 이미 신청한 일정이 있습니다." }, { status: 409 });
+  }
+  if (error?.code === "PGRST204" || error?.code === "42703" || error?.message.includes("leave_requests_leave_type_check")) {
+    return NextResponse.json({ error: "생리 휴가 신청을 준비 중입니다. 신청이 열리면 다시 시도해 주세요." }, { status: 503 });
+  }
+  if (error || !data) return NextResponse.json({ error: "신청을 저장하지 못했습니다." }, { status: 500 });
+  const mail = await notifyCeoMenstrualConfirmed(admin, userId, date, portion).catch(() => false);
+  return NextResponse.json({ id: data.id, status: "confirmed", days, mail: mail ? "sent" : leaveMailLive() ? "failed" : "off" });
+}
+
 /** 내 신청 목록 (병가 사유·나눔은 본인 것만 나간다) */
 export async function GET(request: NextRequest) {
   const gate = await requireLeaveUser(request);
   if ("error" in gate) return gate.error;
+  const menstrualDate = request.nextUrl.searchParams.get("menstrualDate");
+  if (menstrualDate !== null) {
+    if (!isMenstrualDate(menstrualDate)) return NextResponse.json({ error: "날짜를 다시 선택해 주세요." }, { status: 400 });
+    const used = await menstrualUsed(gate.admin, gate.user.id, menstrualDate);
+    if (used === null) return NextResponse.json({ error: "생리 휴가 사용 내역을 확인하지 못했습니다." }, { status: 500 });
+    return NextResponse.json({ remaining: used ? 0 : 1 }, { headers: { "Cache-Control": "private, no-store" } });
+  }
   const calendarId = request.nextUrl.searchParams.get("calendarId");
   if (calendarId !== null) {
     const headers = { "Cache-Control": "private, no-store" };
@@ -106,7 +162,8 @@ export async function POST(request: NextRequest) {
   } catch {
     return NextResponse.json({ error: "요청 형식이 올바르지 않습니다." }, { status: 400 });
   }
-  const type = String(body.leaveType ?? "") as LeaveType;
+  if (body?.leaveType === "menstrual") return confirmMenstrual(gate.admin, gate.user.id, body);
+  const type = String(body?.leaveType ?? "") as LeaveType;
   if (!LEAVE_TYPES.includes(type)) return NextResponse.json({ error: "신청 종류가 올바르지 않습니다." }, { status: 400 });
 
   const congratsKind = type === "congrats" ? String(body.congratsKind ?? "") : null;

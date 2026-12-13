@@ -1,0 +1,105 @@
+.lv .menstrual-top {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 16px;
+}
+.lv .menstrual-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(270px, 330px);
+  gap: 16px;
+  align-items: start;
+}
+.lv .menstrual-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.lv .menstrual-title h1,
+.lv .menstrual-preview h2 {
+  margin: 0;
+}
+.lv .menstrual-field {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  margin: 0;
+}
+.lv .menstrual-field legend { margin-bottom: 8px; }
+.lv .menstrual-options {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 8px;
+}
+.lv .menstrual-options .btn { min-height: 48px; }
+.lv .menstrual-options .btn[aria-pressed="true"] {
+  background: var(--tint);
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.lv .menstrual-date-link {
+  justify-self: start;
+  font-size: 13px;
+  text-decoration: underline;
+}
+.lv .menstrual-note {
+  background: var(--soft);
+  border-radius: 8px;
+  padding: 10px 12px;
+  line-height: 1.55;
+  word-break: keep-all;
+}
+.lv .menstrual-submit {
+  display: grid;
+  gap: 8px;
+  text-align: center;
+}
+.lv .menstrual-preview { padding: 16px; }
+.lv .menstrual-preview h2 { font-size: 15px; }
+.lv .menstrual-preview table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  text-align: center;
+  font-size: 12px;
+}
+.lv .menstrual-preview :is(th, td) {
+  border: 1px solid var(--line);
+  padding: 5px 0;
+}
+.lv .menstrual-preview th { background: var(--soft); }
+.lv .menstrual-preview td { height: 52px; vertical-align: top; }
+.lv .menstrual-off {
+  display: block;
+  width: max-content;
+  margin: 2px auto 0;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--soft);
+  font-weight: 700;
+}
+.lv .menstrual-today {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: #b91c1c;
+  font-size: 10px;
+  white-space: nowrap;
+}
+.lv .menstrual-today strong {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #b91c1c;
+  color: white;
+  font-weight: 700;
+}
+@media (max-width: 1023px) {
+  .lv .menstrual-layout { grid-template-columns: minmax(0, 1fr); }
+}

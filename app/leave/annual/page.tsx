@@ -1,20 +1,19 @@
-"use client";
+import { getServiceSupabase } from "@/lib/auth/get-api-user";
+import { canReadSickLedger, isLeavePreviewEmail } from "@/lib/leave/access";
+import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { AnnualLedger } from "@/components/leave-annual/annual-ledger";
 
-import { Suspense, useState } from "react";
-import { useSearchParams } from "next/navigation";
-import { useAnnual, useCrumb } from "@/components/leave-annual/base";
-import { OverviewView } from "@/components/leave-annual/views";
-
-function Overview() {
-  const { data, team, teamError, retryTeam } = useAnnual();
-  const initialKind = useSearchParams().get("kind") === "congrats" ? "congrats" : "";
-  useCrumb("전사 연차대장");
-  const [ym, setYm] = useState<[number, number] | null>(null);
-  if (!data) return null;
-  const current = ym ?? [Number(data.asOf.slice(0, 4)), Number(data.asOf.slice(5, 7))];
-  return <OverviewView key={initialKind} data={data} team={team} teamError={teamError} onRetryTeam={retryTeam} ym={current} onMonth={(year, month) => setYm([year, month])} initialKind={initialKind} />;
-}
-
-export default function AnnualOverviewPage() {
-  return <Suspense fallback={null}><Overview /></Suspense>;
+export default async function AnnualOverviewPage({ searchParams }: {
+  searchParams: Promise<{ tab?: string; kind?: string }>;
+}) {
+  const { tab, kind } = await searchParams;
+  const supabase = await createServerSupabaseClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  const admin = getServiceSupabase();
+  const canSeeSick = !!(user && admin && await canReadSickLedger(admin, user));
+  if (tab === "sick" && !canSeeSick) return <p className="card">병가 대장을 볼 수 있는 권한이 없습니다.</p>;
+  if (!user || (!canSeeSick && !isLeavePreviewEmail(user.email))) {
+    return <p className="card">연차대장을 볼 수 있는 권한이 없습니다.</p>;
+  }
+  return <AnnualLedger tab={tab === "weekend" || tab === "sick" ? tab : "calendar"} canSeeSick={canSeeSick} kind={kind === "congrats" ? kind : ""} />;
 }

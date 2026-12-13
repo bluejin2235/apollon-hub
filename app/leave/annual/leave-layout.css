@@ -21,11 +21,12 @@
 .lv .ledger-today { border-color: var(--today); }
 .lv .badge.today-badge { background: var(--today-tint); color: var(--today); }
 .lv .ledger-timeline .history-event { min-width: 0; }
+.lv .ledger-timeline .history-date strong { font-size: 18px; white-space: nowrap; }
 .lv .ledger-timeline h2 .ledger-link-button { color: var(--accent); }
 .lv .own-balance .big small { margin-inline-start: 4px; font-size: 16px; }
 .lv .own-balance .ledger-entries { width: 100%; border-collapse: collapse; }
 .lv .own-balance .ledger-entries :is(th, td) { padding: 5px 6px; }
-.lv .own-balance .ledger-entries th:first-child { text-align: left; word-break: keep-all; }
+.lv .own-balance .ledger-entries th:first-child { text-align: left; white-space: nowrap; }
 .lv .own-balance .ledger-entries tr > :not(:first-child) { text-align: right; white-space: nowrap; }
 .lv .own-balance .ledger-entries thead th { color: var(--muted); }
 .lv .own-balance .ledger-entries tbody :is(th, td) { background: var(--bg); font-weight: 400; }

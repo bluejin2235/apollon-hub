@@ -248,6 +248,8 @@ export function WeekendReportView(p: {
   onRest: (v: string) => void;
   note: string;
   onNote: (v: string) => void;
+  workPlace: string;
+  onWorkPlace: (v: string) => void;
   hours: number | null;
   saving: boolean;
   error: string | null;
@@ -292,6 +294,10 @@ export function WeekendReportView(p: {
           <label className="stack" style={{ gap: 6 }}>
             <strong className="small">업무 내용</strong>
             <textarea className="field" value={p.note} onChange={(e) => p.onNote(e.target.value)} maxLength={500} />
+          </label>
+          <label className="stack" style={{ gap: 6 }}>
+            <strong className="small">근무 장소</strong>
+            <input className="field" value={p.workPlace} onChange={(e) => p.onWorkPlace(e.target.value)} maxLength={120} />
           </label>
           {p.error ? <p className="warning small">{p.error}</p> : null}
           <div className="actions">

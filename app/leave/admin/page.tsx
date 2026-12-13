@@ -48,7 +48,7 @@ export default function LeaveAdminPage() {
       api<{ sick: Sick[]; limit: number }>("/api/leave/admin/sick"),
       api<{ staff: Staff[] }>("/api/leave/staff")
     ]);
-    if (s.status === 403 || s.status === 401) setDenied(true);
+    if (h.status === 403 || h.status === 401) setDenied(true);
     setHolidays(h.data.holidays ?? []);
     setSick(s.data.sick ?? []);
     setLimit(s.data.limit ?? 60);
