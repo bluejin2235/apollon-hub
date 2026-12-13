@@ -1,29 +1,56 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { Resend } from "resend";
+import { Resend, type CreateEmailOptions } from "resend";
 import { buildHubEmailShell, EMAIL_HEADER_DIGEST, escapeHtml } from "@/lib/mail/hub-email";
 import { MENSTRUAL_PORTIONS, type MenstrualPortion } from "./menstrual";
 
-/**
- * 연차대장 메일. 연차대장이 오픈 전이라 환경 변수 LEAVE_MAIL_LIVE=1 로 켜기 전에는 보내지 않는다 (실수로 직원에게 나가는 것 방지).
- * 보내는 수단은 허브에 이미 쓰는 Resend (RESEND_API_KEY · RESEND_FROM_EMAIL).
- */
-export const leaveMailLive = (): boolean => process.env.LEAVE_MAIL_LIVE === "1" && !!process.env.RESEND_API_KEY && !!process.env.RESEND_FROM_EMAIL;
+export const isLeaveMailPreview = (): boolean => process.env.VERCEL_ENV !== "production";
+export const hasLeaveMailSender = (): boolean => !!process.env.RESEND_API_KEY && !!process.env.RESEND_FROM_EMAIL;
+export const leaveMailLive = (): boolean =>
+  isLeaveMailPreview() || (process.env.LEAVE_MAIL_LIVE === "1" && hasLeaveMailSender());
+
+export type LeaveMailDelivery = { originalName: string; originalTo: string; deliveredTo: string; subject: string };
+const mailTest = new AsyncLocalStorage<{ suffix: string; deliveries: LeaveMailDelivery[] }>();
+
+export async function collectLeaveMailTest(run: () => Promise<void>): Promise<LeaveMailDelivery[]> {
+  const deliveries: LeaveMailDelivery[] = [];
+  await mailTest.run({ suffix: `:시험:${randomUUID()}`, deliveries }, run);
+  return deliveries;
+}
 
 const historyPath = (id: string) => "/leave/annual/history?" + new URLSearchParams({ id });
 const inboxPath = (tab: string, id: string) => "/leave/annual/inbox?" + new URLSearchParams({ tab, id });
 
-export async function sendLeaveMail(to: string, subject: string, title: string, subtitle: string, bodyHtml: string, ctaPath: string, ctaLabel: string): Promise<boolean> {
-  if (!leaveMailLive() || !to) return false;
+type MailRecipient = string | { email: string; name?: string; ceo?: boolean };
+
+export async function sendLeaveMail(recipient: MailRecipient, subject: string, title: string, subtitle: string, bodyHtml: string, ctaPath: string, ctaLabel: string, copies?: Pick<CreateEmailOptions, "cc" | "bcc">): Promise<boolean> {
+  const { email: to, name, ceo } = typeof recipient === "string" ? { email: recipient, name: undefined, ceo: false } : recipient;
+  if (!leaveMailLive() || !hasLeaveMailSender() || !to) return false;
   const base = (process.env.NEXT_PUBLIC_SITE_URL ?? "").replace(/\/$/, "");
   const html = buildHubEmailShell({ headerBg: EMAIL_HEADER_DIGEST, headerLabel: "연차대장", title, subtitle, bodyHtml, cta: { href: `${base}${ctaPath}`, label: ctaLabel } });
-  const { error } = await new Resend(process.env.RESEND_API_KEY as string).emails.send({ from: process.env.RESEND_FROM_EMAIL as string, to, subject, html });
-  return !error;
+  const from = process.env.RESEND_FROM_EMAIL as string;
+  const originalName = name?.trim() || "이름 미등록";
+  const delivery = isLeaveMailPreview() ? {
+    originalName, originalTo: to,
+    deliveredTo: ceo === true ? "tjlee@apollonworks.com" : "apollon@apollonworks.com",
+    subject: `[시험] ${subject}`
+  } : null;
+  const { error } = await new Resend(process.env.RESEND_API_KEY as string).emails.send(delivery ? {
+    from,
+    to: delivery.deliveredTo,
+    subject: delivery.subject,
+    html: `<p>${escapeHtml(`원래 받을 사람: ${originalName} <${to}>`)}</p>\n${html}`
+  } : { ...copies, from, to, subject, html });
+  if (error) return false;
+  if (delivery) mailTest.getStore()?.deliveries.push(delivery);
+  return true;
 }
 
 /** 본인이 병가 증명서를 올리면 대표에게 알린다. */
 export async function notifyCeoCertUploaded(admin: SupabaseClient, id: string, ownerEmail: string, startOn: string, endOn: string): Promise<void> {
   if (!leaveMailLive()) return;
-  const to = await ceoEmail(admin);
+  const to = await ceoRecipient(admin);
   await sendLeaveMail(
     to,
     "[연차대장] 병가 증명서가 올라왔습니다",
@@ -39,7 +66,7 @@ const KIND_MAIL: Record<string, string> = { annual: "연차(종일)", half_am: "
 const fmtMailDate = (d: string): string => `${+d.slice(0, 4)}년 ${+d.slice(5, 7)}월 ${+d.slice(8, 10)}일 ${["일", "월", "화", "수", "목", "금", "토"][new Date(`${d}T00:00:00Z`).getUTCDay()]}요일`;
 const mailRow = (k: string, v: string): string => `<tr><td style="padding:6px 0;color:#5A5353;font-size:14px;">${escapeHtml(k)}</td><td style="padding:6px 0;text-align:right;font-weight:700;font-size:14px;">${escapeHtml(v)}</td></tr>`;
 
-/** 연차·반차가 확정(또는 수정)되면 본인에게 보내는 확인 메일 (시안 08). LEAVE_MAIL_LIVE 전에는 보내지 않는다. */
+/** 연차·반차가 확정(또는 수정)되면 본인에게 보내는 확인 메일 (시안 08). */
 export async function sendLeaveConfirmedMail(
   admin: SupabaseClient,
   userId: string,
@@ -56,19 +83,19 @@ export async function sendLeaveConfirmedMail(
     `<table style="width:100%;border-collapse:collapse;">${mailRow("사용 날짜", period)}${mailRow("연차 종류", KIND_MAIL[p.type] ?? p.type)}${mailRow("사용 일수", `${p.days.toFixed(2)}일`)}${mailRow("현재 남은 연차", `${(p.remainingAfter + p.days).toFixed(2)}일`)}${mailRow("신청 뒤 남는 일수", `${p.remainingAfter.toFixed(2)}일`)}${p.minusDays && p.minusDays > 0 ? mailRow("마이너스 일수", `${p.minusDays.toFixed(2)}일`) : ""}</table>` +
     (p.minusDays && p.minusDays > 0 ? `<p style="font-size:14px;line-height:1.7;margin:12px 0 0;color:#9A421F;">마이너스 ${p.minusDays.toFixed(2)}일은 급여에서 공제될 수 있습니다.</p>` : "") +
     `<p style="font-size:14px;line-height:1.7;margin:12px 0 0;">연차 일정은 노션 통합 캘린더에 등록되었습니다.</p>`;
-  await sendLeaveMail(to, `[연차대장] 연차 ${word}이 확정되었습니다`, `연차 ${word}이 확정되었습니다`, period, body, historyPath(p.id), "내 연차 내역 보기");
+  await sendLeaveMail({ email: to, name: prof?.name }, `[연차대장] 연차 ${word}이 확정되었습니다`, `연차 ${word}이 확정되었습니다`, period, body, historyPath(p.id), "내 연차 내역 보기");
   if (p.minusDays && p.minusDays > 0) await notifyCeoMinus(admin, name, p.id, period, p.minusDays);
 }
 
-async function ceoEmail(admin: SupabaseClient): Promise<string> {
+async function ceoRecipient(admin: SupabaseClient) {
   const { data } = await admin.from("leave_staff").select("user_id").eq("position", "대표").limit(1).maybeSingle();
-  return emailOf(admin, data?.user_id);
+  return { ...await recipientOf(admin, data?.user_id), ceo: true };
 }
 
 export async function notifyCeoMenstrualConfirmed(admin: SupabaseClient, userId: string, date: string, portion: MenstrualPortion): Promise<boolean> {
   if (!leaveMailLive()) return false;
   const [to, { data }] = await Promise.all([
-    ceoEmail(admin),
+    ceoRecipient(admin),
     admin.from("profiles").select("name").eq("id", userId).maybeSingle()
   ]);
   return sendLeaveMail(
@@ -84,7 +111,7 @@ export async function notifyCeoBirthdayRequest(admin: SupabaseClient, ownerId: s
   if (!leaveMailLive()) return;
   const { data: prof } = await admin.from("profiles").select("name").eq("id", ownerId).maybeSingle();
   await sendLeaveMail(
-    await ceoEmail(admin),
+    await ceoRecipient(admin),
     "[연차대장] 생일 반차 예외 신청이 있습니다",
     "생일 반차 예외 신청",
     `${escapeHtml(String(prof?.name ?? ""))}님이 ${escapeHtml(fmtMailDate(startOn))} 오후 생일 반차를 신청했습니다`,
@@ -103,12 +130,12 @@ export async function sendBirthdayDecisionMail(admin: SupabaseClient, userId: st
   const body =
     `<p style="font-size:14px;line-height:1.7;margin:0 0 12px;">${escapeHtml(String(prof?.name ?? ""))}님, 안녕하세요.<br>${escapeHtml(day)} 오후 생일 반차 신청이 ${approved ? "승인되어 확정되었습니다." : "반려되었습니다."}</p>` +
     (approved ? `<p style="font-size:14px;line-height:1.7;margin:0;">연차 일정은 노션 통합 캘린더에 등록되었습니다.</p>` : note ? `<p style="font-size:14px;line-height:1.7;margin:0;">사유: ${escapeHtml(note)}</p>` : "");
-  await sendLeaveMail(to, approved ? "[연차대장] 생일 반차가 승인되었습니다" : "[연차대장] 생일 반차가 반려되었습니다", approved ? "생일 반차 승인" : "생일 반차 반려", day, body, historyPath(id), "내 연차 내역 보기");
+  await sendLeaveMail({ email: to, name: prof?.name }, approved ? "[연차대장] 생일 반차가 승인되었습니다" : "[연차대장] 생일 반차가 반려되었습니다", approved ? "생일 반차 승인" : "생일 반차 반려", day, body, historyPath(id), "내 연차 내역 보기");
 }
 
 /** 마이너스 연차 신청이 확정되면 대표에게 알린다 (순서도 2). */
 async function notifyCeoMinus(admin: SupabaseClient, ownerName: string, id: string, period: string, minusDays: number): Promise<void> {
-  const to = await ceoEmail(admin);
+  const to = await ceoRecipient(admin);
   await sendLeaveMail(
     to,
     "[연차대장] 마이너스 연차 신청이 있습니다",
@@ -129,13 +156,13 @@ export async function sendChangeResultMail(admin: SupabaseClient, userId: string
   const text = result === "changed" ? `${day} 기록의 날짜가 ${newStartOn ? fmtMailDate(newStartOn) : "새 날짜"}로 바뀌었습니다.` : result === "cancelled" ? `${day} 기록이 취소되었습니다.` : `${day} 기록 수정 요청이 반려되었습니다.`;
   const body = `<p style="font-size:14px;line-height:1.7;margin:0 0 12px;">${escapeHtml(String(prof?.name ?? ""))}님, 안녕하세요.<br>${escapeHtml(text)}</p>` + (note ? `<p style="font-size:14px;line-height:1.7;margin:0;">사유: ${escapeHtml(note)}</p>` : "");
   const title = result === "changed" ? "기록 날짜 변경 완료" : result === "cancelled" ? "기록 취소 완료" : "수정 요청 거절";
-  await sendLeaveMail(to, `[연차대장] ${title}`, title, day, body, historyPath(id), "내 연차 내역 보기");
+  await sendLeaveMail({ email: to, name: prof?.name }, `[연차대장] ${title}`, title, day, body, historyPath(id), "내 연차 내역 보기");
 }
 
 /** 지난 휴가를 고쳐 달라는 요청이 오면 대표에게 알린다 (시안 12). */
 export async function notifyCeoChangeRequest(admin: SupabaseClient, ownerName: string, changeId: string, type: string, startOn: string, endOn: string): Promise<void> {
   if (!leaveMailLive()) return;
-  const to = await ceoEmail(admin);
+  const to = await ceoRecipient(admin);
   const period = startOn === endOn ? fmtMailDate(startOn) : `${fmtMailDate(startOn)} ~ ${fmtMailDate(endOn)}`;
   await sendLeaveMail(
     to,
@@ -152,19 +179,26 @@ export async function notifyCeoChangeRequest(admin: SupabaseClient, ownerName: s
 /* ===== 휴일 근무 메일 (시안 06_휴일근무/08) ===== */
 type WeekendRow = { id: string; user_id: string; work_on: string; project: string | null; sv_id: string | null; cd_id?: string | null; reason?: string | null; hours?: number | null; refresh_days?: number | null; expires_on?: string | null };
 
-async function emailOf(admin: SupabaseClient, id: string | null | undefined): Promise<string> {
-  if (!id) return "";
-  const { data: p } = await admin.from("profiles").select("email").eq("id", id).maybeSingle();
-  return String(p?.email ?? "").trim();
+async function recipientOf(admin: SupabaseClient, id: string | null | undefined) {
+  if (!id) return { email: "", name: "" };
+  const { data: p } = await admin.from("profiles").select("email, name").eq("id", id).maybeSingle();
+  return { email: String(p?.email ?? "").trim(), name: String(p?.name ?? "") };
 }
 
 /** 알림 받을 사람: 대표 · 프로젝트 SV · 신청자 소속 조직장 (중복 제거) */
 async function weekendCircle(admin: SupabaseClient, w: WeekendRow) {
   const { data: st } = await admin.from("leave_staff").select("leader_id").eq("user_id", w.user_id).maybeSingle();
   const { data: ceo } = await admin.from("leave_staff").select("user_id").eq("position", "대표");
-  const ceoEmails = new Set((await Promise.all((ceo ?? []).map((row) => emailOf(admin, row.user_id)))).map((email) => email.toLowerCase()).filter(Boolean));
-  const others = await Promise.all([emailOf(admin, w.sv_id), emailOf(admin, w.cd_id), emailOf(admin, st?.leader_id)]);
-  return { ceoEmails, recipients: new Set([...ceoEmails, ...others.map((email) => email.toLowerCase())].filter(Boolean)) };
+  const ceos = await Promise.all((ceo ?? []).map((row) => recipientOf(admin, row.user_id)));
+  const others = await Promise.all([recipientOf(admin, w.sv_id), recipientOf(admin, w.cd_id), recipientOf(admin, st?.leader_id)]);
+  const recipients = new Map<string, { email: string; name: string; ceo: boolean }>();
+  for (const [people, isCeo] of [[ceos, true], [others, false]] as const) {
+    for (const person of people) {
+      const email = person.email.toLowerCase();
+      if (email && !recipients.has(email)) recipients.set(email, { email, name: person.name, ceo: isCeo });
+    }
+  }
+  return recipients;
 }
 
 const weekendRows = (w: WeekendRow, name: string, extra: string[][] = []): string =>
@@ -176,8 +210,8 @@ export async function notifyWeekendRequest(admin: SupabaseClient, w: WeekendRow,
   const { data: prof } = await admin.from("profiles").select("name").eq("id", w.user_id).maybeSingle();
   const name = String(prof?.name ?? "");
   const body = `<p style="font-size:14px;line-height:1.7;margin:0 0 12px;">${escapeHtml(name)} 님이 휴일 근무 사전 신청을 보냈습니다. 대표가 신청을 검토합니다.</p>`;
-  const { ceoEmails, recipients } = await weekendCircle(admin, w);
-  for (const to of recipients) await sendLeaveMail(to, "[연차대장] 휴일 근무 사전 신청 알림", "휴일 근무 사전 신청 알림", fmtMailDate(w.work_on), body + weekendRows(w, name, ceoEmails.has(to) ? [["사유", reason]] : []), ceoEmails.has(to) ? inboxPath("weekendRequest", w.id) : "/leave/annual", ceoEmails.has(to) ? "사전 신청 보기" : "전사 연차대장 보기");
+  const recipients = await weekendCircle(admin, w);
+  for (const to of recipients.values()) await sendLeaveMail(to, "[연차대장] 휴일 근무 사전 신청 알림", "휴일 근무 사전 신청 알림", fmtMailDate(w.work_on), body + weekendRows(w, name, to.ceo ? [["사유", reason]] : []), to.ceo ? inboxPath("weekendRequest", w.id) : "/leave/annual", to.ceo ? "사전 신청 보기" : "전사 연차대장 보기");
 }
 
 /** 대표가 사전 신청을 처리하면 신청자 · SV · 조직장 · 대표에게 결과를 알린다. */
@@ -187,14 +221,14 @@ export async function sendWeekendDecisionMail(admin: SupabaseClient, w: WeekendR
   const name = String(prof?.name ?? "");
   const body = (privateDetails: boolean) => `<p style="font-size:14px;line-height:1.7;margin:0 0 12px;">신청자와 SV·CD·조직장에게 사전 신청 결과를 알려드립니다.</p>${weekendRows(w, name, [["결과", approved ? "승인됨" : "반려됨"], ...(approved ? [["안내", "승인된 날짜에 휴일 근무를 진행해 주세요."]] : note && privateDetails ? [["반려 사유", note]] : [])])}`;
   const owner = String(prof?.email ?? "").trim().toLowerCase();
-  const { ceoEmails, recipients } = await weekendCircle(admin, w);
-  if (owner) recipients.add(owner);
-  for (const addr of recipients) await sendLeaveMail(addr, "[연차대장] 휴일 근무 사전 신청 결과", "휴일 근무 사전 신청 결과", fmtMailDate(w.work_on), body(addr === owner || ceoEmails.has(addr)), addr === owner ? historyPath(w.id) : ceoEmails.has(addr) ? inboxPath("weekendRequest", w.id) : "/leave/annual", addr === owner || ceoEmails.has(addr) ? "신청 결과 보기" : "전사 연차대장 보기");
+  const recipients = await weekendCircle(admin, w);
+  if (owner && !recipients.has(owner)) recipients.set(owner, { email: owner, name, ceo: false });
+  for (const [addr, recipient] of recipients) await sendLeaveMail(recipient, "[연차대장] 휴일 근무 사전 신청 결과", "휴일 근무 사전 신청 결과", fmtMailDate(w.work_on), body(addr === owner || recipient.ceo), addr === owner ? historyPath(w.id) : recipient.ceo ? inboxPath("weekendRequest", w.id) : "/leave/annual", addr === owner || recipient.ceo ? "신청 결과 보기" : "전사 연차대장 보기");
 }
 
 /** 근무일 다음 날까지 보고가 없으면 본인에게 보고를 요청한다 (크론). */
 export async function sendWeekendReportRequest(admin: SupabaseClient, w: WeekendRow): Promise<boolean> {
-  const to = await emailOf(admin, w.user_id);
+  const to = await recipientOf(admin, w.user_id);
   const body = `<p style="font-size:14px;line-height:1.7;margin:0 0 12px;">휴일 근무 다음 날까지 보고가 접수되지 않아 안내드립니다.</p>${weekendRows(w, "", [["보고할 내용", "실제 근무 시간과 업무 내용"]]).replace(mailRow("신청자", ""), "")}`;
   return sendLeaveMail(to, "[연차대장] 휴일 근무 보고 요청", "휴일 근무 보고 요청", fmtMailDate(w.work_on), body, historyPath(w.id), "보고하기");
 }
@@ -202,7 +236,7 @@ export async function sendWeekendReportRequest(admin: SupabaseClient, w: Weekend
 /** 대표가 보고를 승인하면 리프레시 부여 결과를, 반려하면 사유를 신청자에게 알린다. */
 export async function sendWeekendReportResultMail(admin: SupabaseClient, w: WeekendRow & { recognized_hours?: number }, approved: boolean, note: string | null): Promise<void> {
   if (!leaveMailLive()) return;
-  const to = await emailOf(admin, w.user_id);
+  const to = await recipientOf(admin, w.user_id);
   const days = Number(w.refresh_days ?? 0);
   const reported = w.hours ?? 0;
   const recognized = w.recognized_hours ?? reported;
@@ -216,19 +250,22 @@ export async function sendWeekendReportResultMail(admin: SupabaseClient, w: Week
 /** 같은 키의 메일은 한 번만 보낸다. 처음 잡으면 true. 표가 아직 없거나 실패하면 false(보내지 않음). */
 /** 발송이 실패했으면 키를 풀어 다음 실행에서 다시 보낼 수 있게 한다. */
 export async function releaseMail(admin: SupabaseClient, key: string): Promise<void> {
-  await admin.from("leave_mail_log").delete().eq("key", key);
+  await admin.from("leave_mail_log").delete().eq("key", mailClaimKey(key));
 }
 
+const mailClaimKey = (key: string): string =>
+  isLeaveMailPreview() ? key + (mailTest.getStore()?.suffix ?? ":시험") : key;
+
 export async function claimMail(admin: SupabaseClient, key: string): Promise<boolean> {
-  const { error } = await admin.from("leave_mail_log").insert({ key });
+  const { error } = await admin.from("leave_mail_log").insert({ key: mailClaimKey(key) });
   return !error;
 }
 
 /** 리프레시 만료 30일 전에 해당 휴일 근무 건의 소유자에게 안내한다. */
 export async function sendRefreshExpiryMail(admin: SupabaseClient, notice: { id: string; userId: string; expiresOn: string; remaining: number }): Promise<boolean> {
   if (!leaveMailLive()) return false;
-  const to = await emailOf(admin, notice.userId);
-  if (!to) return false;
+  const to = await recipientOf(admin, notice.userId);
+  if (!to.email) return false;
   const key = `refresh-expiry:${notice.id}:${notice.expiresOn}`;
   if (!(await claimMail(admin, key))) return false;
 

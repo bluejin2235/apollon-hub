@@ -3,6 +3,18 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { fmtDays } from "@/lib/leave/format";
+import type { LeaveMailDelivery } from "@/lib/leave/mail";
+
+const mailJobs: Record<string, string> = {
+  "leave-refresh-expiry": "리프레시 만료 안내",
+  "leave-sick-cert": "병가 증명서 요청",
+  "leave-weekend-report": "휴일 근무 보고 요청",
+  "leave-promotion": "연차 사용 촉진"
+};
+type MailTestResult = {
+  sent: number;
+  results: { job: string; targets?: number; sent: number; deliveries: LeaveMailDelivery[]; error?: string }[];
+};
 
 type Holiday = { holiday_on: string; label: string; days: number; kind: "public" | "company" };
 type Sick = {
@@ -47,6 +59,11 @@ export default function LeaveAdminPage() {
   const [preview, setPreview] = useState<string | null>(null);
   const [manWho, setManWho] = useState("");
   const [manDays, setManDays] = useState("");
+  const [mailTestAllowed, setMailTestAllowed] = useState(false);
+  const [mailJob, setMailJob] = useState("all");
+  const [mailBusy, setMailBusy] = useState(false);
+  const [mailError, setMailError] = useState("");
+  const [mailResult, setMailResult] = useState<MailTestResult | null>(null);
 
   const load = useCallback(async () => {
     const [h, s, st] = await Promise.all([
@@ -59,12 +76,31 @@ export default function LeaveAdminPage() {
     setSick(s.data.sick ?? []);
     setLimit(s.data.limit ?? 60);
     setStaff(st.data.staff ?? []);
+    setMailTestAllowed(st.ok && process.env.LEAVE_CLIENT_VERCEL_ENV !== "production");
     setStaffError(st.ok ? "" : st.data.error ?? "직원 목록을 불러오지 못했습니다.");
   }, []);
   useEffect(() => { void load(); }, [load]);
 
   if (denied) return <p className="text-sm text-slate-500">대표만 볼 수 있는 화면입니다.</p>;
 
+  async function runMailTest() {
+    setMailBusy(true);
+    setMailError("");
+    setMailResult(null);
+    try {
+      const r = await api<MailTestResult & { error?: string }>("/api/leave/admin/mail-test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ job: mailJob })
+      });
+      if (r.ok) setMailResult(r.data);
+      else setMailError(r.data.error ?? "시험 메일을 보내지 못했습니다.");
+    } catch {
+      setMailError("시험 메일 결과를 불러오지 못했습니다.");
+    } finally {
+      setMailBusy(false);
+    }
+  }
   async function addHoliday() {
     const r = await send("/api/leave/admin/holidays", "POST", { holidayOn: hOn, label: hLabel, days: hKind === "public" ? 1 : Number(hDays), kind: hKind });
     setMsg(r.ok ? (hKind === "public" ? "법정 공휴일을 등록했습니다. 그날은 연차로 세지 않습니다." : "전사연휴를 등록했습니다. 전원 연차에서 자동으로 빠집니다.") : String(r.data.error ?? "실패"));
@@ -129,6 +165,40 @@ export default function LeaveAdminPage() {
         <Link href="/leave" className="text-xs text-blue-600 underline">← 연차대장</Link>
       </div>
       {msg ? <p className="whitespace-pre-line rounded-lg bg-slate-100 px-3 py-2 text-sm text-slate-700">{msg}</p> : null}
+
+        {mailTestAllowed && <section className="rounded-xl border border-slate-200 bg-white p-4">
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="grid gap-1 text-sm">시험 메일 종류
+              <select className={input} value={mailJob} disabled={mailBusy} onChange={(e) => setMailJob(e.target.value)}>
+                <option value="all">전체</option>
+                {Object.entries(mailJobs).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+              </select>
+            </label>
+            <button type="button" className="rounded-lg bg-slate-900 px-3 py-2 text-sm text-white disabled:opacity-50" disabled={mailBusy} onClick={runMailTest}>
+              {mailBusy ? "시험 메일 보내는 중…" : "시험 메일 지금 보내기"}
+            </button>
+          </div>
+          {mailError && <p role="alert" className="mt-2 text-sm text-red-700">{mailError}</p>}
+          {mailResult && <div className="mt-3 space-y-2 overflow-x-auto text-sm">
+            <p role="status">총 {mailResult.sent}건 발송</p>
+            <ul className="space-y-1">
+              {mailResult.results.map((result) => <li key={result.job}>
+                {mailJobs[result.job]} · {result.targets === undefined ? "" : `대상 ${result.targets}건 · `}발송 {result.sent}건
+                {result.error && <span className="text-red-700"> · {result.error}</span>}
+              </li>)}
+            </ul>
+            {mailResult.sent > 0 && <table className="w-full text-left">
+              <thead><tr><th scope="col">제목</th><th scope="col">원래 받을 사람</th><th scope="col">시험 수신자</th></tr></thead>
+              <tbody>{mailResult.results.flatMap((result) => result.deliveries.map((delivery, index) => (
+                <tr key={`${result.job}:${index}`} className="border-t border-slate-200">
+                  <td className="py-2 pr-3">{delivery.subject}</td>
+                  <td className="py-2 pr-3">{delivery.originalName} &lt;{delivery.originalTo}&gt;</td>
+                  <td className="py-2">{delivery.deliveredTo}</td>
+                </tr>
+              )))}</tbody>
+            </table>}
+          </div>}
+        </section>}
 
       <section className="rounded-xl border border-slate-200 bg-white p-4">
         <h2 className="text-sm font-bold">직원 관리</h2>
