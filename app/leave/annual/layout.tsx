@@ -16,7 +16,7 @@ export default function AnnualLayout({ children }: { children: ReactNode }) {
   return (
     <>
       <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.css" />
-      <AnnualProvider loadTeam={path === "/leave/annual"}>
+      <AnnualProvider loadTeam={path === "/leave/annual"} loadHistory={active === "history"}>
         {(ctx) => (
           <div className="lv">
             <div className="flex w-full flex-1 flex-col">
@@ -29,6 +29,11 @@ export default function AnnualLayout({ children }: { children: ReactNode }) {
                   <p role="alert">{ctx.error}</p>
                   <div><button type="button" className="btn alt" onClick={() => void ctx.reload()}>다시 불러오기</button></div>
                 </div>
+              ) : active === "history" ? (
+                <Shell active={active} data={ctx.data} crumb={ctx.crumb}>
+                  {ctx.data ? null : <p className="muted" role="status">불러오는 중</p>}
+                  {children}
+                </Shell>
               ) : !ctx.data ? (
                 <div className="stack" style={{ margin: 40 }}>
                   <p className="muted" role="status">불러오는 중</p>

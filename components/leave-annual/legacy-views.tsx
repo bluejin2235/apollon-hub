@@ -4,12 +4,13 @@ import { fetchReadJson } from "@/components/leave-annual/fetch-timeout";
 import { useEffect, useState } from "react";
 import { formatLegacyCheckNote, type LegacyDaily, type LegacyRefreshRow, type LegacyResponse, type PublicLegacyResponse, type LegacyYear } from "@/lib/leave/legacy";
 
-export function useLegacyRecords<T extends LegacyResponse | PublicLegacyResponse = LegacyResponse>(userId = "") {
+export function useLegacyRecords<T extends LegacyResponse | PublicLegacyResponse = LegacyResponse>(userId = "", enabled = true) {
   const [result, setResult] = useState<{ userId: string; data: T | null }>();
   const [attempt, setAttempt] = useState(0);
   const [people, setPeople] = useState<LegacyResponse["people"]>();
 
   useEffect(() => {
+    if (!enabled) return;
     const controller = new AbortController();
     const query = userId ? `?userId=${encodeURIComponent(userId)}` : "";
     async function load() {
@@ -27,7 +28,7 @@ export function useLegacyRecords<T extends LegacyResponse | PublicLegacyResponse
     }
     void load();
     return () => controller.abort();
-  }, [userId, attempt]);
+  }, [userId, attempt, enabled]);
 
   return { record: result?.userId === userId ? result.data : undefined, people, retry: () => { setResult(undefined); setAttempt((value) => value + 1); } };
 }

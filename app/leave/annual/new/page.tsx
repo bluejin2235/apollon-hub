@@ -34,19 +34,19 @@ function Wizard() {
   const [ym, setYm] = useState<[number, number] | null>(null);
   const { pending: saving, run } = useSubmitLock();
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<{ id: string; cost: number; before: number; notion: "created" | "failed"; mail: "sent" | "off" } | null>(null);
+  const [result, setResult] = useState<{ id: string; cost: number; before: number; notion: "created" | "skipped" | "failed"; mail: "sent" | "off" } | null>(null);
   const [loadedEdit, setLoadedEdit] = useState(false);
   const [agreed, setAgreed] = useState(false);
   const [bDate, setBDate] = useState<string | null>(null);
   const [bReason, setBReason] = useState("");
-  const [bResult, setBResult] = useState<{ id: string; date: string; reason: string; pending: boolean; mail: "sent" | "off"; notion: "created" | "failed" } | null>(null);
+  const [bResult, setBResult] = useState<{ id: string; date: string; reason: string; pending: boolean; mail: "sent" | "off"; notion: "created" | "skipped" | "failed" } | null>(null);
   const [cRow, setCRow] = useState<CongratsRow | null>(null);
   const [cEvent, setCEvent] = useState<string | null>(null);
   const [cBirthEvent, setCBirthEvent] = useState("");
   const [cBirthStart, setCBirthStart] = useState("");
   const [cWant, setCWant] = useState(1);
   const [birthLookup, setBirthLookup] = useState<{ event: string; used: { count: number; days: number } | null } | null>(null);
-  const [cResult, setCResult] = useState<{ row: CongratsRow; startOn: string; endOn: string; days: number; notion: "created" | "failed"; mail: "sent" | "off" } | null>(null);
+  const [cResult, setCResult] = useState<{ row: CongratsRow; startOn: string; endOn: string; days: number; notion: "created" | "skipped" | "failed"; mail: "sent" | "off" } | null>(null);
   const [sKind, setSKind] = useState<"sick_work" | "sick_other">("sick_other");
   const [sStart, setSStart] = useState<string | null>(null);
   const [sEnd, setSEnd] = useState<string | null>(null);
@@ -213,10 +213,10 @@ function Wizard() {
     const base = editId ? { id: editId, leaveType: kind, startOn: start, endOn: endEff } : { leaveType: kind, startOn: start, endOn: endEff };
     const body = minusDays > 0 && agreed ? { ...base, negativeConsent: true } : base;
     const res = await fetch("/api/leave/requests", { method: editId ? "PATCH" : "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    const d = (await res.json().catch(() => ({}))) as { error?: string; id?: string; days?: number; notion?: "created" | "failed"; mail?: "sent" | "off" };
+    const d = (await res.json().catch(() => ({}))) as { error?: string; id?: string; days?: number; notion?: "created" | "skipped" | "failed"; mail?: "sent" | "off" };
     if (!res.ok) return setError(d.error ?? "확정하지 못했습니다");
     const savedBefore = before;
-    setResult({ id: String(d.id), cost: Number(d.days ?? cost), before: savedBefore, notion: d.notion ?? "created", mail: d.mail ?? "off" });
+    setResult({ id: String(d.id), cost: Number(d.days ?? cost), before: savedBefore, notion: d.notion ?? "skipped", mail: d.mail ?? "off" });
     setStep("done");
     void reload(true);
   }
@@ -250,9 +250,9 @@ function Wizard() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ leaveType: "birthday_half", startOn: date, endOn: date, ...(reason ? { reason } : {}) })
     });
-    const d = (await res.json().catch(() => ({}))) as { id?: string; error?: string; pending?: boolean; mail?: "sent" | "off"; notion?: "created" | "failed" };
+    const d = (await res.json().catch(() => ({}))) as { id?: string; error?: string; pending?: boolean; mail?: "sent" | "off"; notion?: "created" | "skipped" | "failed" };
     if (!res.ok) return setError(d.error ?? "신청하지 못했습니다");
-    setBResult({ id: d.id ?? "", date, reason, pending: !!d.pending, mail: d.mail ?? "off", notion: d.notion ?? "failed" });
+    setBResult({ id: d.id ?? "", date, reason, pending: !!d.pending, mail: d.mail ?? "off", notion: d.notion ?? "skipped" });
     setStep("bdone");
     void reload(true);
   }
@@ -272,9 +272,9 @@ function Wizard() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ leaveType: "congrats", congratsKind: row.kind, eventOn, ...(startOn ? { startOn } : {}), ...(wantDays ? { wantDays } : {}) })
     });
-    const d = (await res.json().catch(() => ({}))) as { error?: string; days?: number; startOn?: string; endOn?: string; notion?: "created" | "failed"; mail?: "sent" | "off" };
+    const d = (await res.json().catch(() => ({}))) as { error?: string; days?: number; startOn?: string; endOn?: string; notion?: "created" | "skipped" | "failed"; mail?: "sent" | "off" };
     if (!res.ok) return setError(d.error ?? "신청하지 못했습니다");
-    setCResult({ row, startOn: String(d.startOn), endOn: String(d.endOn), days: Number(d.days ?? row.days), notion: d.notion ?? "created", mail: d.mail ?? "off" });
+    setCResult({ row, startOn: String(d.startOn), endOn: String(d.endOn), days: Number(d.days ?? row.days), notion: d.notion ?? "skipped", mail: d.mail ?? "off" });
     setStep("cdone");
   }
   const cRange = (() => {

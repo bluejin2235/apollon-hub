@@ -367,7 +367,7 @@ export async function POST(request: NextRequest) {
   if (needsApproval) {
     // 대표 승인 전에는 확정이 아니다: 노션·확인 메일 없이 대표에게 승인 요청 메일만 (3-1)
     await notifyCeoBirthdayRequest(gate.admin, targetId, String(row.id), startOn, reason ?? "").catch(() => undefined);
-    return NextResponse.json({ ok: true, id: row.id, days, startOn, endOn, warnNegative: false, pending: true, notion: "created", mail: leaveMailLive() ? "sent" : "off" });
+    return NextResponse.json({ ok: true, id: row.id, days, startOn, endOn, warnNegative: false, pending: true, notion: "skipped", mail: leaveMailLive() ? "sent" : "off" });
   }
 
   // 노션 일정 (실패해도 신청은 확정. 나중에 다시 보낼 수 있게 notion_page_id 가 비어 있음으로 남는다)
@@ -375,11 +375,11 @@ export async function POST(request: NextRequest) {
   if (type === "birthday_half") {
     const confirmedDays = days;
     if (leaveMailLive()) {
-      after(() => mailConfirmed(gate.admin, targetId, String(row.id), type, startOn, endOn, confirmedDays, false, warnNegative));
+      after(() => mailConfirmed(gate.admin, targetId, String(row.id), type, startOn, endOn, confirmedDays, false, notion, warnNegative));
     }
     return NextResponse.json({ ok: true, id: row.id, days, startOn, endOn, warnNegative, notion });
   }
-  await mailConfirmed(gate.admin, targetId, String(row.id), type, startOn, endOn, days, false, warnNegative);
+  await mailConfirmed(gate.admin, targetId, String(row.id), type, startOn, endOn, days, false, notion, warnNegative);
   return NextResponse.json({ ok: true, id: row.id, days, startOn, endOn, warnNegative, notion, mail: leaveMailLive() ? "sent" : "off" });
 }
 
@@ -405,14 +405,16 @@ async function accrualViolation(admin: SupabaseClient, userId: string, hire: str
   }
   return null;
 }
-async function createNotionEvent(admin: SupabaseClient, targetId: string, email: string | null | undefined, type: LeaveType, startOn: string, endOn: string, rowId: string): Promise<"created" | "failed"> {
+async function createNotionEvent(admin: SupabaseClient, targetId: string, email: string | null | undefined, type: LeaveType, startOn: string, endOn: string, rowId: string): Promise<"created" | "skipped" | "failed"> {
+  const sink = getCalendarSink();
+  if (sink.mode !== "notion") return "skipped";
   try {
     const [{ data: staff }, { data: prof }] = await Promise.all([
       admin.from("leave_staff").select("notion_user_id").eq("user_id", targetId).maybeSingle(),
       admin.from("profiles").select("name").eq("id", targetId).maybeSingle()
     ]);
     const name = String(prof?.name ?? email?.split("@")[0] ?? "");
-    const r = await getCalendarSink().create({
+    const r = await sink.create({
       title: `${name} ${LEAVE_TYPE_LABEL[type]}`,
       start: startOn,
       end: endOn,
@@ -422,7 +424,10 @@ async function createNotionEvent(admin: SupabaseClient, targetId: string, email:
     await admin.from("leave_requests").update({ notion_page_id: r.pageId }).eq("id", rowId);
     // 일정을 만드는 사이에 취소됐으면 방금 만든 일정을 바로 거둔다
     const { data: now } = await admin.from("leave_requests").select("status").eq("id", rowId).maybeSingle();
-    if (now?.status === "cancelled") await getCalendarSink().cancel(r.pageId).catch(() => undefined);
+    if (now?.status === "cancelled") {
+      await sink.cancel(r.pageId).catch(() => undefined);
+      return "skipped";
+    }
     return "created";
   } catch {
     return "failed";
@@ -430,13 +435,13 @@ async function createNotionEvent(admin: SupabaseClient, targetId: string, email:
 }
 
 /** 본인 확인 메일 (연차·반차·생일 반차만). 실패해도 신청은 그대로. */
-async function mailConfirmed(admin: SupabaseClient, targetId: string, id: string, type: LeaveType, startOn: string, endOn: string, days: number, edited: boolean, minus = false): Promise<void> {
+async function mailConfirmed(admin: SupabaseClient, targetId: string, id: string, type: LeaveType, startOn: string, endOn: string, days: number, edited: boolean, notion: "created" | "skipped" | "failed", minus = false): Promise<void> {
   if (!leaveMailLive()) return;
   if (!(type === "annual" || type === "half_am" || type === "half_pm" || type === "birthday_half")) return;
   try {
     const ledger = await loadLedger(admin, targetId, kstToday()).catch(() => null);
     const remainingAfter = ledger?.totalRemaining ?? 0;
-    await sendLeaveConfirmedMail(admin, targetId, { id, type, startOn, endOn, days, remainingAfter, edited, minusDays: minus && remainingAfter < 0 ? Math.round(-remainingAfter * 100) / 100 : 0 });
+    await sendLeaveConfirmedMail(admin, targetId, { id, type, startOn, endOn, days, remainingAfter, edited, notion, minusDays: minus && remainingAfter < 0 ? Math.round(-remainingAfter * 100) / 100 : 0 });
   } catch {
     /* 메일 실패는 신청을 막지 않는다 */
   }
@@ -574,7 +579,7 @@ export async function PATCH(request: NextRequest) {
 
   const earliest = cur.start_on < startOn ? cur.start_on : startOn;
   if (annualDays !== null && earliest < `${today.slice(0, 4)}-01-01`) await recalcCarryAfter(admin, targetId, earliest, today);
-  let notion: "created" | "failed" | undefined;
+  let notion: "created" | "skipped" | "failed" = "skipped";
   if (kind !== "menstrual" && cur.status === "confirmed") {
     if (!kind.startsWith("sick")) {
       if (cur.notion_page_id) await getCalendarSink().cancel(cur.notion_page_id).catch(() => undefined);
@@ -583,7 +588,7 @@ export async function PATCH(request: NextRequest) {
       const names = await admin.from("profiles").select("name").eq("id", targetId).maybeSingle();
       await getCalendarSink().update(cur.notion_page_id, { title: `${names.data?.name ?? ""} ${LEAVE_TYPE_LABEL[kind]}`, start: startOn, end: endOn, leaveType: kind }).catch(() => undefined);
     }
-    await mailConfirmed(admin, targetId, id, kind, startOn, endOn, days, true, warnNegative);
+    await mailConfirmed(admin, targetId, id, kind, startOn, endOn, days, true, notion, warnNegative);
   }
   return NextResponse.json({ ok: true, id, days, startOn, endOn, warnNegative, notion, mail: leaveMailLive() ? "sent" : "off" });
 }

@@ -70,7 +70,7 @@ const mailRow = (k: string, v: string): string => `<tr><td style="padding:6px 0;
 export async function sendLeaveConfirmedMail(
   admin: SupabaseClient,
   userId: string,
-  p: { id: string; type: string; startOn: string; endOn: string; days: number; remainingAfter: number; edited?: boolean; minusDays?: number }
+  p: { id: string; type: string; startOn: string; endOn: string; days: number; remainingAfter: number; notion: "created" | "skipped" | "failed"; edited?: boolean; minusDays?: number }
 ): Promise<void> {
   if (!leaveMailLive()) return;
   const { data: prof } = await admin.from("profiles").select("name, email").eq("id", userId).maybeSingle();
@@ -82,7 +82,7 @@ export async function sendLeaveConfirmedMail(
     `<p style="font-size:14px;line-height:1.7;margin:0 0 12px;">${escapeHtml(name)}님, 안녕하세요.<br>${p.edited ? "수정하신" : "신청하신"} 연차가 확정되어 안내드립니다.</p>` +
     `<table style="width:100%;border-collapse:collapse;">${mailRow("사용 날짜", period)}${mailRow("연차 종류", KIND_MAIL[p.type] ?? p.type)}${mailRow("사용 일수", `${p.days.toFixed(2)}일`)}${mailRow("현재 남은 연차", `${(p.remainingAfter + p.days).toFixed(2)}일`)}${mailRow("신청 뒤 남는 일수", `${p.remainingAfter.toFixed(2)}일`)}${p.minusDays && p.minusDays > 0 ? mailRow("마이너스 일수", `${p.minusDays.toFixed(2)}일`) : ""}</table>` +
     (p.minusDays && p.minusDays > 0 ? `<p style="font-size:14px;line-height:1.7;margin:12px 0 0;color:#9A421F;">마이너스 ${p.minusDays.toFixed(2)}일은 급여에서 공제될 수 있습니다.</p>` : "") +
-    `<p style="font-size:14px;line-height:1.7;margin:12px 0 0;">연차 일정은 노션 통합 캘린더에 등록되었습니다.</p>`;
+    `<p style="font-size:14px;line-height:1.7;margin:12px 0 0;">${calendarRegistrationMessage(p.notion)}</p>`;
   await sendLeaveMail({ email: to, name: prof?.name }, `[연차대장] 연차 ${word}이 확정되었습니다`, `연차 ${word}이 확정되었습니다`, period, body, historyPath(p.id), "내 연차 내역 보기");
   if (p.minusDays && p.minusDays > 0) await notifyCeoMinus(admin, name, p.id, period, p.minusDays);
 }
@@ -122,15 +122,21 @@ export async function notifyCeoBirthdayRequest(admin: SupabaseClient, ownerId: s
 }
 
 /** 대표가 생일 반차 예외를 승인·반려하면 본인에게 알린다 (순서도 3-1). */
-export async function sendBirthdayDecisionMail(admin: SupabaseClient, userId: string, id: string, startOn: string, approved: boolean, note: string | null): Promise<void> {
+export async function sendBirthdayDecisionMail(admin: SupabaseClient, userId: string, id: string, startOn: string, approved: boolean, note: string | null, notion: "created" | "skipped" | "failed"): Promise<void> {
   if (!leaveMailLive()) return;
   const { data: prof } = await admin.from("profiles").select("name, email").eq("id", userId).maybeSingle();
   const to = String(prof?.email ?? "");
   const day = fmtMailDate(startOn);
   const body =
     `<p style="font-size:14px;line-height:1.7;margin:0 0 12px;">${escapeHtml(String(prof?.name ?? ""))}님, 안녕하세요.<br>${escapeHtml(day)} 오후 생일 반차 신청이 ${approved ? "승인되어 확정되었습니다." : "반려되었습니다."}</p>` +
-    (approved ? `<p style="font-size:14px;line-height:1.7;margin:0;">연차 일정은 노션 통합 캘린더에 등록되었습니다.</p>` : note ? `<p style="font-size:14px;line-height:1.7;margin:0;">사유: ${escapeHtml(note)}</p>` : "");
+    (approved ? `<p style="font-size:14px;line-height:1.7;margin:0;">${calendarRegistrationMessage(notion)}</p>` : note ? `<p style="font-size:14px;line-height:1.7;margin:0;">사유: ${escapeHtml(note)}</p>` : "");
   await sendLeaveMail({ email: to, name: prof?.name }, approved ? "[연차대장] 생일 반차가 승인되었습니다" : "[연차대장] 생일 반차가 반려되었습니다", approved ? "생일 반차 승인" : "생일 반차 반려", day, body, historyPath(id), "내 연차 내역 보기");
+}
+
+function calendarRegistrationMessage(notion: "created" | "skipped" | "failed"): string {
+  if (notion === "created") return "연차 일정은 노션 통합 캘린더에 등록되었습니다.";
+  if (notion === "skipped") return "노션 등록은 오픈 뒤";
+  return "노션 등록에 실패했습니다. 대표에게 알려 주세요.";
 }
 
 /** 마이너스 연차 신청이 확정되면 대표에게 알린다 (순서도 2). */

@@ -22,8 +22,8 @@ const Title = ({ h, p }: { h: string; p?: string }) => (
     </div>
   </div>
 );
-const FlowSteps = ({ names, at }: { names: string[]; at: number }) => (
-  <div className="steps" aria-label="신청 진행">
+const FlowSteps = ({ names, at, detail }: { names: string[]; at: number; detail?: boolean }) => (
+  <div className={detail ? "steps weekend-detail-steps" : "steps"} aria-label="신청 진행">
     {names.map((n, i) => (
       <span key={n} style={{ display: "contents" }}>
         {i > 0 ? <span className="line" /> : null}
@@ -370,7 +370,7 @@ export function WeekendHistory({ items, today, ceo = false, onCancel, onReport, 
             {embedded && rejection ? <p className="notice warn">{rejection}</p> : null}
             {embedded && w.work_note ? <p className="private-reason">{w.work_note}</p> : null}
             {w.work_place ? <p className="small">근무 장소 · {w.work_place}</p> : null}
-            {embedded ? <FlowSteps names={["사전 신청", "승인(반려 시 재신청)", "근무", "보고", "확인(반려 시 재보고)"]} at={rejected ? 1 : at} /> : rejected ? null : (
+            {embedded ? <FlowSteps detail names={["사전 신청", "승인(반려 시 재신청)", "근무", "보고", "확인(반려 시 재보고)"]} at={rejected ? 1 : at} /> : rejected ? null : (
               <ol className="flow complete stage-list">
                 {WSTEPS.map((n, i) => (
                   <li key={n + i} data-state={i < at ? "done" : i === at ? "current" : ""}>

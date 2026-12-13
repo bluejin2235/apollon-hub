@@ -9,10 +9,11 @@
 }
 
 @media (max-width: 767px) {
-  .leave-projects :is(button, a, select, input), .project-create-dialog :is(button, select, input) { min-height: 44px; min-width: 44px; }
+  .leave-projects :is(button, a, select, input) { min-height: 44px; min-width: 44px; }
   .leave-projects nav a { display: inline-flex; align-items: center; }
 }
-.project-create-dialog { overscroll-behavior: contain; }
+.project-create-dialog, .project-confirm-dialog { overscroll-behavior: contain; }
+:is(.project-create-dialog, .project-confirm-dialog) :is(button, select, input) { min-height: 44px; min-width: 44px; }
 
 .project-list th[scope="row"] { overflow-wrap: anywhere; word-break: keep-all; }
 

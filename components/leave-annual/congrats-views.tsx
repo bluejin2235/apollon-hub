@@ -274,7 +274,7 @@ export function BirthSpouseView({
 }
 
 /* ===== 03 완료 ===== */
-export function CongratsDoneView({ row, startOn, endOn, days, notion, mail }: { row: CongratsRow; startOn: string; endOn: string; days: number; notion: "created" | "failed"; mail: "sent" | "off" }) {
+export function CongratsDoneView({ row, startOn, endOn, days, notion, mail }: { row: CongratsRow; startOn: string; endOn: string; days: number; notion: "created" | "skipped" | "failed"; mail: "sent" | "off" }) {
   const sent = mail === "sent";
   return (
     <>
@@ -301,7 +301,7 @@ export function CongratsDoneView({ row, startOn, endOn, days, notion, mail }: { 
             <Mark name="calendar" tone={notion === "created" ? "good" : "warn"} />
             <div>
               <h3>노션 통합 캘린더 등록</h3>
-              <span className={`${notion === "created" ? "success" : "warning"} small`}>{notion === "created" ? "등록됨" : "등록 대기 (확정은 끝났습니다)"}</span>
+              <span className={`${notion === "created" ? "success" : "warning"} small`}>{notion === "created" ? "등록됨" : "노션 등록은 오픈 뒤"}</span>
             </div>
           </li>
           <li>

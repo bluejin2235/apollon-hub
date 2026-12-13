@@ -195,9 +195,15 @@ async function loadRequestDays(admin: SupabaseClient, target: string, privateVie
 }
 
 /** 지난 연도 화면 자료 (API 와 미리보기가 같이 쓴다). 직원이 아니면 null. */
-export async function buildLegacyResponse(admin: SupabaseClient, target: string, ceo: boolean, privateView: boolean): Promise<LegacyResponse | PublicLegacyResponse | null> {
+export async function buildLegacyResponse(admin: SupabaseClient, target: string, ceo: boolean, privateView: boolean, asOf = kstToday(), ledgerPromise = loadLedger(admin, target, asOf, { includeRequestDetails: true })): Promise<LegacyResponse | PublicLegacyResponse | null> {
   const staff = admin.from("leave_staff").select("user_id, dept, position, hire_date");
-  const staffQ = await (ceo ? staff : staff.eq("user_id", target));
+  const [staffQ, years, ledger, requestDaysByYear, weekend] = await Promise.all([
+    ceo ? staff : staff.eq("user_id", target),
+    loadLegacyYears(admin, target),
+    ledgerPromise.catch(() => null),
+    loadRequestDays(admin, target, privateView),
+    admin.from("leave_weekend_work").select("*").eq("user_id", target).eq("status", "done").gte("work_on", "2021-01-01").order("work_on")
+  ]);
   if (staffQ.error) throw staffQ.error;
   const names = await nameMap(admin, (staffQ.data ?? []).map((s) => String(s.user_id)));
   const all: LegacyPerson[] = (staffQ.data ?? [])
@@ -213,14 +219,7 @@ export async function buildLegacyResponse(admin: SupabaseClient, target: string,
   if (!person) return null;
 
   // 올해: 지금 원장에서 읽은 요약 (과거 연도와 같은 모양으로 맞춘다)
-  const asOf = kstToday();
   const thisYear = Number(asOf.slice(0, 4));
-  const [years, ledger, requestDaysByYear, weekend] = await Promise.all([
-    loadLegacyYears(admin, target),
-    loadLedger(admin, target, asOf, { includeRequestDetails: true }).catch(() => null),
-    loadRequestDays(admin, target, privateView),
-    admin.from("leave_weekend_work").select("*").eq("user_id", target).eq("status", "done").gte("work_on", "2021-01-01").order("work_on")
-  ]);
   if (weekend.error) throw weekend.error;
   const projectFor = await loadLeaveProjectLabels(admin, weekend.data ?? []);
   const refreshByYear = new Map<number, LegacyRefreshRow[]>();

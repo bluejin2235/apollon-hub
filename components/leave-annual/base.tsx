@@ -69,8 +69,10 @@ export function LeaveApplyButton({ remaining, href = "/leave/annual/new", classN
 }
 
 /* ---------- 자료 (한 번 불러 모든 화면이 나눠 쓴다) ---------- */
+type AnnualData = AnnualOverview & { historyLegacy?: import("@/lib/leave/legacy").LegacyResponse | null };
+
 type Ctx = {
-  data: AnnualOverview | null;
+  data: AnnualData | null;
   error: string | null;
   reload: (keepCurrentOnError?: boolean) => Promise<void>;
   team: AnnualTeam | null;
@@ -91,8 +93,8 @@ export function useCrumb(text: string) {
   useEffect(() => setCrumb(text), [setCrumb, text]);
 }
 
-export function AnnualProvider({ children, preset, loadTeam }: { children: (ctx: Ctx) => ReactNode; preset?: AnnualOverview; loadTeam?: boolean }) {
-  const [data, setData] = useState<AnnualOverview | null>(preset ?? null);
+export function AnnualProvider({ children, preset, loadTeam, loadHistory }: { children: (ctx: Ctx) => ReactNode; preset?: AnnualOverview; loadTeam?: boolean; loadHistory?: boolean }) {
+  const [data, setData] = useState<AnnualData | null>(preset ?? null);
   const [error, setError] = useState<string | null>(null);
   const [crumb, setCrumb] = useState("");
   const requestId = useRef(0);
@@ -104,10 +106,10 @@ export function AnnualProvider({ children, preset, loadTeam }: { children: (ctx:
     const id = ++requestId.current;
     setError(null);
     try {
-      const { status, result } = await fetchWithTimeout("/api/leave/annual/overview?scope=personal", { credentials: "same-origin" }, async (res) => {
+      const { status, result } = await fetchWithTimeout("/api/leave/annual/overview?scope=" + (loadHistory ? "history" : "personal"), { credentials: "same-origin" }, async (res) => {
         if (res.status === 403) return { status: res.status, result: null };
         if (!res.ok) throw new Error();
-        return { status: res.status, result: await res.json() as AnnualOverview };
+        return { status: res.status, result: await res.json() as AnnualData };
       });
       if (status === 403) {
         if (!keepCurrentOnError && id === requestId.current) setError("이 화면을 볼 수 있는 계정이 아닙니다.");
@@ -123,7 +125,7 @@ export function AnnualProvider({ children, preset, loadTeam }: { children: (ctx:
   useEffect(() => {
     void reload();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [loadHistory]);
   useEffect(() => {
     if (!loadTeam) return;
     const controller = new AbortController();
@@ -157,9 +159,9 @@ export function Shell({ active, data, crumb, children }: { active: NavKey | null
   useEffect(() => {
     if (!isCeo || typeof window === "undefined" || window.location.pathname.startsWith("/leave-preview")) return;
     void (async () => {
-      const d = await fetchReadJson<Record<string, unknown[]>>("/api/leave/admin/inbox", { credentials: "same-origin" }).catch(() => null);
+      const d = await fetchReadJson<{ count: number }>("/api/leave/admin/inbox?scope=count", { credentials: "same-origin" }).catch(() => null);
       if (!d) return;
-      setInboxCount(["birthday", "sick", "weekendRequest", "weekendReport", "changes"].reduce((a, k) => a + (d[k]?.length ?? 0), 0));
+      setInboxCount(d.count);
     })();
   }, [isCeo, active]);
   return (

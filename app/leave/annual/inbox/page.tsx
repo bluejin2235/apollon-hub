@@ -140,7 +140,8 @@ function Inner({ linkedId, linkedTab }: { linkedId: string; linkedTab: string })
         void run(async () => {
           const r = await call("/api/leave/birthday/decide", { method: "POST", body: JSON.stringify({ id: item.id, action: approve ? "approve" : "reject", note }) });
           if (!r.ok) return String(r.d.error ?? "처리하지 못했습니다");
-          return { rejected: !approve, title: approve ? "생일 반차를 승인했어요" : "생일 반차를 반려했어요", sub: `${item.name} 님의 신청을 처리했습니다.`, steps: [{ h: approve ? "승인 처리" : "반려 처리", s: "처리됨", ok: true }, ...(approve ? [{ h: "노션 통합 캘린더 등록", s: r.d.notion === "created" ? "등록됨" : "등록 대기 (처리는 끝났습니다)", ok: r.d.notion === "created" }] : []), mailStep] };
+          const notionStatus = r.d.notion === "created" ? "등록됨" : r.d.notion === "skipped" ? "노션 등록은 오픈 뒤" : "노션 등록에 실패했습니다. 대표에게 알려 주세요.";
+          return { rejected: !approve, title: approve ? "생일 반차를 승인했어요" : "생일 반차를 반려했어요", sub: `${item.name} 님의 신청을 처리했습니다.`, steps: [{ h: approve ? "승인 처리" : "반려 처리", s: "처리됨", ok: true }, ...(approve ? [{ h: "노션 통합 캘린더 등록", s: notionStatus, ok: r.d.notion === "created" }] : []), mailStep] };
         });
       return <BirthdayReviewView item={item} note={note} onNote={setNote} busy={busy} error={error} onApprove={() => decide(true)} onReject={() => decide(false)} onBack={back} />;
     }
@@ -170,7 +171,8 @@ function Inner({ linkedId, linkedTab }: { linkedId: string; linkedTab: string })
             void run(async () => {
               const r = await call("/api/leave/admin/sick", { method: "PATCH", body: JSON.stringify({ id: item.id, annualDays: Number(annualDays), sickDays: Number(sickDays) }) });
               if (!r.ok) return String(r.d.error ?? "처리하지 못했습니다");
-              return { rejected: false, title: "병가를 최종 승인했어요", sub: `${item.name} 님 · 병가 ${sickDays}일 + 연차 ${annualDays}일`, steps: [{ h: "최종 승인", s: "처리됨", ok: true }, { h: "연차대장·노션 반영", s: r.d.notion === "failed" ? "노션 반영 대기" : "반영됨", ok: r.d.notion !== "failed" }, mailStep] };
+              const notionStatus = r.d.notion === "updated" ? "반영됨" : r.d.notion === "skipped" ? "노션 등록은 오픈 뒤" : "노션 등록에 실패했습니다. 대표에게 알려 주세요.";
+              return { rejected: false, title: "병가를 최종 승인했어요", sub: `${item.name} 님 · 병가 ${sickDays}일 + 연차 ${annualDays}일`, steps: [{ h: "최종 승인", s: "처리됨", ok: true }, { h: "연차대장 반영", s: "반영됨", ok: true }, { h: "노션 통합 캘린더", s: notionStatus, ok: r.d.notion === "updated" }, mailStep] };
             })
           }
           onBack={back}

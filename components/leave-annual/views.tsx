@@ -883,7 +883,7 @@ export function ConfirmView({ data, kind, startOn, endOn, cost, span, before, ex
 }
 
 /* ===== 07 완료 ===== */
-export function DoneView({ kind, startOn, endOn, cost, before, notion, mail, editing, id, minusDays = 0 }: { kind: AnnualKind; startOn: string; endOn: string; cost: number; before: number; notion: "created" | "failed"; mail: "sent" | "off"; editing: boolean; id: string; minusDays?: number }) {
+export function DoneView({ kind, startOn, endOn, cost, before, notion, mail, editing, id, minusDays = 0 }: { kind: AnnualKind; startOn: string; endOn: string; cost: number; before: number; notion: "created" | "skipped" | "failed"; mail: "sent" | "off"; editing: boolean; id: string; minusDays?: number }) {
   return (
     <>
       <section className="done-hero">
@@ -908,7 +908,7 @@ export function DoneView({ kind, startOn, endOn, cost, before, notion, mail, edi
             <Mark name="calendar" tone={notion === "created" ? "good" : "warn"} />
             <div>
               <h3>노션 통합 캘린더 등록</h3>
-              <span className={`${notion === "created" ? "success" : "warning"} small`}>{notion === "created" ? (minusDays > 0 ? "연차·반차로 등록, 마이너스 표시 없음" : "등록됨") : "등록 대기 (확정은 끝났습니다)"}</span>
+              <span className={`${notion === "created" ? "success" : "warning"} small`}>{notion === "created" ? (minusDays > 0 ? "연차·반차로 등록, 마이너스 표시 없음" : "등록됨") : notion === "failed" ? "노션 등록에 실패했습니다. 대표에게 알려 주세요." : "노션 등록은 오픈 뒤"}</span>
             </div>
           </li>
           <li>
@@ -916,7 +916,7 @@ export function DoneView({ kind, startOn, endOn, cost, before, notion, mail, edi
             <div>
               <h3>{minusDays > 0 ? "본인·대표 메일 발송" : "본인 확인 메일"}</h3>
               <span className={`${mail === "sent" ? "success" : "warning"} small`}>
-                <Link className="text-link" href={minusDays > 0 ? `/leave/annual/mail-preview?kind=minus&id=${id}` : `/leave/annual/mail?id=${id}`}>
+                <Link className="text-link" href={minusDays > 0 ? `/leave/annual/mail-preview?kind=minus&id=${id}` : `/leave/annual/mail?${new URLSearchParams({ id, notion })}`}>
                   {mail === "sent" ? "발송됨 · 메일 보기" : "연차대장 오픈 뒤 발송 · 메일 미리보기"}
                 </Link>
               </span>
@@ -955,7 +955,10 @@ export function DoneView({ kind, startOn, endOn, cost, before, notion, mail, edi
 }
 
 /* ===== 08 본인 확인 메일 ===== */
-export function MailView({ name, leave, remaining }: { name: string; leave: MyLeave; remaining: number }) {
+export function MailView({ name, leave, remaining, notion }: { name: string; leave: MyLeave; remaining: number; notion?: "created" | "skipped" | "failed" }) {
+  const notionMessage = notion === "created" ? "연차 일정은 노션 통합 캘린더에 등록되었습니다."
+    : notion === "skipped" ? "노션 등록은 오픈 뒤"
+      : notion === "failed" ? "노션 등록에 실패했습니다. 대표에게 알려 주세요." : null;
   return (
     <>
       <header className="mail-toolbar">
@@ -1000,7 +1003,7 @@ export function MailView({ name, leave, remaining }: { name: string; leave: MyLe
                 <Facts rows={[["현재 남은 연차", fmt(remaining + leave.days)], ["신청 뒤 남는 일수", fmt(remaining)]]} />
               </div>
             </div>
-            <p>연차 일정은 노션 통합 캘린더에 등록되었습니다.</p>
+            {notionMessage && <p>{notionMessage}</p>}
             <p className="muted small rule">아폴론이머시브웍스 · 사내 허브</p>
             <div>
               <Link className="btn alt" href={"/leave/annual/history?" + new URLSearchParams({ id: leave.id })}>

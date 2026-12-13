@@ -108,10 +108,11 @@ export async function POST(request: NextRequest, ctx: Ctx) {
     if (!result.data) return NextResponse.json({ error: "이미 처리된 보고입니다." }, { status: 409 });
     const refreshDays = refreshDaysForHours(recognizedHours, String(w.work_on));
     let notion: "created" | "skipped" | "failed" = "skipped";
-    if (refreshDays > 0) {
+    const sink = getCalendarSink();
+    if (refreshDays > 0 && sink.mode === "notion") {
       try {
         const { data: prof } = await admin.from("profiles").select("name").eq("id", w.user_id as string).maybeSingle();
-        const page = await getCalendarSink().create({ title: `${String(prof?.name ?? "")} 휴일 근무`, start: String(w.work_on), leaveType: "weekend_work" });
+        const page = await sink.create({ title: `${String(prof?.name ?? "")} 휴일 근무`, start: String(w.work_on), leaveType: "weekend_work" });
         await admin.from("leave_weekend_work").update({ notion_page_id: page.pageId }).eq("id", id);
         notion = "created";
       } catch {

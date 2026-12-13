@@ -80,6 +80,20 @@ export async function GET(request: NextRequest) {
       note: row.decision_note, annualDays: tab === "sick" ? row.annual_days : null, sickDays: tab === "sick" ? row.sick_days : null
     });
   }
+  if (request.nextUrl.searchParams.get("scope") === "count") {
+    const counts = await Promise.all([
+      a.from("leave_requests").select("id", { count: "exact", head: true }).eq("leave_type", "birthday_half").eq("status", "requested"),
+      a.from("leave_requests").select("id", { count: "exact", head: true }).in("leave_type", ["sick_work", "sick_other"]).eq("status", "confirmed").is("sick_approved_at", null),
+      a.from("leave_weekend_work").select("id", { count: "exact", head: true }).in("status", ["requested", "reported"]),
+      a.from("leave_change_requests").select("id", { count: "exact", head: true }).eq("status", "open")
+    ]);
+    if (counts.some(({ error }, i) => error && (i !== 3 || !changeRequestUnavailable(error)))) {
+      return NextResponse.json({ error: "승인함 건수를 불러오지 못했습니다." }, { status: 500 });
+    }
+    return NextResponse.json({ count: counts.reduce((total, row) => total + (row.count ?? 0), 0) }, {
+      headers: { "Cache-Control": "private, no-store" }
+    });
+  }
   const [bd, sick, wk, ch, congrats] = await Promise.all([
     a.from("leave_requests").select("id, user_id, start_on, end_on, days, reason, created_at").eq("leave_type", "birthday_half").eq("status", "requested").order("created_at"),
     a.from("leave_requests").select("id, user_id, leave_type, start_on, end_on, days, reason, cert_path, cert_uploaded_at").in("leave_type", ["sick_work", "sick_other"]).eq("status", "confirmed").is("sick_approved_at", null).order("start_on"),

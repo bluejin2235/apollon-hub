@@ -113,7 +113,7 @@ export function MyLeaveDetail({ item, today, initialMode, openReport, onRefresh,
   }
 
   return (
-    <LedgerDialog title={(item.sick ? "병가" : leaveLabel(item.kind)) + " 상세"} onClose={onClose} closeDisabled={busy}>
+    <LedgerDialog wide={Boolean(item.weekend)} title={(item.sick ? "병가" : leaveLabel(item.kind)) + " 상세"} onClose={onClose} closeDisabled={busy}>
       {item.sick ? <SickHistory items={[item.sick]} today={today} onUpload={upload} uploading={busy ? item.id : null} message={null} embedded /> : item.weekend ? <>
         <WeekendHistory items={[item.weekend]} today={today} onCancel={() => { setReport(false); setError(null); setMode("cancel"); }}
           onReport={() => { setMode(null); setReport((value) => !value); setError(null); }} embedded busy={busy} />

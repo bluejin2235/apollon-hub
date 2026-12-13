@@ -8,7 +8,9 @@ import { MailView } from "@/components/leave-annual/views";
 
 function Inner() {
   const { data } = useAnnual();
-  const id = useSearchParams().get("id");
+  const params = useSearchParams();
+  const id = params.get("id");
+  const notion = params.get("notion");
   if (!data) return null;
   const leave = data.mine.find((m) => m.id === id);
   if (!leave) {
@@ -18,7 +20,7 @@ function Inner() {
       </p>
     );
   }
-  return <MailView name={data.me.name} leave={leave} remaining={data.balance.remaining} />;
+  return <MailView name={data.me.name} leave={leave} remaining={data.balance.remaining} notion={notion === "created" || notion === "skipped" || notion === "failed" ? notion : undefined} />;
 }
 
 /** 08 본인 확인 메일 (받은메일함 모양 미리보기. 실제 메일은 연차대장 오픈 뒤 발송) */

@@ -5,7 +5,7 @@ import { dateShort, fmt, type AnnualOverview, type PublicLeave } from "@/lib/lea
 import { activeLeaveStatus, activeWeekendStatus } from "@/lib/leave/edit";
 import type { MenstrualPortion } from "@/lib/leave/menstrual";
 import { congratsReason } from "@/lib/leave/congrats";
-import type { LegacyYear } from "@/lib/leave/legacy";
+import type { LegacyResponse, LegacyYear } from "@/lib/leave/legacy";
 import { LeaveApplyButton, Mark, Title } from "./base";
 import { displayDays, leaveLabel, leaveResponse, shortPeriod, TimelineDate } from "./ledger-ui";
 import { useLegacyRecords } from "./legacy-views";
@@ -148,8 +148,8 @@ const needsAction = (item: TimelineItem, today: string) => Boolean(
   (item.weekend && (item.weekend.status === "reported" || (item.weekend.status === "approved" && item.startOn <= today)))
 );
 
-export function MyLeaveView({ data, reload, initialKind, initialItem }: { data: AnnualOverview; reload: () => Promise<void>; initialKind: string; initialItem: string }) {
-  const current = Number(data.asOf.slice(0, 4));
+export function MyLeaveView({ data, reload, initialKind, initialItem }: { data: (AnnualOverview & { historyLegacy?: LegacyResponse | null }) | null; reload: () => Promise<void>; initialKind: string; initialItem: string }) {
+  const current = Number((data?.asOf ?? new Date(Date.now() + 9 * 3600 * 1000).toISOString()).slice(0, 4));
   const [selectedYear, setYear] = useState<number | null>(null);
   const [kind, setKind] = useState(initialKind);
   const [selected, setSelected] = useState(initialItem);
@@ -157,7 +157,8 @@ export function MyLeaveView({ data, reload, initialKind, initialItem }: { data: 
   const openDetail = (id: string, mode: LeaveAction | null = null) => { setAction(mode); setSelected(id); };
   const [source, setSource] = useState<{ year: number; linkedYear?: number; requests: OwnRequest[]; weekend: OwnWeekend[]; failures: string[] }>();
   const year = selectedYear ?? source?.linkedYear ?? current;
-  const { record, retry: retryLegacy } = useLegacyRecords();
+  const { record: fallbackRecord, retry: retryLegacy } = useLegacyRecords("", data?.historyLegacy === null);
+  const record = data?.historyLegacy ?? fallbackRecord;
   const loadNumber = useRef(0);
   const load = useCallback(async (signal?: AbortSignal) => {
     const number = ++loadNumber.current;
@@ -186,6 +187,8 @@ export function MyLeaveView({ data, reload, initialKind, initialItem }: { data: 
     void load(controller.signal);
     return () => controller.abort();
   }, [load]);
+
+  if (!data) return null;
 
   const items: TimelineItem[] = [];
   const mine = new Map(data.mine.map((item) => [item.id, item]));

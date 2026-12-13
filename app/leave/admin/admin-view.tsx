@@ -284,7 +284,7 @@ export default function LeaveAdminView() {
                 <b className="w-16">{x.name}</b>
                 <span className="text-xs">{x.leave_type === "sick_work" ? "업무 관련" : "그 외"}</span>
                 <span className="text-xs text-slate-600"><span className="whitespace-nowrap tabular-nums">{x.start_on}</span>{x.end_on !== x.start_on ? <> ~ <span className="whitespace-nowrap tabular-nums">{x.end_on}</span></> : null} <span className="whitespace-nowrap">({fmtDays(x.days)}일)</span></span>
-                <span className="text-xs text-slate-500">사유: {x.reason}</span>
+                <span className="min-w-0 max-w-full break-words text-xs text-slate-500">사유: {x.reason}</span>
                 <span className="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto">
                   연차<input className={`${input} w-16`} value={v.a} onChange={(e) => setSplit({ ...split, [x.id]: { ...v, a: e.target.value } })} />
                   병가<input className={`${input} w-16`} value={v.s} onChange={(e) => setSplit({ ...split, [x.id]: { ...v, s: e.target.value } })} />

@@ -32,14 +32,15 @@ export async function POST(request: NextRequest) {
   if (error?.code === "23505") return NextResponse.json({ error: "같은 날짜에 이미 확정된 연차가 있습니다." }, { status: 409 });
   if (error) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
 
-  let notion: "created" | "failed" | "none" = "none";
-  if (approve) {
+  const sink = getCalendarSink();
+  let notion: "created" | "failed" | "skipped" = "skipped";
+  if (approve && sink.mode === "notion") {
     try {
       const [{ data: staff }, { data: prof }] = await Promise.all([
         gate.admin.from("leave_staff").select("notion_user_id").eq("user_id", cur.user_id).maybeSingle(),
         gate.admin.from("profiles").select("name").eq("id", cur.user_id).maybeSingle()
       ]);
-      const r = await getCalendarSink().create({
+      const r = await sink.create({
         title: `${String(prof?.name ?? "")} ${LEAVE_TYPE_LABEL.birthday_half}`,
         start: String(cur.start_on),
         end: String(cur.end_on),
@@ -52,6 +53,6 @@ export async function POST(request: NextRequest) {
       notion = "failed";
     }
   }
-  await sendBirthdayDecisionMail(gate.admin, String(cur.user_id), id, String(cur.start_on), approve, note).catch(() => undefined);
+  await sendBirthdayDecisionMail(gate.admin, String(cur.user_id), id, String(cur.start_on), approve, note, notion).catch(() => undefined);
   return NextResponse.json({ ok: true, status: approve ? "confirmed" : "rejected", notion });
 }

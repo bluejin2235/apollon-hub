@@ -31,14 +31,14 @@ async function readAll<T>(read: (from: number, to: number) => PromiseLike<{ data
   }
 }
 
-export async function buildAnnualPersonal(admin: SupabaseClient, userId: string, fallbackName: string, asOf = kstToday()): Promise<AnnualOverview | null> {
+export async function buildAnnualPersonal(admin: SupabaseClient, userId: string, fallbackName: string, asOf = kstToday(), ledgerPromise = loadLedger(admin, userId, asOf)): Promise<AnnualOverview | null> {
   const year = asOf.slice(0, 4);
   const [staffQ, profQ, mineQ, holQ, ownLedger, pendQ] = await Promise.all([
     admin.from("leave_staff").select("hire_date, dept, position, birthday_month, birthday_day").eq("user_id", userId).maybeSingle(),
     admin.from("profiles").select("name").eq("id", userId).maybeSingle(),
     admin.from("leave_requests").select("id, leave_type, start_on, end_on, days, reason").eq("user_id", userId).eq("status", "confirmed").in("leave_type", LIST_TYPES).order("start_on", { ascending: true }),
     admin.from("leave_holidays").select("holiday_on, label, kind"),
-    loadLedger(admin, userId, asOf),
+    ledgerPromise,
     admin
       .from("leave_requests")
       .select("id, leave_type, start_on, end_on, days, status, decision_note, reason")

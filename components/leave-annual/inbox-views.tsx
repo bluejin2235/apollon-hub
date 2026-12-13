@@ -169,7 +169,7 @@ export function BirthdayReviewView(p: { item: BirthdayItem; note: string; onNote
             <Row k="신청 사유" v={i.reason || "-"} />
           </dl>
         </section>
-        <DecideBox mail="승인하면 일정이 노션 캘린더에 등록되고, 승인·반려 모두 본인에게 메일을 보냅니다." note={p.note} onNote={p.onNote} busy={p.busy} error={p.error} onApprove={p.onApprove} onReject={p.onReject} />
+        <DecideBox mail="승인·반려 결과를 본인에게 메일로 안내합니다." note={p.note} onNote={p.onNote} busy={p.busy} error={p.error} onApprove={p.onApprove} onReject={p.onReject} />
       </div>
     </>
   );

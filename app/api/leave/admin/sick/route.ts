@@ -76,11 +76,12 @@ export async function PATCH(request: NextRequest) {
 
   // 전사 일정에는 나눈 대로 표시 (실패해도 나눔은 저장됨)
   let notion: "updated" | "skipped" | "failed" = "skipped";
-  if (r.notion_page_id) {
+  const sink = getCalendarSink();
+  if (sink.mode === "notion" && r.notion_page_id && !String(r.notion_page_id).startsWith("fake-")) {
     try {
       const names = await nameMap(gate.admin, [String(r.user_id)]);
       const parts = [annual > 0 ? `연차 ${annual}일` : "", sick > 0 ? `병가 ${sick}일` : ""].filter(Boolean).join(" + ");
-      await getCalendarSink().update(String(r.notion_page_id), { title: `${names.get(String(r.user_id)) ?? ""} ${parts}`, start: String(r.start_on), end: String(r.end_on), leaveType: "annual" });
+      await sink.update(String(r.notion_page_id), { title: `${names.get(String(r.user_id)) ?? ""} ${parts}`, start: String(r.start_on), end: String(r.end_on), leaveType: "annual" });
       notion = "updated";
     } catch {
       notion = "failed";

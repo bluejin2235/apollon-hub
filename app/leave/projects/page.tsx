@@ -77,6 +77,8 @@ export default function LeaveProjectsPage() {
   const [formError, setFormError] = useState("");
   const [busy, setBusy] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
+  const deleteDialog = useRef<HTMLDialogElement>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Project | null>(null);
   const endpoint = "/api/leave/projects";
 
   const load = useCallback(async () => {
@@ -124,7 +126,8 @@ export default function LeaveProjectsPage() {
   }
 
   async function deleteProject(project: Project) {
-    if (!window.confirm(`${project.code}_${project.name} 프로젝트를 삭제할까요?`)) return;
+    if (busy) return;
+    deleteDialog.current?.close();
     setBusy(true);
     const result = await call(endpoint + "?id=" + encodeURIComponent(project.id), "DELETE");
     setNotice(result.ok ? "프로젝트를 삭제했습니다." : result.data.error ?? "삭제하지 못했습니다.");
@@ -227,7 +230,7 @@ export default function LeaveProjectsPage() {
                     </td>
                     <td className="min-w-16 max-w-28 break-words px-2 py-2 text-xs text-slate-500">{project.note}</td>
                     <td className="px-2 py-2 text-center">
-                      <button type="button" aria-label={`${project.name} 삭제`} title="삭제" disabled={busy} className="rounded-lg p-2 text-slate-500 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50" onClick={() => void deleteProject(project)}>
+                      <button type="button" aria-label={`${project.name} 삭제`} title="삭제" disabled={busy} className="min-h-11 min-w-11 rounded-lg p-2 text-slate-500 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50" onClick={() => { setDeleteTarget(project); deleteDialog.current?.showModal(); }}>
                         <i className="ti ti-trash text-base" aria-hidden="true" />
                       </button>
                     </td>
@@ -240,6 +243,15 @@ export default function LeaveProjectsPage() {
         </div>
       </section>
 
+      <dialog ref={deleteDialog} aria-labelledby="delete-project-title" onClose={() => setDeleteTarget(null)}
+        className="project-confirm-dialog fixed inset-0 m-auto w-[calc(100%-2rem)] max-w-sm rounded-xl p-5 shadow-xl backdrop:bg-slate-950/40">
+        <h2 id="delete-project-title" className="text-lg font-bold">프로젝트를 삭제할까요?</h2>
+        <p className="mt-2 break-words text-sm">{deleteTarget ? `${deleteTarget.code}_${deleteTarget.name}` : ""}</p>
+        <div className="mt-4 flex flex-wrap justify-end gap-2">
+          <button type="button" className={field} onClick={() => deleteDialog.current?.close()}>돌아가기</button>
+          <button type="button" className={primary} onClick={() => { if (deleteTarget) void deleteProject(deleteTarget); }}>삭제</button>
+        </div>
+      </dialog>
       <dialog ref={dialog} aria-labelledby="new-project-title" onCancel={(event) => { if (busy) event.preventDefault(); }} className="project-create-dialog fixed inset-x-0 bottom-0 top-auto m-0 max-h-[90dvh] w-full max-w-full overflow-y-auto rounded-t-2xl p-0 shadow-xl backdrop:bg-slate-950/40 sm:inset-0 sm:m-auto sm:w-[32rem] sm:rounded-2xl">
         <form onSubmit={(event) => void createProject(event)} className="space-y-4 p-5 sm:p-6">
           <h2 id="new-project-title" className="text-xl font-bold text-slate-900">프로젝트 추가</h2>

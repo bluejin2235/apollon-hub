@@ -90,11 +90,11 @@ export default function ApplyPage() {
     const r = await post("/api/leave/requests", { leaveType: type, startOn: start, endOn: type.startsWith("half") || type === "birthday_half" ? start : end || start, negativeConsent: consent });
     if (!r.ok && r.data.code === "negative_consent_required") { setNeedConsent(true); setConsent(false); }
     if (r.ok) { setNeedConsent(false); setConsent(false); }
-    setMsg(r.ok ? `신청 완료 (${fmtDays(r.data.days as number)}일)${r.data.warnNegative ? " — 잔여연차가 모자라 마이너스가 됩니다 (대표에게 알림)" : ""}${r.data.notion === "failed" ? " · 노션 일정은 아직 못 만들었습니다" : ""}` : String(r.data.error ?? "실패"));
+    setMsg(r.ok ? `신청 완료 (${fmtDays(r.data.days as number)}일)${r.data.warnNegative ? " — 잔여연차가 모자라 마이너스가 됩니다 (대표에게 알림)" : ""}${r.data.notion === "created" ? "" : " · 노션 등록은 오픈 뒤"}` : String(r.data.error ?? "실패"));
     if (r.ok) void load();
   }
   const done = (r: { ok: boolean; data: { error?: string } & Record<string, unknown> }, what: string) => {
-    setMsg(r.ok ? `${what} 완료 (${r.data.startOn}${r.data.endOn !== r.data.startOn ? ` ~ ${r.data.endOn}` : ""}, ${fmtDays(r.data.days as number)}일)${r.data.notion === "failed" ? " · 노션 일정은 아직 못 만들었습니다" : ""}` : String(r.data.error ?? "실패"));
+    setMsg(r.ok ? `${what} 완료 (${r.data.startOn}${r.data.endOn !== r.data.startOn ? ` ~ ${r.data.endOn}` : ""}, ${fmtDays(r.data.days as number)}일)${r.data.notion === "created" ? "" : " · 노션 등록은 오픈 뒤"}` : String(r.data.error ?? "실패"));
     if (r.ok) void load();
   };
   async function submitCongrats() {

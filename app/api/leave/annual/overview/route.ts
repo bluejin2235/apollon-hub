@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireLeaveUser } from "@/lib/leave/access";
-import { kstToday } from "@/lib/leave/ledger-db";
+import { buildLegacyResponse } from "@/lib/leave/legacy";
+import { kstToday, loadLedger } from "@/lib/leave/ledger-db";
 import { monthGrid } from "@/lib/leave/annual";
 import { buildAnnualPersonal, buildAnnualTeam, buildCalendarMonth } from "@/lib/leave/overview";
 
 export const runtime = "nodejs";
+const HISTORY_TIMEOUT_MS = 4_000;
 
 /** 조회 범위에 따라 개인 자료 또는 전사 자료를 반환한다. */
 export async function GET(request: NextRequest) {
@@ -23,6 +25,26 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ events: await buildCalendarMonth(admin, grid[0].date < "2021-01-01" ? "2021-01-01" : grid[0].date, grid[grid.length - 1].date) });
     }
     if (scope === "team") return NextResponse.json(await buildAnnualTeam(admin, asOf, false));
+    if (scope === "history") {
+      const ledger = loadLedger(admin, user.id, asOf, { includeRequestDetails: true });
+      let historyTimer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const history = Promise.race([
+          buildLegacyResponse(admin, user.id, false, true, asOf, ledger).catch(() => null),
+          new Promise<null>((resolve) => {
+            historyTimer = setTimeout(() => resolve(null), HISTORY_TIMEOUT_MS);
+          })
+        ]).finally(() => clearTimeout(historyTimer));
+        const [me, historyLegacy] = await Promise.all([
+          buildAnnualPersonal(admin, user.id, user.email?.split("@")[0] ?? "", asOf, ledger),
+          history
+        ]);
+        if (me) return NextResponse.json({ ...me, historyLegacy }, { headers: { "Cache-Control": "private, no-store" } });
+      } finally {
+        clearTimeout(historyTimer);
+      }
+      return NextResponse.json({ error: "내 연차 자료를 불러오지 못했습니다." }, { status: 500 });
+    }
     const personal = buildAnnualPersonal(admin, user.id, user.email?.split("@")[0] ?? "", asOf);
     const [me, team] = await Promise.all([personal, scope === "personal" ? null : buildAnnualTeam(admin, asOf)]);
     if (me) return NextResponse.json({ ...me, ...team });

@@ -153,7 +153,7 @@ export function BirthdayExceptionView({
 }
 
 /* ===== 03 승인 요청 보냄 / 바로 확정 완료 ===== */
-export function BirthdayDoneView({ id, date, reason, pending, mail, notion }: { id: string; date: string; reason: string; pending: boolean; mail: "sent" | "off"; notion: "created" | "failed" }) {
+export function BirthdayDoneView({ id, date, reason, pending, mail, notion }: { id: string; date: string; reason: string; pending: boolean; mail: "sent" | "off"; notion: "created" | "skipped" | "failed" }) {
   const sent = mail === "sent";
   return (
     <>
@@ -163,7 +163,7 @@ export function BirthdayDoneView({ id, date, reason, pending, mail, notion }: { 
           <div>
             <span className={pending ? "badge tint" : "badge good"}>{pending ? "대표 승인 대기" : "확정됨"}</span>
             <h1>{pending ? "대표 승인을 기다리고 있어요" : "생일 반차가 확정됐어요"}</h1>
-            <p className="muted">{pending ? "대표 승인 요청을 접수했습니다." : notion === "created" ? "연차 일정이 노션 통합 캘린더에 등록되었습니다." : "노션 통합 캘린더에 일정을 등록하지 못했습니다."}</p>
+            <p className="muted">{pending ? "대표 승인 요청을 접수했습니다." : notion === "created" ? "연차 일정이 노션 통합 캘린더에 등록되었습니다." : "노션 등록은 오픈 뒤"}</p>
           </div>
         </div>
       </section>
