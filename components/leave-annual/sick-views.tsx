@@ -46,6 +46,7 @@ export function SickFormView(p: {
     const endpoint = c.date === p.start || c.date === p.end;
     return { cls: inRange ? (endpoint ? "selected" : "range") : "", pressed: inRange, onClick: () => p.onPick(c.date) };
   };
+  const selectedGuide = { background: "var(--tint)", borderColor: "var(--accent)" };
   return (
     <>
       <Title h="병가 신청" />
@@ -66,6 +67,27 @@ export function SickFormView(p: {
                   <input name="kind" type="radio" value={k} checked={p.kind === k} onChange={() => p.onKind(k)} /> {SICK_KIND[k]}
                 </label>
               ))}
+            </div>
+            <p>임직원이 업무상 질병 혹은 부상으로 정상 근로를 제공할 수 없을 때 요양기간 동안 휴가를 부여하고 급여 일부를 보상하는 제도다. 감기나 일반 질병은 연차를 쓴다.</p>
+            <div className="units">
+              <article className="details stack" style={p.kind === "sick_work" ? selectedGuide : undefined}>
+                <h3>업무 관련 질병·부상</h3>
+                <p><strong>기간</strong> 요양으로 정상 근로가 가능하다고 판단되는 시점까지</p>
+                <p><strong>급여</strong> 통상임금의 70%. 산재보험으로 70% 이상 보전되면 회사 지급 없음, 70% 미만이면 차액 지급</p>
+              </article>
+              <article className="details stack" style={p.kind === "sick_other" ? selectedGuide : undefined}>
+                <h3>그 외(업무 외) 질병·부상</h3>
+                <p>원칙은 무급휴가. 단 「수술」(단순 미용 제외) 또는 1주일 이상 장기입원 + 진단서 제출 시 회사 판단으로 병가 처리. <strong>1회 연속 최대 2개월, 연 통합 60일</strong>. 잔여연차를 먼저 소진한 뒤 나머지를 병가로 신청하는 것이 원칙</p>
+                <p><strong>급여</strong> 통상임금의 50%</p>
+                <p>예: 3월에 수술로 연속 45일 병가 → 9월 재신청 시 연내 잔여 15일까지만 병가 (합산 60일).</p>
+              </article>
+            </div>
+            <p>업무 연관성 이견이 있으면 근로자가 입증한다. <span className="muted">(취업규칙 제52조 2항)</span></p>
+            <div className="stack">
+              <h3>처리: 신청 → 대표 승인</h3>
+              <p>병가라고 보기 어려운 개인 사유가 섞이면, 대표가 건마다 「연차 n일 + 병가 m일」로 <strong>나누어 고칠 수 있어야</strong> 한다 (예: 5일 → 연차 2 + 병가 3, 병가분은 급여 50%).</p>
+              <p>나누는 과정·사유·급여 비율은 <strong>본인과 대표만</strong> 본다.</p>
+              <p>전사 일정(노션 통합 캘린더)에는 나눈 대로 「연차 2일 + 병가 3일」로 표시한다.</p>
             </div>
           </section>
           <section className="stack rule compact" aria-labelledby="date-heading">
