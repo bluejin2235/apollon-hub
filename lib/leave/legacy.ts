@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { kstToday, loadLedger, loadLeaveProjectLabels } from "@/lib/leave/ledger-db";
+import { isMissingLeaveColumn, kstToday, loadDoneWeekendWork, loadLedger, loadLeaveProjectLabels, type LedgerReads } from "@/lib/leave/ledger-db";
 import { nameMap } from "@/lib/leave/names";
 import { publicLeaveKind, type PublicLeave } from "@/lib/leave/annual";
 import { congratsReason } from "@/lib/leave/congrats";
@@ -101,16 +101,23 @@ export function formatLegacyCheckNote(note: string | null, needsCheck: boolean):
   return messages.join(" · ") || "옮겨 온 기록 확인 필요";
 }
 
-export async function loadLegacyYears(admin: SupabaseClient, userId: string): Promise<LegacyYear[]> {
-  const [uq, rq, dq] = await Promise.all([
+async function loadLegacyRefresh(admin: SupabaseClient, userId: string) {
+  const columns = "year, project, work_note, work_on, hours, refresh_days, valid_from, valid_to, place, memo";
+  const read = <Columns extends string>(select: Columns) => admin.from("leave_legacy_refresh").select(select).eq("user_id", userId).order("work_on", { ascending: true, nullsFirst: true });
+  const result = await read(`${columns}, project_id`);
+  return isMissingLeaveColumn(result.error, "project_id") ? await read(columns) : result;
+}
+
+async function loadLegacyYears(admin: SupabaseClient, userId: string, refresh: ReturnType<typeof loadLegacyRefresh>, projects: ReturnType<typeof loadLeaveProjectLabels>): Promise<LegacyYear[]> {
+  const [uq, rq, dq, projectFor] = await Promise.all([
     admin.from("leave_legacy_usage").select("year, carry_in, grant_days, extra_days, company_holiday, refresh, monthly, remaining, memo").eq("user_id", userId).order("year", { ascending: false }),
-    admin.from("leave_legacy_refresh").select("*").eq("user_id", userId).order("work_on", { ascending: true, nullsFirst: true }),
-    admin.from("leave_legacy_daily").select("user_id, person_name, kind, title, start_on, end_on, days, holiday_days, needs_check, check_note").or(`user_id.eq.${userId},kind.eq.company_holiday`).order("start_on", { ascending: true })
+    refresh,
+    admin.from("leave_legacy_daily").select("user_id, kind, title, start_on, end_on, days, holiday_days, needs_check, check_note").or(`user_id.eq.${userId},kind.eq.company_holiday`).order("start_on", { ascending: true }),
+    projects
   ]);
   if (dq.error) throw dq.error;
   if (uq.error) throw uq.error;
   if (rq.error) throw rq.error;
-  const projectFor = await loadLeaveProjectLabels(admin, rq.data ?? []);
   const rows = new Map<number, LegacyRefreshRow[]>();
   for (const r of rq.data ?? []) {
     const y = Number(r.year);
@@ -195,18 +202,32 @@ async function loadRequestDays(admin: SupabaseClient, target: string, privateVie
 }
 
 /** 지난 연도 화면 자료 (API 와 미리보기가 같이 쓴다). 직원이 아니면 null. */
-export async function buildLegacyResponse(admin: SupabaseClient, target: string, ceo: boolean, privateView: boolean, asOf = kstToday(), ledgerPromise = loadLedger(admin, target, asOf, { includeRequestDetails: true })): Promise<LegacyResponse | PublicLegacyResponse | null> {
-  const staff = admin.from("leave_staff").select("user_id, dept, position, hire_date");
-  const [staffQ, years, ledger, requestDaysByYear, weekend] = await Promise.all([
-    ceo ? staff : staff.eq("user_id", target),
-    loadLegacyYears(admin, target),
+export async function buildLegacyResponse(admin: SupabaseClient, target: string, ceo: boolean, privateView: boolean, asOf = kstToday(), ledgerPromise = loadLedger(admin, target, asOf, { includeRequestDetails: true }), ownReads?: { staff: NonNullable<LedgerReads["staff"]>; profile: PromiseLike<{ data: { name: string | null } | null }> }): Promise<LegacyResponse | PublicLegacyResponse | null> {
+  const people = async () => {
+    if (!ceo && ownReads) {
+      const [{ data, error }, profile] = await Promise.all([ownReads.staff, ownReads.profile]);
+      if (error) throw error;
+      return { rows: data ? [data] : [], names: new Map([[target, String(profile.data?.name ?? "")]]) };
+    }
+    const staff = admin.from("leave_staff").select("user_id, dept, position, hire_date");
+    const { data, error } = await (ceo ? staff : staff.eq("user_id", target));
+    if (error) throw error;
+    const rows = data ?? [];
+    return { rows, names: await nameMap(admin, rows.map((row) => String(row.user_id))) };
+  };
+  const refresh = loadLegacyRefresh(admin, target);
+  const weekendPromise = loadDoneWeekendWork(admin, target, true);
+  const projects = Promise.all([refresh, weekendPromise]).then(([imported, weekend]) =>
+    loadLeaveProjectLabels(admin, [...(imported.data ?? []), ...(weekend.data ?? [])]));
+  const [{ rows, names }, years, ledger, requestDaysByYear, weekend, projectFor] = await Promise.all([
+    people(),
+    loadLegacyYears(admin, target, refresh, projects),
     ledgerPromise.catch(() => null),
     loadRequestDays(admin, target, privateView),
-    admin.from("leave_weekend_work").select("*").eq("user_id", target).eq("status", "done").gte("work_on", "2021-01-01").order("work_on")
+    weekendPromise,
+    projects
   ]);
-  if (staffQ.error) throw staffQ.error;
-  const names = await nameMap(admin, (staffQ.data ?? []).map((s) => String(s.user_id)));
-  const all: LegacyPerson[] = (staffQ.data ?? [])
+  const all: LegacyPerson[] = rows
     .map((s) => ({
       userId: String(s.user_id),
       name: names.get(String(s.user_id)) ?? "",
@@ -221,7 +242,6 @@ export async function buildLegacyResponse(admin: SupabaseClient, target: string,
   // 올해: 지금 원장에서 읽은 요약 (과거 연도와 같은 모양으로 맞춘다)
   const thisYear = Number(asOf.slice(0, 4));
   if (weekend.error) throw weekend.error;
-  const projectFor = await loadLeaveProjectLabels(admin, weekend.data ?? []);
   const refreshByYear = new Map<number, LegacyRefreshRow[]>();
   for (const row of weekend.data ?? []) {
     const year = Number(String(row.work_on).slice(0, 4));
@@ -260,7 +280,7 @@ export async function buildLegacyResponse(admin: SupabaseClient, target: string,
         note: null
       });
     }
-    const { carryGiven, carryUsed, carryRemain, carryExpired, grant, grantUsed, grantRemain, refreshGiven, used, remaining } = summarizeLedger(ledger, String(thisYear));
+    const { carryGiven, carryUsed, carryRemain, carryExpired, grant, grantUsed, grantRemain, refreshGiven, used, remaining } = ledger.currentBalance ?? summarizeLedger(ledger, String(thisYear));
     const imported = years.findIndex((entry) => entry.year === thisYear);
     const previous = imported >= 0 ? years.splice(imported, 1)[0] : undefined;
     years.unshift({

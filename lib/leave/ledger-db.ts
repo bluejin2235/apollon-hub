@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { projectLabel } from "@/components/leave-annual/project-codes";
-import { annualAllocation, buildLedger, carryoverExpiresOn, firstYearMonths, monthlyAccrualDates, type LedgerResult, type LotInput, type UseInput } from "./calc";
+import { annualAllocation, buildLedger, carryoverExpiresOn, firstYearMonths, monthlyAccrualDates, summarizeLedger, type LedgerResult, type LotInput, type UseInput } from "./calc";
 
 /** debtBase: extraUses 를 줬을 때, 같은 자료로 계산한 「추가 사용을 빼고」의 마이너스 (신청 전후 비교를 한 번 읽은 자료로 하기 위함) */
 export type LeaveLedger = LedgerResult & {
@@ -8,6 +8,7 @@ export type LeaveLedger = LedgerResult & {
   sample: boolean;
   debtBase?: number;
   requestsById?: ReadonlyMap<string, { kind: string; endOn: string }>;
+  currentBalance?: ReturnType<typeof summarizeLedger>;
 };
 
 export const kstToday = (): string => new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
@@ -54,16 +55,40 @@ const n = (v: Num): number => Number(v ?? 0);
 export const sickAnnualDays = (leaveType: string, days: Num, annualDays: Num): number =>
   annualDays !== null && annualDays !== undefined ? n(annualDays) : leaveType === "sick_other" ? n(days) : 0;
 
+export function loadLedgerStaff(admin: SupabaseClient, userId: string) {
+  return admin.from("leave_staff").select("user_id, hire_date, leave_date, dept, position, birthday_month, birthday_day").eq("user_id", userId).maybeSingle();
+}
+
+export function loadLedgerHolidays(admin: SupabaseClient) {
+  return admin.from("leave_holidays").select("holiday_on, label, days, kind");
+}
+
+export type LedgerReads = {
+  staff?: PromiseLike<Awaited<ReturnType<typeof loadLedgerStaff>>>;
+  holidays?: PromiseLike<Awaited<ReturnType<typeof loadLedgerHolidays>>>;
+};
+
+export async function loadDoneWeekendWork(admin: SupabaseClient, userId: string, history = false) {
+  const columns = "id, work_on, hours, refresh_days, expires_on";
+  const read = <Columns extends string>(select: Columns) => {
+    const query = admin.from("leave_weekend_work").select(select).eq("user_id", userId).eq("status", "done");
+    return history ? query.gte("work_on", "2021-01-01").order("work_on") : query;
+  };
+  const result = await read(history ? `${columns}, recognized_hours, project, project_id, work_note` : `${columns}, recognized_hours`);
+  if (isMissingLeaveColumn(result.error, "recognized_hours", "project_id")) return await read("*");
+  return result;
+}
+
 /** DB 의 한 직원 기록으로 장부를 만든다. 기록이 하나도 없으면 null. */
-export async function loadLedger(admin: SupabaseClient, userId: string, asOf: string, opts: { cutoff?: boolean; extraUses?: UseInput[]; replaceRequest?: UseInput; includeRequestDetails?: boolean } = {}): Promise<LeaveLedger | null> {
+export async function loadLedger(admin: SupabaseClient, userId: string, asOf: string, opts: { cutoff?: boolean; extraUses?: UseInput[]; replaceRequest?: UseInput; includeRequestDetails?: boolean; includeCurrentBalance?: boolean; reads?: LedgerReads } = {}): Promise<LeaveLedger | null> {
   // opts.cutoff: 기준일 이후의 지급·사용은 장부에서 뺀다 (퇴사 정산·해 말 이월 계산용)
   // opts.extraUses: 아직 저장 전인 사용을 더해 계산한다 (신청 전에 「이 신청으로 마이너스가 늘어나는가」를 사용일 기준으로 볼 때)
   const [g, w, r, h, st] = await Promise.all([
     admin.from("leave_grants").select("id, kind, year, days, granted_on, expires_on").eq("user_id", userId),
-    admin.from("leave_weekend_work").select("*").eq("user_id", userId).eq("status", "done"),
+    loadDoneWeekendWork(admin, userId),
     admin.from("leave_requests").select("id, leave_type, start_on, end_on, days, annual_days").eq("user_id", userId).eq("status", "confirmed"),
-    admin.from("leave_holidays").select("holiday_on, label, days, kind"),
-    admin.from("leave_staff").select("hire_date, leave_date").eq("user_id", userId).maybeSingle()
+    opts.reads?.holidays ?? loadLedgerHolidays(admin),
+    opts.reads?.staff ?? admin.from("leave_staff").select("hire_date, leave_date").eq("user_id", userId).maybeSingle()
   ]);
   for (const x of [g, w, r, h, st]) if (x.error) throw new Error(x.error.message);
   const grants = [...(g.data ?? [])];
@@ -139,8 +164,10 @@ export async function loadLedger(admin: SupabaseClient, userId: string, asOf: st
   const requestsById = opts.includeRequestDetails
     ? new Map((r.data ?? []).map((x) => [String(x.id), { kind: String(x.leave_type), endOn: String(x.end_on ?? x.start_on) }]))
     : undefined;
+  const result = buildLedger(lotsUsed, finalUses, asOf, { debtSettledBefore: settledBefore });
   return {
-    ...buildLedger(lotsUsed, finalUses, asOf, { debtSettledBefore: settledBefore }),
+    ...result,
+    ...(opts.includeCurrentBalance ? { currentBalance: summarizeLedger(result, asOf.slice(0, 4)) } : {}),
     ...(extra.length > 0 || replacement ? { debtBase: buildLedger(lotsUsed, baseUses, asOf, { debtSettledBefore: settledBefore }).debt } : {}),
     ...(requestsById ? { requestsById } : {}),
     asOf,

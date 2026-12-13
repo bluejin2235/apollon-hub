@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireLeaveUser } from "@/lib/leave/access";
 import { buildLegacyResponse } from "@/lib/leave/legacy";
-import { kstToday, loadLedger } from "@/lib/leave/ledger-db";
+import { kstToday, loadLedger, loadLedgerHolidays, loadLedgerStaff } from "@/lib/leave/ledger-db";
 import { monthGrid } from "@/lib/leave/annual";
 import { buildAnnualPersonal, buildAnnualTeam, buildCalendarMonth } from "@/lib/leave/overview";
 
@@ -26,17 +26,22 @@ export async function GET(request: NextRequest) {
     }
     if (scope === "team") return NextResponse.json(await buildAnnualTeam(admin, asOf, false));
     if (scope === "history") {
-      const ledger = loadLedger(admin, user.id, asOf, { includeRequestDetails: true });
+      const reads = {
+        staff: Promise.resolve(loadLedgerStaff(admin, user.id)),
+        holidays: Promise.resolve(loadLedgerHolidays(admin)),
+        profile: Promise.resolve(admin.from("profiles").select("name").eq("id", user.id).maybeSingle())
+      };
+      const ledger = loadLedger(admin, user.id, asOf, { includeRequestDetails: true, includeCurrentBalance: true, reads });
       let historyTimer: ReturnType<typeof setTimeout> | undefined;
       try {
         const history = Promise.race([
-          buildLegacyResponse(admin, user.id, false, true, asOf, ledger).catch(() => null),
+          buildLegacyResponse(admin, user.id, false, true, asOf, ledger, reads).catch(() => null),
           new Promise<null>((resolve) => {
             historyTimer = setTimeout(() => resolve(null), HISTORY_TIMEOUT_MS);
           })
         ]).finally(() => clearTimeout(historyTimer));
         const [me, historyLegacy] = await Promise.all([
-          buildAnnualPersonal(admin, user.id, user.email?.split("@")[0] ?? "", asOf, ledger),
+          buildAnnualPersonal(admin, user.id, user.email?.split("@")[0] ?? "", asOf, ledger, reads),
           history
         ]);
         if (me) return NextResponse.json({ ...me, historyLegacy }, { headers: { "Cache-Control": "private, no-store" } });

@@ -26,6 +26,7 @@
 .lv .ledger-timeline .history-date strong { font-size: 18px; white-space: nowrap; }
 .lv .ledger-timeline h2 .ledger-link-button { color: var(--accent); }
 .lv .own-balance .big small { margin-inline-start: 4px; font-size: 16px; }
+.lv .own-balance .grant-waiting { font-size: 22px; letter-spacing: normal; }
 .lv .own-balance .ledger-entries { width: 100%; border-collapse: collapse; }
 .lv .own-balance .ledger-entries :is(th, td) { padding: 5px 6px; }
 .lv .own-balance .ledger-entries th:first-child { text-align: left; white-space: nowrap; }

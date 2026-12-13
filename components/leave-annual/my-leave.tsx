@@ -90,7 +90,7 @@ function Balance({ data, year, current, legacy, items, weekend }: { data: Annual
       <div className="row"><Mark name="calendar" /><h2>연차 현황</h2><span className="badge tint" aria-live="polite">{year}년</span></div>
       <div>
         <p className="muted">남은 연차</p>
-        <div className="big num accent">{waitingForGrant ? <span className="small">아직 부여 전</span> : remaining == null ? "—" : <>{remaining.toFixed(2)}<small>일</small></>}</div>
+        <div className="big num accent">{waitingForGrant ? <span className="grant-waiting">아직 부여 전</span> : remaining == null ? "—" : <>{remaining.toFixed(2)}<small>일</small></>}</div>
       </div>
       <table className="ledger-entries small" aria-label="연차 명세">
         <thead><tr><th scope="col">항목</th><th scope="col">더하기 (+)</th><th scope="col">빼기 (−)</th></tr></thead>
@@ -118,7 +118,7 @@ function Balance({ data, year, current, legacy, items, weekend }: { data: Annual
             <BalanceEntry label="잔액 조정" days={Math.abs(adjustment)} direction={adjustment > 0 ? "add" : "subtract"} />
           </tbody>
         ) : null}
-        <tfoot><tr><th scope="row">남은 연차</th><td className="num" colSpan={2}>{waitingForGrant ? "아직 부여 전" : displayDays(remaining)}</td></tr></tfoot>
+        {waitingForGrant ? null : <tfoot><tr><th scope="row">남은 연차</th><td className="num" colSpan={2}>{displayDays(remaining)}</td></tr></tfoot>}
       </table>
       <dl className="small extra-leave" aria-label="기타 연차 사용">
         <div><dt>경조 연차 사용</dt><dd className="num">{fmt(sum("congrats"))}</dd></div>

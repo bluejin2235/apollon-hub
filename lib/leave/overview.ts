@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { kstToday, loadLedger, sampleLedger, type LeaveLedger } from "@/lib/leave/ledger-db";
+import { kstToday, loadLedger, sampleLedger, type LeaveLedger, type LedgerReads } from "@/lib/leave/ledger-db";
 import { nameMap } from "@/lib/leave/names";
 import { addDays, summarizeLedger } from "@/lib/leave/calc";
 import { isWeekend, type LeaveType } from "@/lib/leave/rules";
@@ -31,13 +31,21 @@ async function readAll<T>(read: (from: number, to: number) => PromiseLike<{ data
   }
 }
 
-export async function buildAnnualPersonal(admin: SupabaseClient, userId: string, fallbackName: string, asOf = kstToday(), ledgerPromise = loadLedger(admin, userId, asOf)): Promise<AnnualOverview | null> {
+export async function buildAnnualPersonal(admin: SupabaseClient, userId: string, fallbackName: string, asOf = kstToday(), ledgerPromise = loadLedger(admin, userId, asOf), reads?: LedgerReads & { profile: PromiseLike<{ data: { name: string | null } | null }> }): Promise<AnnualOverview | null> {
   const year = asOf.slice(0, 4);
+  const minePromise = Promise.resolve(admin.from("leave_requests").select("id, leave_type, start_on, end_on, days, reason").eq("user_id", userId).eq("status", "confirmed").in("leave_type", LIST_TYPES).order("start_on", { ascending: true }))
+    .then(async ({ data, error }) => {
+      const rows = data ?? [];
+      const openQ = !error && rows.length
+        ? await admin.from("leave_change_requests").select("request_id").eq("status", "open").in("request_id", rows.map((row) => String(row.id)))
+        : null;
+      return { rows, error, open: new Set((openQ?.data ?? []).map((row) => String(row.request_id))) };
+    });
   const [staffQ, profQ, mineQ, holQ, ownLedger, pendQ] = await Promise.all([
-    admin.from("leave_staff").select("hire_date, dept, position, birthday_month, birthday_day").eq("user_id", userId).maybeSingle(),
-    admin.from("profiles").select("name").eq("id", userId).maybeSingle(),
-    admin.from("leave_requests").select("id, leave_type, start_on, end_on, days, reason").eq("user_id", userId).eq("status", "confirmed").in("leave_type", LIST_TYPES).order("start_on", { ascending: true }),
-    admin.from("leave_holidays").select("holiday_on, label, kind"),
+    reads?.staff ?? admin.from("leave_staff").select("hire_date, dept, position, birthday_month, birthday_day").eq("user_id", userId).maybeSingle(),
+    reads?.profile ?? admin.from("profiles").select("name").eq("id", userId).maybeSingle(),
+    minePromise,
+    reads?.holidays ?? admin.from("leave_holidays").select("holiday_on, label, kind"),
     ledgerPromise,
     admin
       .from("leave_requests")
@@ -59,17 +67,13 @@ export async function buildAnnualPersonal(admin: SupabaseClient, userId: string,
     requestReason: r.leave_type === "birthday_half" ? r.reason : null,
     note: (r.decision_note as string | null) ?? null
   }));
-  const mineRows = mineQ.data ?? [];
-  const ids = mineRows.map((r) => String(r.id));
-  const openQ = ids.length ? await admin.from("leave_change_requests").select("request_id").eq("status", "open").in("request_id", ids) : { data: [] as { request_id: string }[] };
-  const open = new Set((openQ.data ?? []).map((r) => String(r.request_id)));
-  const mine: MyLeave[] = mineRows.map((r) => ({
+  const mine: MyLeave[] = mineQ.rows.map((r) => ({
     id: String(r.id),
     type: r.leave_type as LeaveType,
     startOn: String(r.start_on),
     endOn: String(r.end_on),
     days: Number(r.days),
-    changeRequested: open.has(String(r.id)),
+    changeRequested: mineQ.open.has(String(r.id)),
     requestReason: r.leave_type === "birthday_half" ? r.reason : null
   }));
 
@@ -105,7 +109,7 @@ export async function buildAnnualPersonal(admin: SupabaseClient, userId: string,
       debits[use.id.slice(2)] = { refresh, carry, grant };
     }
   }
-  const balance = summarizeLedger(ledger, year);
+  const balance = ledger?.currentBalance ?? summarizeLedger(ledger, year);
   const { carryRemain, carryExpired } = balance;
   const carryExp = carryLots.find((l) => l.expiresOn)?.expiresOn ?? null;
   const fmtLong = (d: string) => `${+d.slice(0, 4)}년 ${+d.slice(5, 7)}월 ${+d.slice(8, 10)}일`;
