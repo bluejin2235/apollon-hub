@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireLeaveCeo } from "@/lib/leave/access";
-import { loadLeaveProjectLabels } from "@/lib/leave/ledger-db";
+import { isMissingLeaveColumn, loadLeaveProjectLabels } from "@/lib/leave/ledger-db";
+import { changeRequestUnavailable } from "@/lib/leave/edit";
+import { accumulatedSickDays, exceedsSickYearLimit, loadSickYear } from "@/lib/leave/sick-limit";
 import { nameMap } from "@/lib/leave/names";
 import { congratsReason } from "@/lib/leave/congrats";
 
@@ -28,6 +30,10 @@ export async function GET(request: NextRequest) {
       // 이전 메일은 원본 휴가 번호로 연결했다.
       if (!change.error && !change.data) change = await changes().eq("request_id", id)
         .order("created_at", { ascending: false }).order("id").limit(1).maybeSingle();
+      if (!change.error && !change.data) {
+        const weekend = await changes().eq("weekend_id", id).order("created_at", { ascending: false }).order("id").limit(1).maybeSingle();
+        if (!isMissingLeaveColumn(weekend.error, "weekend_id")) change = weekend;
+      }
       if (change.error) return failed();
       if (!change.data) return empty();
       const row = change.data;
@@ -85,6 +91,25 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "경조 연차 내역을 불러오지 못했습니다." }, { status: 500 });
   }
   if (wk.error) return NextResponse.json({ error: "휴일근무 내역을 불러오지 못했습니다." }, { status: 500 });
+  if (ch.error && !changeRequestUnavailable(ch.error)) return NextResponse.json({ error: "수정 요청을 불러오지 못했습니다." }, { status: 500 });
+  if (sick.error) return NextResponse.json({ error: "병가 신청을 불러오지 못했습니다." }, { status: 500 });
+  const sickYears = new Map<string, Promise<Map<string, number>>>();
+  let overLimit: Set<string>;
+  try {
+    const flags = await Promise.all((sick.data ?? []).filter((row) => row.leave_type === "sick_other").map(async (row) => {
+      const year = String(row.start_on).slice(0, 4);
+      const key = `${row.user_id}:${year}`;
+      let rows = sickYears.get(key);
+      if (!rows) {
+        rows = loadSickYear(a, row.user_id, year);
+        sickYears.set(key, rows);
+      }
+      return exceedsSickYearLimit(row.leave_type, accumulatedSickDays(await rows, row.id), Number(row.days)) ? [row.id] : [];
+    }));
+    overLimit = new Set(flags.flat());
+  } catch {
+    return NextResponse.json({ error: "병가 누적 일수를 확인하지 못했습니다." }, { status: 500 });
+  }
   const projectFor = await loadLeaveProjectLabels(a, wk.data ?? []);
   const reqIds = (ch.data ?? []).flatMap((c) => c.request_id ? [String(c.request_id)] : []);
   const weekendIds = (ch.data ?? []).flatMap((c) => c.weekend_id ? [String(c.weekend_id)] : []);
@@ -100,7 +125,7 @@ export async function GET(request: NextRequest) {
   const person = (id: unknown) => ({ name: names.get(String(id)) ?? "", title: who.get(String(id)) ?? "" });
   return NextResponse.json({
     birthday: (bd.data ?? []).map((r) => ({ id: r.id, ...person(r.user_id), startOn: r.start_on, days: r.days, reason: r.reason ?? "" })),
-    sick: (sick.data ?? []).map((r) => ({ id: r.id, ...person(r.user_id), leaveType: r.leave_type, startOn: r.start_on, endOn: r.end_on, days: r.days, reason: r.reason ?? "", hasCert: !!r.cert_path })),
+    sick: (sick.data ?? []).map((r) => ({ id: r.id, ...person(r.user_id), leaveType: r.leave_type, startOn: r.start_on, endOn: r.end_on, days: r.days, reason: r.reason ?? "", hasCert: !!r.cert_path, overLimit: overLimit.has(r.id) })),
     congrats: (congrats.data ?? []).map((r) => ({ id: r.id, ...person(r.user_id), startOn: r.start_on, endOn: r.end_on, days: r.days, reason: congratsReason(r.congrats_kind, r.reason) })),
     weekendRequest: (wk.data ?? []).filter((r) => r.status === "requested").map((r) => ({ id: r.id, ...person(r.user_id), workOn: r.work_on, project: projectFor(r) ?? "", reason: r.reason ?? "" })),
     weekendReport: (wk.data ?? []).filter((r) => r.status === "reported").map((r) => ({ id: r.id, ...person(r.user_id), workOn: r.work_on, project: projectFor(r) ?? "", hours: r.hours, note: r.work_note ?? "", workPlace: r.work_place ?? null, refreshDays: r.refresh_days, expiresOn: r.expires_on })),

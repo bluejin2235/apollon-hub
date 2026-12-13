@@ -15,7 +15,7 @@ const KIND: Record<string, string> = { annual: "연차", half_am: "오전 반차
 export type Person = { name: string; title: string };
 export type BirthdayItem = Person & { id: string; startOn: string; days: number; reason: string };
 export type CongratsItem = Person & { id: string; startOn: string; endOn: string; days: number; reason: string };
-export type SickItem = CongratsItem & { leaveType: string; hasCert: boolean };
+export type SickItem = CongratsItem & { leaveType: string; hasCert: boolean; overLimit: boolean };
 export type WeekendReqItem = Person & { id: string; workOn: string; project: string; reason: string };
 export type WeekendRepItem = Person & { id: string; workOn: string; project: string; hours: number | null; note: string; workPlace?: string | null; refreshDays: number | null; expiresOn: string | null };
 export type ChangeItem = Person & { id: string; requestId: string; reason: string; requestedAt: string; leaveType: string; startOn: string; endOn: string; days: number };
@@ -60,16 +60,16 @@ export function InboxListView({ data, loadFailed, tab, onTab, onOpen }: { data: 
   }
   const total = TAB_ORDER.reduce((a, t) => a + countOf(data, t), 0);
   const noCert = data.sick.filter((s) => !s.hasCert).length;
-  const rows: { id: string; p: Person; date: string; core: string; badge: string; warn?: boolean }[] =
+  const rows: { id: string; p: Person; date: string; core: string; badge: string; warn?: boolean; overLimit?: boolean }[] =
     tab === "birthday"
       ? data.birthday.map((r) => ({ id: r.id, p: r, date: mdw(r.startOn), core: `오후 반차 · ${fmt(r.days)}`, badge: "대표 승인 대기" }))
       : tab === "sick"
-        ? data.sick.map((r) => ({ id: r.id, p: r, date: r.startOn === r.endOn ? mdw(r.startOn) : `${md(r.startOn)} ~ ${md(r.endOn)}`, core: `${KIND[r.leaveType] ?? "병가"} · ${fmt(r.days)}`, badge: r.hasCert ? "대표 확인·상담" : "증명서 대기", warn: !r.hasCert }))
+        ? data.sick.map((r) => ({ id: r.id, p: r, date: r.startOn === r.endOn ? mdw(r.startOn) : `${md(r.startOn)} ~ ${md(r.endOn)}`, core: `${KIND[r.leaveType] ?? "병가"} · ${fmt(r.days)}`, badge: r.hasCert ? "대표 확인·상담" : "증명서 대기", warn: !r.hasCert, overLimit: r.overLimit }))
         : tab === "weekendRequest"
           ? data.weekendRequest.map((r) => ({ id: r.id, p: r, date: mdw(r.workOn), core: r.project || "프로젝트 없음", badge: "대표 승인 대기" }))
           : tab === "weekendReport"
             ? data.weekendReport.map((r) => ({ id: r.id, p: r, date: mdw(r.workOn), core: `${r.project} · 보고 ${r.hours ?? 0}시간`, badge: "보고 승인 대기" }))
-            : data.changes.map((r) => ({ id: r.id, p: r, date: r.startOn ? mdw(r.startOn) : "", core: `${KIND[r.leaveType] ?? "연차"} · ${fmt(r.days)}`, badge: "대표 승인 대기" }));
+            : data.changes.map((r) => ({ id: r.id, p: r, date: r.startOn ? mdw(r.startOn) : "", core: r.leaveType === "weekend" ? "휴일 근무" : `${KIND[r.leaveType] ?? "연차"} · ${fmt(r.days)}`, badge: "대표 승인 대기" }));
   return (
     <>
       <Head h="대표 승인함" p="연차대장에 들어온 승인 요청을 확인하고 처리하세요." />
@@ -106,7 +106,7 @@ export function InboxListView({ data, loadFailed, tab, onTab, onOpen }: { data: 
                   <p className="small muted">{r.p.title}</p>
                 </div>
                 <span>{r.date}</span>
-                <span>{r.core}</span>
+                <span>{r.core}{r.overLimit ? <> <span className="badge warn">연 60일 초과</span></> : null}</span>
                 <span className={`badge ${r.warn ? "warn" : "tint"}`}>{r.badge}</span>
                 <button className="btn alt" type="button" onClick={() => onOpen(r.id)}>
                   처리하기
@@ -188,7 +188,10 @@ export function SickReviewView(p: { item: SickItem; sickDays: string; onSick: (v
           <section className="card stack">
             <div className="between">
               <h2>병가 신청 내용</h2>
-              <span className="badge tint">대표 확인·상담</span>
+              <div className="row">
+                {i.overLimit ? <span className="badge warn">연 60일 초과</span> : null}
+                <span className="badge tint">대표 확인·상담</span>
+              </div>
             </div>
             <dl className="facts">
               <Row k="신청자" v={who(i)} />
@@ -296,6 +299,7 @@ export function WeekendReviewView(p: { kind: "request" | "report"; item: Weekend
 export type ChangeMethod = "change" | "cancel" | "reject";
 export function ChangeReviewView(p: { item: ChangeItem; data: AnnualOverview; method: ChangeMethod; onMethod: (m: ChangeMethod) => void; ym: [number, number]; onMonth: (y: number, m: number) => void; newDate: string | null; onPick: (d: string) => void; note: string; onNote: (v: string) => void; busy: boolean; error: string | null; onSubmit: () => void; onBack: () => void }) {
   const i = p.item;
+  const weekend = i.leaveType === "weekend";
   const cell = (c: { date: string }): CellView => {
     if (c.date === p.newDate) return { cls: "selected", pressed: true, onClick: () => p.onPick(c.date) };
     return { onClick: () => p.onPick(c.date) };
@@ -304,7 +308,7 @@ export function ChangeReviewView(p: { item: ChangeItem; data: AnnualOverview; me
   const ready = p.method === "change" ? !!p.newDate : p.method === "reject" ? !!p.note.trim() : true;
   return (
     <>
-      <Head h="지난 연차 수정 처리" p="원래 기록과 요청 사유를 확인한 뒤 처리 방법을 선택하세요." onBack={p.onBack} />
+      <Head h={weekend ? "지난 휴일 근무 수정 처리" : "지난 연차 수정 처리"} p="원래 기록과 요청 사유를 확인한 뒤 처리 방법을 선택하세요." onBack={p.onBack} />
       <div className="grid split review">
         <div className="stack">
           <section className="card stack">
@@ -315,8 +319,8 @@ export function ChangeReviewView(p: { item: ChangeItem; data: AnnualOverview; me
             <dl className="facts">
               <Row k="신청자" v={who(i)} />
               <Row k="원래 날짜" v={i.startOn ? dateFull(i.startOn) : "-"} />
-              <Row k="연차 종류" v={KIND[i.leaveType] ?? "연차"} />
-              <Row k="사용 일수" v={fmt(i.days)} />
+              <Row k="종류" v={KIND[i.leaveType] ?? "연차"} />
+              {weekend ? null : <Row k="사용 일수" v={fmt(i.days)} />}
               <Row k="요청일" v={dateFull(i.requestedAt.slice(0, 10))} />
             </dl>
             <div className="details stack">

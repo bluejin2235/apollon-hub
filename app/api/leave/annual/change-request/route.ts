@@ -7,8 +7,8 @@ import { activeLeaveStatus, activeWeekendStatus, changeRequestUnavailable } from
 export const runtime = "nodejs";
 
 /**
- * 지난 휴가 「대표에게 요청」 (시안 11→12). 지난 날짜는 본인이 못 고치므로 대표에게 수정 요청을 남기고 메일로 알린다.
- * 본인의 지난(시작일이 오늘 전) 확정 휴가만 되고, 처리 전 요청은 한 건에 하나만 둔다.
+ * 본인의 지난 휴가·휴일 근무 수정 요청을 대표 승인함에 접수한다.
+ * 원본 하나에 열린 요청은 한 건만 둔다.
  */
 export async function POST(request: NextRequest) {
   const gate = await requireLeaveUser(request);
@@ -17,7 +17,7 @@ export async function POST(request: NextRequest) {
   try {
     body = (await request.json()) as Record<string, unknown>;
   } catch {
-    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+    return NextResponse.json({ error: "요청 본문이 올바르지 않습니다." }, { status: 400 });
   }
   const id = String(body.id ?? "");
   if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: "id 형식" }, { status: 400 });

@@ -195,22 +195,26 @@ function Inner({ linkedId, linkedTab }: { linkedId: string; linkedTab: string })
     if (item) {
       const submit = () =>
         void run(async () => {
+          const weekend = item.leaveType === "weekend";
           let newStart: string | null = null;
           if (method === "change") {
             if (!newDate) return "바꿀 날짜를 골라 주세요";
-            const span = item.endOn && item.startOn ? diffDays(item.startOn, item.endOn) : 0;
-            const body: Record<string, unknown> = { id: item.requestId, leaveType: item.leaveType, startOn: newDate, endOn: item.leaveType === "annual" ? addDays(newDate, span) : newDate, negativeConsent: true, reason: note.trim() || item.reason };
-            const r = await call("/api/leave/requests", { method: "PATCH", body: JSON.stringify(body) });
-            if (!r.ok) return String(r.d.error ?? "날짜를 바꾸지 못했습니다");
+            if (!weekend) {
+              const span = item.endOn && item.startOn ? diffDays(item.startOn, item.endOn) : 0;
+              const body: Record<string, unknown> = { id: item.requestId, leaveType: item.leaveType, startOn: newDate, endOn: item.leaveType === "annual" ? addDays(newDate, span) : newDate, negativeConsent: true, reason: note.trim() || item.reason };
+              const r = await call("/api/leave/requests", { method: "PATCH", body: JSON.stringify(body) });
+              if (!r.ok) return String(r.d.error ?? "날짜를 바꾸지 못했습니다");
+            }
             newStart = newDate;
-          } else if (method === "cancel") {
+          } else if (method === "cancel" && !weekend) {
             const r = await call(`/api/leave/requests?id=${item.requestId}`, { method: "DELETE" });
             if (!r.ok) return String(r.d.error ?? "취소하지 못했습니다");
           }
           const c = await call("/api/leave/admin/change", { method: "POST", body: JSON.stringify({ id: item.id, result: method === "change" ? "changed" : method === "cancel" ? "cancelled" : "rejected", note, newStartOn: newStart }) });
           if (!c.ok) return String(c.d.error ?? "요청을 닫지 못했습니다");
-          const t = method === "change" ? "연차 날짜를 바꿨어요" : method === "cancel" ? "연차를 취소했어요" : "수정 요청을 거절했어요";
-          return { rejected: method === "reject", title: t, sub: `${item.name} 님의 지난 연차 수정 요청을 처리했습니다.`, steps: [{ h: method === "change" ? "날짜 변경" : method === "cancel" ? "취소 처리" : "거절 처리", s: "처리됨", ok: true }, mailStep] };
+          const kind = weekend ? "휴일 근무" : "연차";
+          const t = method === "change" ? `${kind} 날짜를 바꿨어요` : method === "cancel" ? `${kind}를 취소했어요` : "수정 요청을 반려했어요";
+          return { rejected: method === "reject", title: t, sub: `${item.name} 님의 지난 ${kind} 수정 요청을 처리했습니다.`, steps: [{ h: method === "change" ? "날짜 변경" : method === "cancel" ? "취소 처리" : "반려 처리", s: "처리됨", ok: true }, mailStep] };
         });
       return <ChangeReviewView item={item} data={data} method={method} onMethod={setMethod} ym={cur as [number, number]} onMonth={(y, m) => setYm([y, m])} newDate={newDate} onPick={setNewDate} note={note} onNote={setNote} busy={busy} error={error} onSubmit={submit} onBack={back} />;
     }

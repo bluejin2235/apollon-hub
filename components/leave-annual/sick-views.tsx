@@ -2,8 +2,9 @@
 
 // 병가 화면 (시안: Z:\13 Working\연차대장\UI설계\05_병가). 화면은 자료를 받아 그리기만 한다.
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Calendar, Icon, Mark, Title, type CellView } from "./base";
+import { LedgerDialog, leaveResponse } from "./ledger-ui";
 import { dateFull, fmt, type AnnualOverview } from "@/lib/leave/annual";
 import "./sick-guide.css";
 
@@ -66,6 +67,30 @@ export function SickFormView(p: {
   error: string | null;
   onSend: () => void;
 }) {
+  const period = p.kind === "sick_other" && p.start && p.end && p.days !== null
+    ? new URLSearchParams({ start: p.start, end: p.end }).toString()
+    : null;
+  const [check, setCheck] = useState<{ period: string; warning?: { accumulated: number; days: number } | null; failed?: boolean } | null>(null);
+  const [decision, setDecision] = useState<"show" | "continue" | "back">("show");
+  useEffect(() => {
+    if (!period) return;
+    let active = true;
+    const controller = new AbortController();
+    void leaveResponse<{ warning: { accumulated: number; days: number } | null }>(
+      `/api/leave/annual/sick-limit?${period}`, { signal: controller.signal }
+    ).then(({ warning }) => {
+      if (active) {
+        setDecision("show");
+        setCheck({ period, warning });
+      }
+    }).catch(() => {
+      if (active) setCheck({ period, failed: true });
+    });
+    return () => { active = false; controller.abort(); };
+  }, [period]);
+  const currentCheck = period && check?.period === period ? check : null;
+  const warning = currentCheck?.warning;
+  const checking = !!period && !currentCheck;
   const cell = (c: { date: string }): CellView => {
     const inRange = !!p.start && !!p.end && c.date >= p.start && c.date <= p.end;
     const endpoint = c.date === p.start || c.date === p.end;
@@ -88,7 +113,9 @@ export function SickFormView(p: {
           className="card stack"
           onSubmit={(e) => {
             e.preventDefault();
-            p.onSend();
+            if (checking || p.saving) return;
+            if (warning && decision !== "continue") setDecision("show");
+            else p.onSend();
           }}
         >
           <section className="stack" aria-labelledby="kind-heading">
@@ -152,14 +179,24 @@ export function SickFormView(p: {
               {p.error}
             </p>
           ) : null}
+          {currentCheck?.failed ? <p className="notice warn" role="status">병가 누적 일수를 확인하지 못했습니다. 신청은 계속할 수 있습니다.</p> : null}
           <p className="notice"><Icon name="info" /><span>{INTERVIEW_NOTICE}</span></p>
           <div className="actions">
-            <button className="btn" type="submit" disabled={!p.start || !p.end || p.days === null || !p.reason.trim() || p.saving}>
-              {p.saving ? "신청하는 중" : "신청하기"}
+            <button className="btn" type="submit" disabled={!p.start || !p.end || p.days === null || !p.reason.trim() || p.saving || checking}>
+              {p.saving ? "신청하는 중" : checking ? "확인하는 중" : "신청하기"}
             </button>
           </div>
         </form>
       </div>
+      {warning && decision === "show" ? (
+        <LedgerDialog compact title="병가 신청 확인" onClose={() => setDecision("back")}>
+          <p>올해 병가 누적이 60일을 넘습니다 (누적 {warning.accumulated}일 + 이번 {warning.days}일). 업무 외 병가는 연 통합 60일까지입니다.</p>
+          <div className="actions">
+            <button type="button" className="btn alt" onClick={() => setDecision("back")}>돌아가기</button>
+            <button type="button" className="btn" onClick={() => setDecision("continue")}>계속 신청</button>
+          </div>
+        </LedgerDialog>
+      ) : null}
     </>
   );
 }

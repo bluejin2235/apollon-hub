@@ -7,14 +7,16 @@ import { isMissingLeaveColumn, kstToday } from "./ledger-db";
 import { getCalendarSink } from "./notion-sink";
 import { isWeekend } from "./rules";
 
-export async function changeWeekend(admin: SupabaseClient, actor: string, ceo: boolean, id: string, body: Record<string, unknown>, cancel: boolean) {
+export async function changeWeekend(admin: SupabaseClient, actor: string, ceo: boolean, id: string, body: Record<string, unknown>, cancel: boolean, changeRequestId?: string) {
   const { data: row, error } = await admin.from("leave_weekend_work").select("*").eq("id", id).maybeSingle();
   if (error) return NextResponse.json({ error: "근무 기록을 확인하지 못했습니다." }, { status: 500 });
   if (!row || !activeWeekendStatus(row.status)) return NextResponse.json({ error: "처리할 근무 기록을 찾지 못했습니다." }, { status: 404 });
   const today = kstToday();
   if (!ceo && (row.user_id !== actor || row.work_on < today)) return NextResponse.json({ error: "본인의 오늘 이후 근무만 직접 수정하거나 취소할 수 있습니다." }, { status: 403 });
-  if (row.work_on < today) {
-    const pending = await admin.from("leave_change_requests").select("id").eq("weekend_id", id).eq("status", "open").maybeSingle();
+  if (row.work_on < today || changeRequestId) {
+    const query = admin.from("leave_change_requests").select("id").eq("weekend_id", id).eq("user_id", row.user_id).eq("status", "open");
+    if (changeRequestId) query.eq("id", changeRequestId);
+    const pending = await query.maybeSingle();
     if (pending.error && !changeRequestUnavailable(pending.error) && !isMissingLeaveColumn(pending.error, "weekend_id")) {
       return NextResponse.json({ error: "수정 요청을 확인하지 못했습니다." }, { status: 500 });
     }
