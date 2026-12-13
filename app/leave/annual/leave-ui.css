@@ -29,8 +29,6 @@
 .lv .nav{display:grid;gap:8px;margin:24px 0}
 .lv .nav a{display:flex;align-items:center;gap:8px;padding:12px;border-radius:8px;color:var(--muted);font-weight:650}
 .lv .nav a:hover,.lv .nav .active{background:var(--tint);color:var(--accent)}
-.lv .profile{display:flex;gap:8px;align-items:center;border-top:1px solid var(--line);padding:16px 8px 0;margin-top:auto}
-.lv .avatar{border-radius:50%;width:32px;height:32px;background:var(--soft);display:grid;place-items:center;font-weight:750}
 .lv .top{height:72px;border-bottom:1px solid var(--line);padding:0 0 0 24px;display:flex;align-items:center;justify-content:space-between;background:var(--paper)}
 .lv .top b{margin-left:4px;overflow-wrap:anywhere}
 .lv .content{padding:32px 0 32px 24px}
@@ -110,7 +108,6 @@
 .lv{}
 .lv .shell{min-height:100vh}
 .lv .side{gap:0}
-.lv .profile{margin-top:auto}
 .lv .text-link{color:var(--accent);font-weight:700;text-decoration:underline;text-underline-offset:3px}
 .lv .danger-outline{background:var(--paper);color:var(--warning);border-color:var(--warning)}
 .lv .danger{background:var(--warning)}

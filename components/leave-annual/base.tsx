@@ -148,8 +148,7 @@ export function AnnualProvider({ children, preset, loadTeam }: { children: (ctx:
 /* ---------- 껍데기: 왼쪽 메뉴 + 위 줄 + 본문 ---------- */
 export type NavKey = "overview" | "new" | "history" | "inbox" | "rules";
 export function Shell({ active, data, crumb, children }: { active: NavKey | null; data: AnnualOverview | null; crumb: string; children: ReactNode }) {
-  const me = data?.me;
-  const isCeo = me?.position === "대표";
+  const isCeo = data?.me?.position === "대표";
   const [inboxCount, setInboxCount] = useState(0);
   useEffect(() => {
     if (!isCeo || typeof window === "undefined" || window.location.pathname.startsWith("/leave-preview")) return;
@@ -200,13 +199,6 @@ export function Shell({ active, data, crumb, children }: { active: NavKey | null
             연차 규정
           </Link>
         </nav>
-        {me ? <div className="profile">
-          <span className="avatar">{me.name.slice(0, 1)}</span>
-          <div>
-            <strong>{me.name}</strong>
-            <div className="small muted">{[...new Set([me.dept, me.position].filter(Boolean))].join(" ")}</div>
-          </div>
-        </div> : null}
       </aside>
       <div>
         <header className="top">

@@ -1,5 +1,7 @@
 .lv .ledger-select { width: auto; max-width: 100%; }
 .lv .ledger-controls { flex-wrap: wrap; }
+.lv .ledger-staff .staff-balances-table :is(th, td):nth-child(n+3),
+.lv .ledger-staff .staff-balance-metrics dd { text-align: right; }
 .lv .ledger-staff .staff-balances-table :is(th, td):last-child { background: var(--tint); color: var(--accent); font-weight: 750; }
 .lv .ledger-staff .staff-balance-remaining strong { color: var(--accent); }
 .lv .ledger-staff h2 { scroll-margin-top: 72px; }
