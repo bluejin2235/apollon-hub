@@ -45,7 +45,7 @@ export async function GET(request: NextRequest) {
       "병가 증명서를 올려 주세요",
       `${escapeHtml(String(p?.name ?? ""))} 님, ${escapeHtml(String(r.start_on))}${r.end_on !== r.start_on ? ` ~ ${escapeHtml(String(r.end_on))}` : ""} 병가가 끝났습니다`,
       `<p style="font-size:14px;line-height:1.7;color:#5A5353;margin:0;">증명서(PDF · JPG · PNG, 10MB 이하)를 올려 주세요. 본인과 대표만 열람합니다. 대표가 증명서를 확인하고 대면 상담한 뒤 최종 승인합니다.</p>`,
-      "/leave/apply",
+      "/leave/annual/history?" + new URLSearchParams({ id: String(r.id) }),
       "증명서 올리기"
     );
     if (ok) sent++;

@@ -9,10 +9,11 @@ const KINDS: MailKind[] = ["minus", "birthday", "sick", "weekend", "change"];
 
 function Inner() {
   const { data } = useAnnual();
-  const k = useSearchParams().get("kind") ?? "";
+  const query = useSearchParams();
+  const k = query.get("kind") ?? "";
   const kind: MailKind = (KINDS as string[]).includes(k) ? (k as MailKind) : "minus";
   if (!data) return null;
-  const set = mailSet(kind, data.me.name);
+  const set = mailSet(kind, data.me.name, query.get("id") ?? "");
   return <MailPreviewView name={data.me.name} title={set.title} mails={set.mails} />;
 }
 

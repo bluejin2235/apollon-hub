@@ -1,0 +1,56 @@
+.lv .ledger-select { width: auto; max-width: 100%; }
+.lv .ledger-controls { flex-wrap: wrap; }
+.lv .ledger-balance-link { color: var(--accent); font-weight: 750; }
+.lv .ledger-staff .staff-balances-table :is(th, td):last-child { background: var(--tint); color: var(--accent); font-weight: 750; }
+.lv .ledger-staff .staff-balance-remaining strong { color: var(--accent); }
+.lv .ledger-staff h2 { scroll-margin-top: 72px; }
+.lv button.ledger-link-button { border: 0; padding: 0; background: transparent; text-align: left; font-weight: 700; overflow-wrap: anywhere; }
+.lv button.ledger-event-link { border: 0; }
+.lv .ledger-dialog-body { margin-top: 12px; }
+.lv .calendar-dialog.ledger-detail { width: min(420px, calc(100% - 32px)); }
+.lv .calendar-dialog.ledger-drawer {
+  inset: 0 0 0 auto;
+  width: min(640px, 100%);
+  height: 100dvh;
+  max-height: 100dvh;
+  margin: 0;
+  border-radius: 12px 0 0 12px;
+}
+.lv .ledger-drawer .lg-months { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.lv .ledger-today { border-color: var(--accent); }
+.lv .ledger-timeline .history-event { min-width: 0; }
+.lv .ledger-timeline h2 .ledger-link-button { color: var(--accent); }
+.lv .ledger-bar { border: 0; text-align: left; }
+.lv .ledger-bar:not(.last) { margin-right: calc(-1px - var(--bar-overhang, 6px)); }
+.lv .ledger-bar:not(.first):not(.last) { border-radius: 0; }
+.lv .ledger-bar:focus-visible { z-index: 2; }
+@media (min-width: 1200px) {
+  .lv .ledger-personal .own-balance { position: sticky; top: 72px; }
+}
+@media (max-width: 767px) {
+  .lv .ledger-drawer .lg-summary { grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .lv .ledger-staff .staff-balance-heading { overflow-wrap: anywhere; }
+  .lv .ledger-staff .staff-balance-heading h3 { white-space: normal; }
+}
+
+@media (min-width: 1024px) {
+  html:has(.portal-page-frame .lv),
+  body:has(.portal-page-frame .lv) { overflow-x: clip; }
+  .portal-page-frame .lv,
+  .portal-page-frame .lv header.top { position: relative; }
+  .portal-page-frame .lv::after,
+  .portal-page-frame .lv header.top::after {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 100%;
+    width: 100vw;
+    background: var(--bg);
+    pointer-events: none;
+  }
+  .portal-page-frame .lv header.top { z-index: 1; }
+  .portal-page-frame .lv header.top::after {
+    background: var(--paper);
+    border-bottom: 1px solid var(--line);
+    bottom: -1px;
+  }
+}

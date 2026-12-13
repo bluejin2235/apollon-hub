@@ -133,7 +133,7 @@ export function AnnualProvider({ children, preset, loadTeam }: { children: (ctx:
 }
 
 /* ---------- 껍데기: 왼쪽 메뉴 + 위 줄 + 본문 ---------- */
-export type NavKey = "overview" | "new" | "history" | "years" | "people" | "inbox";
+export type NavKey = "overview" | "new" | "history" | "inbox";
 export function Shell({ active, data, crumb, children }: { active: NavKey | null; data: AnnualOverview; crumb: string; children: ReactNode }) {
   const me = data.me;
   const isCeo = me.position === "대표";
@@ -152,8 +152,8 @@ export function Shell({ active, data, crumb, children }: { active: NavKey | null
       <MobileSubNav
         items={[
           { href: "/leave/annual", label: "전사 연차대장", icon: <Icon name="overview" /> },
-          { href: "/leave/annual/new", label: "신청", icon: <Icon name="plus" /> },
-          { href: "/leave/annual/history", label: "내 내역", icon: <Icon name="list" />, isActive: ({ pathname }) => /\/leave\/annual\/(history|sick|weekend-status|years|people)$/.test(pathname) },
+          { href: "/leave/annual/new", label: "휴가 신청", icon: <Icon name="plus" /> },
+          { href: "/leave/annual/history", label: "내 휴가", icon: <Icon name="list" /> },
           ...(isCeo ? [{ href: "/leave/annual/inbox", label: inboxCount > 0 ? `승인함 ${inboxCount}` : "승인함", icon: <Icon name="inbox" /> }] : [])
         ]}
       />
@@ -169,21 +169,11 @@ export function Shell({ active, data, crumb, children }: { active: NavKey | null
           </Link>
           <Link href="/leave/annual/new" className={active === "new" ? "active" : ""}>
             <Icon name="plus" />
-            신청
+            휴가 신청
           </Link>
           <Link href="/leave/annual/history" className={active === "history" ? "active" : ""}>
-            <Icon name="list" />내 내역
+            <Icon name="list" />내 휴가
           </Link>
-          <Link href="/leave/annual/years" className={active === "years" ? "active" : ""}>
-            <Icon name="calendar" />
-            지난 연도
-          </Link>
-          {isCeo ? (
-            <Link href="/leave/annual/people" className={active === "people" ? "active" : ""}>
-              <Icon name="file" />
-              직원별 기록
-            </Link>
-          ) : null}
           {me.position === "대표" ? (
             <Link href="/leave/annual/inbox" className={active === "inbox" ? "active" : ""}>
               <Icon name="inbox" />
@@ -226,6 +216,7 @@ export function Calendar({
   today,
   holidays,
   cellFor,
+  minYear,
   select
 }: {
   year: number;
@@ -234,6 +225,7 @@ export function Calendar({
   today: string;
   holidays: Map<string, string | null>;
   cellFor: (c: CalCell, isHoliday: boolean) => CellView;
+  minYear?: number;
   select?: boolean;
 }) {
   const prev = month === 1 ? [year - 1, 12] : [year, month - 1];
@@ -245,7 +237,7 @@ export function Calendar({
           {year}년 {month}월
         </h2>
         <span className="row">
-          <button type="button" className="btn alt" aria-label="이전 달" onClick={() => onMonth(prev[0], prev[1])} style={{ minHeight: 32, padding: "4px 8px" }}>
+          <button type="button" className="btn alt" aria-label="이전 달" disabled={minYear != null && prev[0] < minYear} onClick={() => onMonth(prev[0], prev[1])} style={{ minHeight: 32, padding: "4px 8px" }}>
             <Icon name="left" />
           </button>
           <span className="badge">{+today.slice(5, 7)}월 {+today.slice(8, 10)}일 기준</span>

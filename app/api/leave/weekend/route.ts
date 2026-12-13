@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { isLeaveCeo, requireLeaveUser } from "@/lib/leave/access";
 import { SV_POSITIONS, isWeekend } from "@/lib/leave/rules";
 import { notifyWeekendRequest } from "@/lib/leave/mail";
+import { LEAVE_PAGE_SIZE, leaveYearPage } from "@/lib/leave/annual";
 import { kstToday } from "@/lib/leave/ledger-db";
 
 export const runtime = "nodejs";
@@ -12,12 +13,29 @@ const COLS = "id, user_id, work_on, reason, project, sv_id, status, sv_approved_
 export async function GET(request: NextRequest) {
   const gate = await requireLeaveUser(request);
   if ("error" in gate) return gate.error;
+  const id = request.nextUrl.searchParams.get("id");
+  if (id) {
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ mine: [] });
+    const { data, error } = await gate.admin.from("leave_weekend_work").select(COLS + ", reject_note, report_reject_note").eq("user_id", gate.user.id).eq("id", id);
+    if (error) return NextResponse.json({ error: "근무 기록을 불러오지 못했습니다." }, { status: 500 });
+    return NextResponse.json({ mine: data ?? [] }, { headers: { "Cache-Control": "private, no-store" } });
+  }
+  if (request.nextUrl.searchParams.has("year")) {
+    const range = leaveYearPage(request.nextUrl.searchParams);
+    if (!range) return NextResponse.json({ error: "조회 연도 또는 페이지가 올바르지 않습니다." }, { status: 400 });
+    const { data, error } = await gate.admin.from("leave_weekend_work").select(COLS + ", reject_note, report_reject_note")
+      .eq("user_id", gate.user.id).neq("status", "cancelled")
+      .or(`and(work_on.gte.${range.start},work_on.lte.${range.end}),and(status.eq.approved,work_on.lte.${kstToday()}),status.eq.reported`)
+      .order("work_on", { ascending: false }).order("id").range(range.offset, range.offset + LEAVE_PAGE_SIZE);
+    if (error) return NextResponse.json({ error: "근무 기록을 불러오지 못했습니다." }, { status: 500 });
+    return NextResponse.json({ mine: data.slice(0, LEAVE_PAGE_SIZE), hasMore: data.length > LEAVE_PAGE_SIZE }, { headers: { "Cache-Control": "private, no-store" } });
+  }
   const cand = await gate.admin.from("leave_staff").select("user_id, position, dept").in("position", SV_POSITIONS);
   const ids = (cand.data ?? []).map((c) => c.user_id as string);
   const names = ids.length ? await gate.admin.from("profiles").select("id, name").in("id", ids) : { data: [] as { id: string; name: string }[] };
   const nameOf = new Map((names.data ?? []).map((p) => [p.id, p.name]));
   const svCandidates = (cand.data ?? []).map((c) => ({ id: c.user_id as string, name: nameOf.get(c.user_id as string) ?? "", position: c.position as string }));
-  const mine = await gate.admin.from("leave_weekend_work").select(COLS).eq("user_id", gate.user.id).order("work_on", { ascending: false }).limit(100);
+  const mine = await gate.admin.from("leave_weekend_work").select(COLS + ", reject_note, report_reject_note").eq("user_id", gate.user.id).order("work_on", { ascending: false }).limit(100);
   const forApproval = (await isLeaveCeo(gate.admin, gate.user))
     ? await gate.admin.from("leave_weekend_work").select(COLS).in("status", ["requested", "reported"]).neq("user_id", gate.user.id).order("work_on").limit(100)
     : { data: [] as unknown[] };
@@ -64,20 +82,32 @@ export async function POST(request: NextRequest) {
     .in("status", ["requested", "approved", "reported", "done"])
     .limit(1);
   if (dup && dup.length > 0) return NextResponse.json({ error: "같은 날 이미 신청했습니다." }, { status: 409 });
-  const { data, error } = await gate.admin
-    .from("leave_weekend_work")
-    .insert({
-      user_id: gate.user.id,
-      work_on: workOn,
-      reason,
-      project: project || null,
-      sv_id: svId,
-      ...(ceo ? { status: "approved", sv_approved_at: new Date().toISOString(), leader_approved_at: new Date().toISOString() } : {})
-    })
-    .select("id")
-    .single();
+  const projectId = String(body.projectId ?? "");
+  const selected = !ceo && /^[0-9a-f-]{36}$/i.test(projectId)
+    ? await gate.admin.from("hub_projects").select("cd_user_id").eq("id", projectId).eq("name", project).eq("sv_user_id", String(body.svId ?? "")).maybeSingle()
+    : null;
+  const cdId = selected?.data?.cd_user_id as string | null | undefined;
+  const row = {
+    user_id: gate.user.id,
+    work_on: workOn,
+    reason,
+    project: project || null,
+    sv_id: svId,
+    ...(ceo ? { status: "approved", sv_approved_at: new Date().toISOString(), leader_approved_at: new Date().toISOString() } : {})
+  };
+  const insert = (cd?: string | null) => {
+    const record = cd ? { ...row, cd_id: cd } : row;
+    return gate.admin.from("leave_weekend_work").insert(record).select("id").single();
+  };
+  const first = await insert(cdId);
+  const { data, error } = cdId && (first.error?.code === "PGRST204" || first.error?.code === "42703") ? await insert() : first;
   if (error?.code === "23505") return NextResponse.json({ error: "같은 날 이미 신청했습니다." }, { status: 409 });
   if (error || !data) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
-  if (!ceo) await notifyWeekendRequest(gate.admin, { id: String(data.id), user_id: gate.user.id, work_on: workOn, project: project || null, sv_id: svId }, reason).catch(() => undefined);
+  if (!ceo) {
+    await notifyWeekendRequest(gate.admin, {
+      id: String(data.id), user_id: gate.user.id, work_on: workOn, project: project || null,
+      sv_id: svId, cd_id: cdId
+    }, reason).catch(() => undefined);
+  }
   return NextResponse.json({ ok: true, id: data.id });
 }

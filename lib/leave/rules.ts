@@ -1,6 +1,11 @@
 // 신청·주말근무 규칙 (순수 함수). 기준: 연차대장_기획.md 2·3·4절
 import { addDays, refreshDaysForHours, refreshExpiresOn } from "./calc";
 
+export function weekendCancellation(status: string, workOn: string, today: string, owner: boolean, ceo: boolean) {
+  if (!ceo && (!owner || workOn < today)) return "forbidden";
+  return status === "requested" || status === "approved" ? "allowed" : "invalid_status";
+}
+
 export type LeaveType = "annual" | "half_am" | "half_pm" | "birthday_half" | "congrats" | "sick_work" | "sick_other";
 export const LEAVE_TYPES: LeaveType[] = ["annual", "half_am", "half_pm", "birthday_half", "congrats", "sick_work", "sick_other"];
 export const LEAVE_TYPE_LABEL: Record<LeaveType, string> = {
@@ -26,6 +31,19 @@ export const NOTION_TYPE: Record<LeaveType, string> = {
 const dow = (d: string): number => new Date(`${d}T00:00:00Z`).getUTCDay(); // 0 일 · 6 토
 export const isWeekend = (d: string): boolean => dow(d) === 0 || dow(d) === 6;
 
+export function workdayRange(startOn: string, endOn: string, holidays: ReadonlySet<string>) {
+  let first = "";
+  let last = "";
+  let days = 0;
+  for (let date = startOn, guard = 0; date <= endOn && guard < 400; date = addDays(date, 1), guard++) {
+    if (isWeekend(date) || holidays.has(date)) continue;
+    if (!first) first = date;
+    last = date;
+    days++;
+  }
+  return days > 0 ? { first, last, days } : null;
+}
+
 /** 시작~끝 사이 평일 수 (전사연휴 제외). 반차류는 하루만, 0.5 */
 /**
  * 연차: 평일만(전사연휴 제외). 반차류: 하루 0.5.
@@ -43,11 +61,7 @@ export function requestDays(type: LeaveType, startOn: string, endOn: string, hol
     if (startOn !== endOn || isWeekend(startOn) || holidays.has(startOn)) return null;
     return 0.5;
   }
-  let n = 0;
-  for (let d = startOn, guard = 0; d <= endOn && guard < 400; d = addDays(d, 1), guard++) {
-    if (!isWeekend(d) && !holidays.has(d)) n++;
-  }
-  return n > 0 ? n : null;
+  return workdayRange(startOn, endOn, holidays)?.days ?? null;
 }
 
 /* ---------- 주말근무 승인: SV + 조직장 둘 다 ---------- */

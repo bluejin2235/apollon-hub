@@ -18,9 +18,9 @@ export type WeekendReqItem = Person & { id: string; workOn: string; project: str
 export type WeekendRepItem = Person & { id: string; workOn: string; project: string; hours: number | null; note: string; refreshDays: number | null; expiresOn: string | null };
 export type ChangeItem = Person & { id: string; requestId: string; reason: string; requestedAt: string; leaveType: string; startOn: string; endOn: string; days: number };
 export type InboxData = { birthday: BirthdayItem[]; sick: SickItem[]; congrats: CongratsItem[]; weekendRequest: WeekendReqItem[]; weekendReport: WeekendRepItem[]; changes: ChangeItem[] };
-export type InboxTab = keyof InboxData;
-export const TAB_NAMES: Record<InboxTab, string> = { birthday: "생일 반차", sick: "병가", congrats: "경조 휴가", weekendRequest: "휴일 근무 사전", weekendReport: "휴일 근무 보고", changes: "지난 휴가 수정 요청" };
-export const TAB_ORDER: InboxTab[] = ["birthday", "sick", "congrats", "weekendRequest", "weekendReport", "changes"];
+export type InboxTab = Exclude<keyof InboxData, "congrats">;
+export const TAB_NAMES: Record<InboxTab, string> = { birthday: "생일 반차", sick: "병가", weekendRequest: "휴일 근무 사전", weekendReport: "휴일 근무 보고", changes: "지난 휴가 수정 요청" };
+export const TAB_ORDER: InboxTab[] = ["birthday", "sick", "weekendRequest", "weekendReport", "changes"];
 export const countOf = (d: InboxData, t: InboxTab): number => d[t].length;
 
 const Head = ({ h, p, onBack }: { h: string; p: string; onBack?: () => void }) => (
@@ -56,7 +56,7 @@ export function InboxListView({ data, loadFailed, tab, onTab, onOpen }: { data: 
       </>
     );
   }
-  const total = TAB_ORDER.reduce((a, t) => a + (t === "congrats" ? 0 : countOf(data, t)), 0);
+  const total = TAB_ORDER.reduce((a, t) => a + countOf(data, t), 0);
   const noCert = data.sick.filter((s) => !s.hasCert).length;
   const rows: { id: string; p: Person; date: string; core: string; badge: string; warn?: boolean }[] =
     tab === "birthday"
@@ -77,6 +77,7 @@ export function InboxListView({ data, loadFailed, tab, onTab, onOpen }: { data: 
           <strong>전체 대기 {total}건</strong> · 승인 대기 {total - noCert}건{noCert ? ` · 증명서 제출 대기 ${noCert}건` : ""}
         </p>
       </div>
+      <p className="small"><Link className="text-link" href="/leave/annual?kind=congrats">달력에서 경조 보기</Link></p>
       <nav className="history-tabs" aria-label="승인함 종류">
         {TAB_ORDER.map((t) => (
           <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => onTab(t)}>
@@ -84,22 +85,7 @@ export function InboxListView({ data, loadFailed, tab, onTab, onOpen }: { data: 
           </button>
         ))}
       </nav>
-      {tab === "congrats" ? (
-        data.congrats.length ? (
-          <ul className="history-list">
-            {data.congrats.map((r) => (
-              <li key={r.id} className="card stack">
-                <strong>{who(r)}</strong>
-                <dl className="facts">
-                  <Row k="사용 기간" v={r.startOn === r.endOn ? dateFull(r.startOn) : `${dateFull(r.startOn)} ~ ${md(r.endOn)}`} />
-                  <Row k="사용 일수" v={fmt(r.days)} />
-                  <Row k="경조 사유" v={r.reason || "-"} />
-                </dl>
-              </li>
-            ))}
-          </ul>
-        ) : <p className="card muted">확정된 경조 휴가가 없습니다.</p>
-      ) : rows.length === 0 ? (
+      {rows.length === 0 ? (
         <p className="card muted">처리할 요청이 없습니다.</p>
       ) : (
         <>
@@ -360,9 +346,9 @@ export function ChangeReviewView(p: { item: ChangeItem; data: AnnualOverview; me
               <p className="small muted">{p.newDate ? `바꿀 날짜: ${dateFull(p.newDate)}` : "바꿀 날짜를 선택하세요."}</p>
             </>
           ) : null}
-          {p.method === "reject" ? (
+          {p.method === "reject" || (p.method === "change" && i.leaveType === "birthday_half") ? (
             <label className="stack input-label">
-              거절 사유
+              {p.method === "change" ? "생일 기준일과 다른 날짜로 바꾸는 사유" : "거절 사유"}
               <textarea className="field" value={p.note} onChange={(e) => p.onNote(e.target.value)} maxLength={300} />
             </label>
           ) : null}

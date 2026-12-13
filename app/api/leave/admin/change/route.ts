@@ -28,6 +28,6 @@ export async function POST(request: NextRequest) {
   if (error) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
   if (!done || done.length === 0) return NextResponse.json({ ok: true, already: true }); // 이미 처리됨: 결과 메일을 다시 보내지 않는다
   const { data: orig } = await gate.admin.from("leave_requests").select("start_on").eq("id", cur.request_id as string).maybeSingle();
-  await sendChangeResultMail(gate.admin, String(cur.user_id), String(orig?.start_on ?? ""), result as "changed" | "cancelled" | "rejected", String(b.newStartOn ?? "") || null, note).catch(() => undefined);
+  await sendChangeResultMail(gate.admin, String(cur.user_id), String(cur.request_id), String(orig?.start_on ?? ""), result as "changed" | "cancelled" | "rejected", String(b.newStartOn ?? "") || null, note).catch(() => undefined);
   return NextResponse.json({ ok: true });
 }

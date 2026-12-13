@@ -64,6 +64,6 @@ export async function PATCH(request: NextRequest) {
   if (!(await certObjectExists(gate.admin, path))) return NextResponse.json({ error: "올린 증명서 파일을 찾지 못했습니다. 다시 올려 주세요." }, { status: 400 });
   const { error } = await gate.admin.from("leave_requests").update({ cert_path: path, cert_uploaded_at: new Date().toISOString() }).eq("id", id);
   if (error) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
-  await notifyCeoCertUploaded(gate.admin, gate.user.email ?? "", String(r.start_on), String(r.end_on));
+  await notifyCeoCertUploaded(gate.admin, id, gate.user.email ?? "", String(r.start_on), String(r.end_on));
   return NextResponse.json({ ok: true });
 }

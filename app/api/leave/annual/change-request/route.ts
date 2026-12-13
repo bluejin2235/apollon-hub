@@ -29,10 +29,11 @@ export async function POST(request: NextRequest) {
 
   const { data: exist } = await gate.admin.from("leave_change_requests").select("id").eq("request_id", id).eq("status", "open").maybeSingle();
   if (exist) return NextResponse.json({ ok: true, already: true });
-  const { error } = await gate.admin.from("leave_change_requests").insert({ request_id: id, user_id: gate.user.id, reason: String(body.reason ?? "").trim().slice(0, 300) || null });
-  if (error && error.code !== "23505") return NextResponse.json({ error: "요청을 저장하지 못했습니다" }, { status: 500 });
+  const { data: change, error } = await gate.admin.from("leave_change_requests").insert({ request_id: id, user_id: gate.user.id, reason: String(body.reason ?? "").trim().slice(0, 300) || null }).select("id").single();
+  if (error?.code === "23505") return NextResponse.json({ ok: true, already: true });
+  if (error || !change) return NextResponse.json({ error: "요청을 저장하지 못했습니다" }, { status: 500 });
 
   const { data: prof } = await gate.admin.from("profiles").select("name").eq("id", gate.user.id).maybeSingle();
-  await notifyCeoChangeRequest(gate.admin, String(prof?.name ?? gate.user.email ?? ""), String(cur.leave_type), String(cur.start_on), String(cur.end_on)).catch(() => undefined);
+  await notifyCeoChangeRequest(gate.admin, String(prof?.name ?? gate.user.email ?? ""), String(change.id), String(cur.leave_type), String(cur.start_on), String(cur.end_on)).catch(() => undefined);
   return NextResponse.json({ ok: true });
 }

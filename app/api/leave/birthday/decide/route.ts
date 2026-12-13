@@ -52,6 +52,6 @@ export async function POST(request: NextRequest) {
       notion = "failed";
     }
   }
-  await sendBirthdayDecisionMail(gate.admin, String(cur.user_id), String(cur.start_on), approve, note).catch(() => undefined);
+  await sendBirthdayDecisionMail(gate.admin, String(cur.user_id), id, String(cur.start_on), approve, note).catch(() => undefined);
   return NextResponse.json({ ok: true, status: approve ? "confirmed" : "rejected", notion });
 }

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { isLeaveCeo, requireLeaveUser } from "@/lib/leave/access";
 import { getCalendarSink } from "@/lib/leave/notion-sink";
 import { kstToday } from "@/lib/leave/ledger-db";
-import { completeWeekend } from "@/lib/leave/rules";
+import { completeWeekend, weekendCancellation } from "@/lib/leave/rules";
 import { claimMail, sendWeekendDecisionMail, sendWeekendReportResultMail } from "@/lib/leave/mail";
 
 export const runtime = "nodejs";
@@ -39,19 +39,25 @@ export async function POST(request: NextRequest, ctx: Ctx) {
     if (w.status !== "requested") return NextResponse.json({ error: "승인 대기 상태가 아닙니다" }, { status: 409 });
     const ceo = await isLeaveCeo(admin, gate.user);
     if (!ceo || w.user_id === me) return NextResponse.json({ error: "승인·반려는 대표이사만 할 수 있습니다" }, { status: 403 });
-    if (action === "reject") {
-      await admin.from("leave_weekend_work").update({ status: "rejected", reject_note: note }).eq("id", id).eq("status", "requested");
-      if (await claimMail(admin, `wk:${id}:reject`)) await sendWeekendDecisionMail(admin, mailRow, false, note).catch(() => undefined);
-      return NextResponse.json({ ok: true, status: "rejected" });
+    const approved = action !== "reject";
+    const status = approved ? "approved" : "rejected";
+    const update = approved
+      ? { status, sv_approved_by: me, sv_approved_at: now, leader_approved_by: me, leader_approved_at: now }
+      : { status, reject_note: note };
+    const { data: decided, error } = await admin.from("leave_weekend_work").update(update)
+      .eq("id", id).eq("status", "requested").select("id").maybeSingle();
+    if (error) return NextResponse.json({ error: "저장하지 못했습니다." }, { status: 500 });
+    if (!decided) return NextResponse.json({ error: "이미 처리된 신청입니다." }, { status: 409 });
+    let cdId = w.cd_id as string | null | undefined;
+    if (!cdId && mailRow.project) {
+      const { data: projects } = await admin.from("hub_projects").select("cd_user_id").eq("name", mailRow.project)
+        .eq("sv_user_id", mailRow.sv_id ?? mailRow.user_id).limit(2);
+      if (projects?.length === 1) cdId = projects[0].cd_user_id;
     }
-    const { error } = await admin
-      .from("leave_weekend_work")
-      .update({ status: "approved", sv_approved_by: me, sv_approved_at: now, leader_approved_by: me, leader_approved_at: now })
-      .eq("id", id)
-      .eq("status", "requested");
-    if (error) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
-    if (await claimMail(admin, `wk:${id}:approve`)) await sendWeekendDecisionMail(admin, mailRow, true, null).catch(() => undefined);
-    return NextResponse.json({ ok: true, status: "approved" });
+    if (await claimMail(admin, `wk:${id}:${approved ? "approve" : "reject"}`)) {
+      await sendWeekendDecisionMail(admin, { ...mailRow, cd_id: cdId }, approved, approved ? null : note).catch(() => undefined);
+    }
+    return NextResponse.json({ ok: true, status });
   }
 
   const isCeo = await isLeaveCeo(admin, gate.user);
@@ -61,7 +67,7 @@ export async function POST(request: NextRequest, ctx: Ctx) {
     if (w.status !== "reported") return NextResponse.json({ error: "승인 대기 중인 보고가 아닙니다" }, { status: 409 });
     if (action === "reject_report") {
       // 반려: 보고를 비우고 승인됨 상태로 돌려 보내 다시 등록하게 한다
-      const { data: rej } = await admin.from("leave_weekend_work").update({ status: "approved", hours: null, work_note: null, refresh_days: null, expires_on: null, report_reject_note: note }).eq("id", id).eq("status", "reported").select("id");
+      const { data: rej } = await admin.from("leave_weekend_work").update({ status: "approved", hours: null, work_note: null, refresh_days: null, expires_on: null, report_reject_note: note ?? "대표가 근무 보고를 반려했습니다." }).eq("id", id).eq("status", "reported").select("id");
       if (rej && rej.length > 0) await sendWeekendReportResultMail(admin, mailRow, false, note).catch(() => undefined);
       return NextResponse.json({ ok: true, status: "approved" });
     }
@@ -81,19 +87,17 @@ export async function POST(request: NextRequest, ctx: Ctx) {
     if (await claimMail(admin, `wk:${id}:done`)) await sendWeekendReportResultMail(admin, { ...mailRow, hours: w.hours as number | null, refresh_days: w.refresh_days as number | null, expires_on: w.expires_on as string | null }, true, null).catch(() => undefined);
     return NextResponse.json({ ok: true, status: "done", refreshDays: w.refresh_days, expiresOn: w.expires_on, notion });
   }
-  if (action === "cancel" && isCeo && w.user_id !== me) {
-    // 대표는 지난 기록도 고친다
-    await admin.from("leave_weekend_work").update({ status: "cancelled" }).eq("id", id).in("status", ["requested", "approved"]);
+  if (action === "cancel") {
+    const permission = weekendCancellation(w.status, String(w.work_on), kstToday(), w.user_id === me, isCeo);
+    if (permission === "forbidden") return NextResponse.json({ error: "본인 신청만 취소할 수 있으며 지난 날짜는 대표에게 요청해야 합니다." }, { status: 403 });
+    if (permission === "invalid_status") return NextResponse.json({ error: "취소할 수 없는 상태입니다." }, { status: 409 });
+    const { data: cancelled, error } = await admin.from("leave_weekend_work").update({ status: "cancelled" })
+      .eq("id", id).in("status", ["requested", "approved"]).select("id").maybeSingle();
+    if (error) return NextResponse.json({ error: "취소하지 못했습니다." }, { status: 500 });
+    if (!cancelled) return NextResponse.json({ error: "취소할 수 없는 상태입니다." }, { status: 409 });
     return NextResponse.json({ ok: true, status: "cancelled" });
   }
   if (w.user_id !== me) return NextResponse.json({ error: "본인 신청만 처리할 수 있습니다" }, { status: 403 });
-
-  if (action === "cancel") {
-    if (String(w.work_on) < kstToday() && !isCeo) return NextResponse.json({ error: "지난 날짜는 수정할 수 없습니다. 대표에게 요청해 주세요." }, { status: 403 });
-    if (w.status !== "requested" && w.status !== "approved") return NextResponse.json({ error: "취소할 수 없는 상태" }, { status: 409 });
-    await admin.from("leave_weekend_work").update({ status: "cancelled" }).eq("id", id).in("status", ["requested", "approved"]);
-    return NextResponse.json({ ok: true, status: "cancelled" });
-  }
 
   if (action === "complete") {
     if (w.status !== "approved") return NextResponse.json({ error: "대표 승인이 끝난 건만 기록할 수 있습니다" }, { status: 409 });

@@ -138,7 +138,7 @@ export function SickFormView(p: {
 }
 
 /* ===== 02 병가 신청 완료 ===== */
-export function SickDoneView({ kind, startOn, endOn, days, reason, mail }: { kind: string; startOn: string; endOn: string; days: number; reason: string; mail: "sent" | "off" }) {
+export function SickDoneView({ id, kind, startOn, endOn, days, reason, mail }: { id: string; kind: string; startOn: string; endOn: string; days: number; reason: string; mail: "sent" | "off" }) {
   const after = (() => {
     const d = new Date(`${endOn}T00:00:00Z`);
     d.setUTCDate(d.getUTCDate() + 1);
@@ -170,7 +170,7 @@ export function SickDoneView({ kind, startOn, endOn, days, reason, mail }: { kin
         <ol className="flow complete">
           {step("check", "병가 확정", "확정됨", true)}
           {step("mail", "대표에게 신청 확인 메일", sent ? "발송됨" : "연차대장 오픈 뒤 발송 · 미리보기 단계", sent)}
-          {step("mail", "본인에게 증명서 요청·결과 메일", sent ? "발송됨 · 메일 보기" : "연차대장 오픈 뒤 발송 · 메일 미리보기", sent, "/leave/annual/mail-preview?kind=sick")}
+          {step("mail", "본인에게 증명서 요청·결과 메일", sent ? "발송됨 · 메일 보기" : "연차대장 오픈 뒤 발송 · 메일 미리보기", sent, "/leave/annual/mail-preview?" + new URLSearchParams({ kind: "sick", id }))}
         </ol>
       </section>
       <section className="completion-summary">
@@ -234,15 +234,15 @@ export type MySick = {
   cert_path: string | null;
   sick_approved_at: string | null;
 };
-const STEP_NAMES = ["신청", "병가 사용", "증명서 올림", "대표 확인·상담", "대표 승인"];
-const stageOf = (s: MySick, today: string): number => (s.sick_approved_at ? 5 : s.cert_path ? 3 : s.end_on < today ? 2 : s.start_on <= today ? 1 : 0);
+const STEP_NAMES = ["즉시 등록", "병가 사용 종료", "증명서 올리기", "대표 확인·상담", "최종 승인·일수 배분"];
+const stageOf = (s: MySick, today: string): number => (s.sick_approved_at ? 5 : s.cert_path ? 3 : s.end_on < today ? 2 : 1);
 
-export function SickHistory({ items, today, onUpload, uploading, message }: { items: MySick[]; today: string; onUpload: (id: string, file: File | undefined) => void; uploading: string | null; message: string | null }) {
+export function SickHistory({ items, today, onUpload, uploading, message, embedded }: { embedded?: boolean; items: MySick[]; today: string; onUpload: (id: string, file: File | undefined) => void; uploading: string | null; message: string | null }) {
   const [pick, setPick] = useState<string | null>(null);
   if (items.length === 0) return null;
   return (
-    <section className="stack" aria-label="병가 진행 상태" style={{ marginTop: 24 }}>
-      <h2>병가 진행 상태</h2>
+    <section className="stack" aria-label="병가 진행 상태" style={embedded ? undefined : { marginTop: 24 }}>
+      {embedded ? null : <h2>병가 진행 상태</h2>}
       {message ? (
         <p className="toast" role="status">
           {message}
@@ -251,16 +251,23 @@ export function SickHistory({ items, today, onUpload, uploading, message }: { it
       {items.map((s) => {
         const at = stageOf(s, today);
         const canUpload = !s.sick_approved_at && s.end_on < today;
+        const status = s.sick_approved_at ? "승인됨" : s.cert_path ? "대표 확인 대기" : canUpload ? "증명서 대기" : "병가 사용";
+        const badge = <span className={"badge " + (s.sick_approved_at ? "good" : canUpload && !s.cert_path ? "warn" : "tint")}>{status}</span>;
         return (
-          <article key={s.id} className="card stack">
-            <div className="between">
+          <article key={s.id} className={embedded ? "stack" : "card stack"}>
+            {embedded ? <div className="details"><dl className="facts">
+              <div><dt>종류</dt><dd>{SICK_KIND[s.leave_type] ?? "병가"}</dd></div>
+              <div><dt>기간</dt><dd>{md(s.start_on)}{s.start_on !== s.end_on ? " ~ " + md(s.end_on) : ""}</dd></div>
+              <div><dt>일수</dt><dd>{fmt(Number(s.days))}</dd></div>
+              <div><dt>상태</dt><dd>{badge}</dd></div>
+            </dl></div> : <div className="between">
               <h3>
                 병가 · {SICK_KIND[s.leave_type] ?? ""} · {md(s.start_on)} ~ {md(s.end_on)} · {fmt(Number(s.days))}
               </h3>
-              <span className="badge tint">{s.sick_approved_at ? "승인됨" : s.cert_path ? "대표 확인 대기" : canUpload ? "증명서 올리기" : "병가 사용"}</span>
-            </div>
+              {badge}
+            </div>}
             {s.reason ? <p className="private-reason">사유 {s.reason}</p> : null}
-            <FlowSteps names={STEP_NAMES} at={Math.min(at, 4)} />
+            <FlowSteps names={STEP_NAMES} at={at} />
             {s.sick_approved_at ? (
               <p className="notice">
                 <Icon name="check" />
@@ -287,7 +294,7 @@ export function SickHistory({ items, today, onUpload, uploading, message }: { it
                   <p className="muted small">병가가 끝났습니다. 지난 날짜여도 증명서를 올릴 수 있어요.</p>
                 )}
                 <div className="actions">
-                  <button className="btn" type="button" onClick={() => setPick(pick === s.id ? null : s.id)}>
+                  <button className={embedded ? "btn full" : "btn"} type="button" aria-expanded={pick === s.id} disabled={uploading === s.id} onClick={() => setPick(pick === s.id ? null : s.id)}>
                     {s.cert_path ? "증명서 다시 올리기" : "증명서 올리기"}
                   </button>
                 </div>
@@ -296,10 +303,7 @@ export function SickHistory({ items, today, onUpload, uploading, message }: { it
           </article>
         );
       })}
-      <p className="notice">
-        <Icon name="info" />
-        증명서와 사유는 본인과 대표만 볼 수 있습니다.
-      </p>
+      {embedded ? null : <p className="notice"><Icon name="info" />증명서와 사유는 본인과 대표만 볼 수 있습니다.</p>}
     </section>
   );
 }

@@ -2,7 +2,7 @@
 
 // 연차·반차 화면 12장 (시안: Z:\13 Working\연차대장\UI설계\01_연차반차). 화면은 자료를 받아 그리기만 한다.
 import Link from "next/link";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Calendar, Icon, Mark, Title, type CellView } from "./base";
 import {
   KIND_COST,
@@ -22,8 +22,11 @@ import {
   type TeamEvent
 } from "@/lib/leave/annual";
 import { addDays } from "@/lib/leave/calc";
+import { isWeekend, workdayRange } from "@/lib/leave/rules";
 
-const WEEK = ["일", "월", "화", "수", "목", "금", "토"];
+import { LedgerDialog, RulesButton, YearSelect, displayDays, leaveResponse } from "./ledger-ui";
+import { StaffDrawer } from "./staff-drawer";
+
 const holidayMap = (d: AnnualOverview): Map<string, string | null> => new Map(d.holidays.map((h) => [h.date, h.label]));
 export function Steps({ at, minus, names: custom }: { at: 0 | 1 | 2 | 3; minus?: boolean; names?: string[] }) {
   const names = custom ?? (minus ? ["종류", "날짜", "공제 동의", "확인"] : ["종류", "날짜", "확인"]);
@@ -57,7 +60,7 @@ const EVENT_LABEL = {
   morning: "오전 반차",
   afternoon: "오후 반차",
   sick: "병가",
-  congrats: "경조사",
+  congrats: "경조",
   birthday_half: "생일 반차",
   refresh: "리프레시 사용",
   other: "기타 휴가",
@@ -65,91 +68,94 @@ const EVENT_LABEL = {
 } satisfies Record<TeamEvent["kind"] | "birthday", string>;
 type EventKind = keyof typeof EVENT_LABEL;
 const EVENT_ORDER = Object.keys(EVENT_LABEL) as EventKind[];
-type CalItem = { key: string; start: string; end: string; dates: ReadonlySet<string>; lane: number; cls: EventKind; name: string; title: string };
-/** 팀 일정(날짜별)과 생일을 막대 목록으로 묶는다. 같은 사람의 연차는 주말·공휴일만 사이에 끼면 한 막대. 겹치면 줄을 나눈다. */
-function buildCalItems(data: AnnualTeam, ym: [number, number], hol: Map<string, string | null>): { list: CalItem[] } {
-  const raw: Omit<CalItem, "lane">[] = [];
-  const byUser = new Map<string, TeamEvent[]>();
-  for (const [index, e] of data.team.entries()) {
-    if (e.kind === "whole") {
-      if (dowOf(e.date) !== 0 && dowOf(e.date) !== 6 && !hol.has(e.date)) {
-        byUser.set(e.userId, [...(byUser.get(e.userId) ?? []), e]);
-      }
-    }
-    else {
-      const label = EVENT_LABEL[e.kind];
-      raw.push({ key: `${e.userId}-${e.date}-${e.kind}-${index}`, start: e.date, end: e.date, dates: new Set([e.date]), cls: e.kind, name: givenName(e.name), title: `${e.name} ${label}` });
-    }
+type CalItem = { requestId?: string; fullName: string; days: number | null; key: string; start: string; end: string; lane: number; cls: EventKind; name: string; title: string };
+/** 같은 신청의 날짜를 한 막대로 묶고, 기간이 겹치는 막대에 각각 줄을 배정한다. */
+function buildCalItems(team: AnnualTeam, ym: [number, number], hol: Map<string, string | null>, filters: { dept: string; person: string; kind: string }): CalItem[] {
+  const departments = new Map([...team.everyone, ...(team.formerStaff ?? [])].map((person) => [person.userId, person.dept]));
+  const matches = (userId: string, kind: EventKind) =>
+    (!filters.dept || departments.get(userId) === filters.dept) && (!filters.person || userId === filters.person) && (!filters.kind || kind === filters.kind);
+  const groups = new Map<string, TeamEvent[]>();
+  for (const [index, event] of team.team.entries()) {
+    if (!matches(event.userId, event.kind) || (!event.startOn && event.kind === "whole" && hol.has(event.date))) continue;
+    const key = event.requestId ? event.requestId + event.kind : event.kind === "whole" ? event.userId + event.kind : String(index);
+    const group = groups.get(key) ?? [];
+    group.push(event);
+    groups.set(key, group);
   }
-  const offDay = (d: string) => dowOf(d) === 0 || dowOf(d) === 6 || hol.has(d);
-  for (const [uid, evs] of byUser) {
-    const days = [...new Set(evs.map((e) => e.date))].sort();
-    let startIndex = 0;
-    let prev = days[0];
-    const flush = (endIndex: number) => {
-      const a = days[startIndex];
-      const b = days[endIndex];
-      const nm = evs[0].name;
-      raw.push({ key: `${uid}${a}whole`, start: a, end: b, dates: new Set(days.slice(startIndex, endIndex + 1)), cls: "whole", name: givenName(nm), title: `${nm} 연차 ${a === b ? a.slice(5) : `${a.slice(5)} ~ ${b.slice(5)}`}` });
-    };
-    for (let i = 1; i < days.length; i++) {
-      const d = days[i];
-      let gapOk = true;
-      for (let x = addDays(prev, 1); x < d; x = addDays(x, 1)) if (!offDay(x)) gapOk = false;
-      if (!gapOk) {
-        flush(i - 1);
-        startIndex = i;
-      }
-      prev = d;
-    }
-    flush(days.length - 1);
-  }
-  for (const b of data.birthdays ?? []) {
-    for (const y of [ym[0] - 1, ym[0], ym[0] + 1]) {
-      const d = `${y}-${String(b.month).padStart(2, "0")}-${String(b.day).padStart(2, "0")}`;
-      raw.push({ key: `${b.userId}${d}bd`, start: d, end: d, dates: new Set([d]), cls: "birthday", name: givenName(b.name), title: `${b.name} 생일` });
-    }
-  }
-  raw.sort((a, b) => EVENT_ORDER.indexOf(a.cls) - EVENT_ORDER.indexOf(b.cls) || a.start.localeCompare(b.start) || b.end.localeCompare(a.end));
-  const wholeLaneEnds: string[] = [];
-  const nextLaneByDate = new Map<string, number>();
-  const list: CalItem[] = raw.map((item) => {
-    if (item.cls !== "whole") {
-      const lane = nextLaneByDate.get(item.start) ?? 0;
-      nextLaneByDate.set(item.start, lane + 1);
-      return { ...item, lane };
-    }
 
-    // 이어진 연차 막대에 줄을 먼저 배정하고, 같은 날의 다른 일정은 그 아래에 놓는다.
-    const freeLane = wholeLaneEnds.findIndex((end) => end < item.start);
-    const lane = freeLane < 0 ? wholeLaneEnds.length : freeLane;
-    wholeLaneEnds[lane] = item.end;
-    for (let date = item.start; date <= item.end; date = addDays(date, 1)) {
-      nextLaneByDate.set(date, Math.max(nextLaneByDate.get(date) ?? 0, lane + 1));
+  const raw: Omit<CalItem, "lane">[] = [];
+  const holidays = new Set(hol.keys());
+  const offDay = (date: string) => isWeekend(date) || holidays.has(date);
+  for (const [key, events] of groups) {
+    const { days, kind, name, startOn, endOn } = events[0];
+    if (startOn && endOn) {
+      const range = kind === "whole" ? workdayRange(startOn, endOn, holidays) : { first: startOn, last: endOn };
+      if (!range) continue;
+      raw.push({ requestId: events[0].requestId, fullName: name, days: days ?? null, key, start: range.first, end: range.last, cls: kind, name: givenName(name), title: name + " " + EVENT_LABEL[kind] });
+      continue;
     }
+    const dates = [...new Set(events.map((event) => event.date))].sort();
+    let startIndex = 0;
+    const add = (endIndex: number) => {
+      const start = dates[startIndex];
+      const end = dates[endIndex];
+      raw.push({ fullName: name, days: days ?? (kind === "morning" || kind === "afternoon" || kind === "birthday_half" ? 0.5 : endIndex - startIndex + 1), key: key + start, start, end, cls: kind, name: givenName(name), title: name + " " + EVENT_LABEL[kind] });
+    };
+    for (let i = 1; i < dates.length; i++) {
+      let next = addDays(dates[i - 1], 1);
+      while (next < dates[i] && offDay(next)) next = addDays(next, 1);
+      if (next === dates[i]) continue;
+      add(i - 1);
+      startIndex = i;
+    }
+    add(dates.length - 1);
+  }
+  for (const birthday of team.birthdays ?? []) {
+    if (!matches(birthday.userId, "birthday")) continue;
+    for (const year of [ym[0] - 1, ym[0], ym[0] + 1]) {
+      const date = `${year}-${String(birthday.month).padStart(2, "0")}-${String(birthday.day).padStart(2, "0")}`;
+      raw.push({ fullName: birthday.name, days: null, key: birthday.userId + date + "생일", start: date, end: date, cls: "birthday", name: givenName(birthday.name), title: birthday.name + " 생일" });
+    }
+  }
+  raw.sort((a, b) => a.start.localeCompare(b.start) || b.end.localeCompare(a.end) || EVENT_ORDER.indexOf(a.cls) - EVENT_ORDER.indexOf(b.cls));
+  const laneEnds: string[] = [];
+  return raw.map((item) => {
+    const free = laneEnds.findIndex((end) => end < item.start);
+    const lane = free < 0 ? laneEnds.length : free;
+    laneEnds[lane] = item.end;
     return { ...item, lane };
   });
-  return { list };
 }
 
 const STAFF_METRICS = [
-  ["남은 연차", "remaining"],
-  ["올해 부여", "grant"],
   ["전년 이월", "carryGiven"],
+  ["올해 부여", "grant"],
   ["리프레시", "refreshGiven"],
-  ["사용", "used"]
+  ["사용", "used"],
+  ["남은 연차", "remaining"]
 ] as const;
 const MOBILE_STAFF_METRICS = [
-  ["부여", "grant"],
   ["이월", "carryGiven"],
+  ["부여", "grant"],
   ["리프레시", "refreshGiven"],
   ["사용", "used"]
 ] as const;
 
-function StaffBalances({ rows }: { rows: StaffBalance[] }) {
+function StaffBalances({ team, current, year, onYear, onPerson }: {
+  team: AnnualTeam;
+  current: number;
+  year: number;
+  onYear: (year: number) => void;
+  onPerson: (row: StaffBalance) => void;
+}) {
+  const rows = team.everyone.map((person) => {
+    if (year === current) return { person, ...person };
+    const history = team.records?.[person.userId]?.years.find((entry) => entry.year === year);
+    return { person, ...person, carryGiven: history?.carry, grant: history?.grant, refreshGiven: history?.refresh, used: history?.used, remaining: history?.remaining };
+  });
   return (
-    <section className="card stack" aria-labelledby="staff-balances-title">
-      <h2 id="staff-balances-title">전 직원 연차 현황</h2>
+    <section className="card stack ledger-staff" aria-labelledby="staff-balances-title">
+      <div className="between"><h2 id="staff-balances-title">전 직원 연차 현황</h2><YearSelect year={year} current={current} onChange={onYear} /></div>
       {rows.length === 0 ? (
         <p className="muted">재직 중인 직원이 없습니다.</p>
       ) : (
@@ -165,9 +171,9 @@ function StaffBalances({ rows }: { rows: StaffBalance[] }) {
             <tbody>
               {rows.map((row) => (
                 <tr key={row.userId}>
-                  <th scope="row">{row.name}</th>
+                  <th scope="row"><button type="button" className="text-link ledger-link-button" aria-haspopup="dialog" onClick={() => onPerson(row.person)}>{row.name}</button></th>
                   <td>{row.dept || "미등록"}</td>
-                  {STAFF_METRICS.map(([label, key]) => <td key={label}>{fmt(row[key])}</td>)}
+                  {STAFF_METRICS.map(([label, key]) => <td key={label}>{displayDays(row[key])}</td>)}
                 </tr>
               ))}
             </tbody>
@@ -176,17 +182,17 @@ function StaffBalances({ rows }: { rows: StaffBalance[] }) {
             {rows.map((row) => (
               <li key={row.userId}>
                 <div className="staff-balance-heading">
-                  <h3>{row.name}</h3>
+                  <h3><button type="button" className="text-link ledger-link-button" aria-haspopup="dialog" onClick={() => onPerson(row.person)}>{row.name}</button></h3>
                   <span>{row.dept || "미등록"}</span>
                 </div>
                 <dl className="staff-balance-metrics muted">
                   {MOBILE_STAFF_METRICS.map(([label, key]) => (
-                    <div key={key}><dt>{label}</dt><dd>{fmt(row[key])}</dd></div>
+                    <div key={key}><dt>{label}</dt><dd>{displayDays(row[key])}</dd></div>
                   ))}
                 </dl>
                 <div className="staff-balance-remaining">
                   <span className="muted">남은 연차</span>
-                  <strong className="num">{fmt(row.remaining)}</strong>
+                  <strong className="num">{displayDays(row.remaining)}</strong>
                 </div>
               </li>
             ))}
@@ -197,16 +203,33 @@ function StaffBalances({ rows }: { rows: StaffBalance[] }) {
   );
 }
 
-export function OverviewView({ data, team, teamError, onRetryTeam, ym, onMonth }: { data: AnnualOverview; team: AnnualTeam | null; teamError: boolean; onRetryTeam: () => void; ym: [number, number]; onMonth: (y: number, m: number) => void }) {
-  const b = data.balance;
-  const upcoming = data.mine.find((m) => m.startOn >= data.asOf) ?? null;
-  const hire = data.me.hireDate;
-  const acc = hire ? accrualDates(hire, data.asOf) : null;
-  const first = !!hire && !!acc && addDays(hire, 365) > data.asOf;
-  const accAll = hire ? accrualDates(hire, "9999-12-31").done : [];
-  // 팀 달력: 여러 날 휴가는 한 줄로 이어진 막대 하나. 주말·공휴일이 끼어도 이어 보이고 일수 계산은 그대로.
-  const hol = holidayMap(data);
-  const items = team ? buildCalItems(team, ym, hol) : { list: [] };
+export function OverviewView({ data, team, teamError, onRetryTeam, ym, onMonth, initialKind = "" }: { data: AnnualOverview; team: AnnualTeam | null; teamError: boolean; onRetryTeam: () => void; ym: [number, number]; onMonth: (y: number, m: number) => void; initialKind?: string }) {
+  const current = Number(data.asOf.slice(0, 4));
+  const [year, setYear] = useState(current);
+  const [selected, setSelected] = useState<Pick<StaffBalance, "userId" | "name" | "dept"> | null>(null);
+  const [detail, setDetail] = useState<CalItem | null>(null);
+  const [dept, setDept] = useState("");
+  const [person, setPerson] = useState("");
+  const [kind, setKind] = useState(initialKind);
+  const [monthYear, month] = ym;
+  const hol = useMemo(() => new Map(data.holidays.map((h) => [h.date, h.label])), [data.holidays]);
+  const monthKey = `${monthYear}-${String(month).padStart(2, "0")}`;
+  const [calendar, setCalendar] = useState<{ month: string; events: TeamEvent[] | null }>();
+  const [calendarAttempt, setCalendarAttempt] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    void leaveResponse<{ events: TeamEvent[] }>("/api/leave/annual/overview?scope=calendar&month=" + monthKey, { signal: controller.signal })
+      .then(({ events }) => { if (!controller.signal.aborted) setCalendar({ month: monthKey, events }); })
+      .catch(() => { if (!controller.signal.aborted) setCalendar({ month: monthKey, events: null }); });
+    return () => controller.abort();
+  }, [monthKey, calendarAttempt]);
+  const monthEvents = calendar?.month === monthKey ? calendar.events : undefined;
+  const items = useMemo(() => {
+    if (!team || !monthEvents) return [];
+    return buildCalItems({ ...team, team: monthEvents }, [monthYear, month], hol, { dept, person, kind });
+  }, [team, monthEvents, monthYear, month, hol, dept, person, kind]);
+  const departments = [...new Set(team?.everyone.flatMap((row) => row.dept ? [row.dept] : []) ?? [])].sort();
+  const staff = team ? [...team.everyone, ...(team.formerStaff ?? [])].filter((row) => !dept || row.dept === dept) : [];
   const dialog = useRef<HTMLDialogElement>(null);
   const moreButton = useRef<HTMLButtonElement>(null);
   const [expanded, setExpanded] = useState<{ date: string; items: CalItem[] } | null>(null);
@@ -215,8 +238,8 @@ export function OverviewView({ data, team, teamError, onRetryTeam, ym, onMonth }
     if (expanded && element && !element.open) element.showModal();
   }, [expanded]);
   const cell = (c: { date: string }): CellView => {
-    const bars = items.list.filter((it) => it.start <= c.date && c.date <= it.end);
-    const here = bars.filter((it) => it.dates.has(c.date));
+    const bars = items.filter((it) => it.start <= c.date && c.date <= it.end);
+    const here = bars;
     const lanes0 = [0, 1].map((ln) => bars.find((it) => it.lane === ln));
     const lanes = lanes0.slice(0, lanes0[1] ? 2 : lanes0[0] ? 1 : 0);
     const hidden = here.filter((it) => it.lane >= 2).sort((a, b) => a.lane - b.lane);
@@ -227,19 +250,23 @@ export function OverviewView({ data, team, teamError, onRetryTeam, ym, onMonth }
         <>
           {lanes.map((it, ln) =>
             it ? (
-              <span
+              <button
                 key={it.key}
-                className={`bar ${it.cls}${c.date === it.start ? " first" : ""}${c.date === it.end ? " last" : ""}${sunday ? " wkend" : ""}`}
-                title={it.dates.has(c.date) ? it.title : undefined}
-                aria-hidden={!it.dates.has(c.date) || undefined}
+                type="button"
+                className={`bar ledger-bar ${it.cls}${c.date === it.start || monday ? " first" : ""}${c.date === it.end || sunday ? " last" : ""}`}
+                title={it.title}
+                aria-label={it.title}
+                aria-haspopup="dialog"
+                tabIndex={c.date === it.start || monday ? 0 : -1}
+                onClick={() => setDetail(it)}
               >
-                {it.dates.has(c.date) && (c.date === it.start || monday) ? (
+                {c.date === it.start || monday ? (
                   <span className="bar-label">
                     <i className="dot" aria-hidden="true" />
                     {it.name} {it.cls === "refresh" ? "리프레시" : EVENT_LABEL[it.cls]}
                   </span>
                 ) : null}
-              </span>
+              </button>
             ) : (
               <span key={`sp${ln}`} className="bar spacer" aria-hidden="true" />
             )
@@ -264,94 +291,40 @@ export function OverviewView({ data, team, teamError, onRetryTeam, ym, onMonth }
   };
   return (
     <div className="overview">
-      <Title
-        h="전사 연차대장"
-        p="내 연차와 전사 연차 상황을 확인하세요."
-        right={
-          <Link className="btn" href="/leave/annual/new">
-            <Icon name="plus" />
-            연차 신청
-          </Link>
-        }
-      />
-      {b.sample ? <p className="notice warn" style={{ marginBottom: 16 }}>예시(가짜) 데이터입니다. 숫자는 실제가 아닙니다.</p> : null}
-      {first ? (
-        <div className="notice">
-          <Icon name="info" />
-          <div>
-            <h2>입사 1년 미만 연차 안내</h2>
-            <p>
-              입사일은 {dateFull(hire!).replace(/ .요일$/, "")}입니다. 입사 한 달 뒤부터 매달 {+hire!.slice(8, 10)}일에 1.00일씩, 최대 11.00일까지 생겨요. 아직 생기지 않은 연차는 미리 쓸 수 없어요.
-            </p>
-          </div>
+      <Title h="전사 연차대장" p="전 직원의 휴가 일정과 연차 현황을 확인하세요." right={
+        <div className="actions ledger-controls">
+          <Link className="badge tint ledger-balance-link" href="/leave/annual/history">남은 연차 {fmt(data.balance.remaining)}</Link>
+          <Link className="btn" href="/leave/annual/new"><Icon name="plus" />휴가 신청</Link>
+          <RulesButton />
         </div>
-      ) : null}
-      {upcoming ? (
-        <section className="upcoming row">
-          <Icon name="calendar" />
-          <strong>다가오는 내 휴가</strong>
-          <span>
-            {dateShort(upcoming.startOn)} {WEEK[dowOf(upcoming.startOn)]}요일 · {KIND_TEXT[upcoming.type]} {fmt(upcoming.days)}
-          </span>
-          <Link className="text-link" href="/leave/annual/history">
-            내 내역 보기
-          </Link>
-        </section>
-      ) : null}
-      <div className="grid overview-layout">
-        <section className="card stack own-balance">
-          <div className="row">
-            <Mark name="calendar" />
-            <h2>내 연차</h2>
-          </div>
-          <div>
-            <p className="muted">남은 연차</p>
-            <div className="big num" style={{ marginTop: 8 }}>
-              {b.remaining.toFixed(2)}
-              <small style={{ marginLeft: 8 }}>일</small>
+      } />
+      {data.balance.sample ? <p className="notice warn">예시 자료입니다.</p> : null}
+      <div className="stack">
+        <section className="card">
+          <div className="between ledger-controls" style={{ marginBottom: 24 }}>
+            <div><h2>전사 연차 달력</h2><p className="muted small">전 직원의 휴가 일정과 생일</p></div>
+            <div className="row ledger-controls">
+              <select className="field ledger-select" aria-label="팀 거르기" value={dept} onChange={(event) => { setDept(event.target.value); setPerson(""); }}>
+                <option value="">모든 팀</option>
+                {departments.map((name) => <option key={name}>{name}</option>)}
+              </select>
+              <select className="field ledger-select" aria-label="직원 거르기" value={person} onChange={(event) => setPerson(event.target.value)}>
+                <option value="">모든 직원</option>
+                {staff.map((row) => <option key={row.userId} value={row.userId}>{row.name}</option>)}
+              </select>
+              <select className="field ledger-select" aria-label="휴가 종류 거르기" value={kind} onChange={(event) => setKind(event.target.value)}>
+                <option value="">모든 종류</option>
+                {EVENT_ORDER.map((value) => <option key={value} value={value}>{EVENT_LABEL[value]}</option>)}
+              </select>
+              <button type="button" className="btn alt" onClick={() => onMonth(current, Number(data.asOf.slice(5, 7)))}>오늘</button>
             </div>
           </div>
-          <div className="rule">
-            <Facts
-              rows={[
-                ["올해 부여", fmt(b.grant)],
-                ["전년 이월", fmt(b.carryGiven ?? b.carry)],
-                ["리프레시", fmt(b.refreshRemaining)],
-                [
-                  "사용",
-                  <>
-                    {fmt(b.used)}
-                    <br />
-                    <span className="small muted">
-                      지난 {fmt(b.usedPast)} · 예정 {fmt(b.usedPlanned)}
-                    </span>
-                  </>
-                ]
-              ]}
-            />
-          </div>
-          <p className="muted small">
-            {b.grantNote}
-            {b.carryNote ? (
-              <>
-                <br />
-                {b.carryNote}
-              </>
-            ) : null}
-          </p>
-        </section>
-        <div className="stack overview-team">
-          <section className="card">
-            <div className="between" style={{ marginBottom: 24 }}>
-              <div>
-                <h2>팀 휴가 달력</h2>
-                <p className="muted small" style={{ marginTop: 8 }}>
-                  전 직원의 휴가 일정과 생일
-                </p>
-              </div>
-            </div>
             {team ? (
-              <Calendar year={ym[0]} month={ym[1]} onMonth={onMonth} today={data.asOf} holidays={hol} cellFor={cell} />
+              <>
+                <Calendar year={ym[0]} month={ym[1]} onMonth={onMonth} today={data.asOf} holidays={hol} cellFor={cell} minYear={2021} />
+                {monthEvents === undefined ? <p role="status">일정을 불러오는 중입니다.</p> : null}
+                {monthEvents === null ? <p role="status">일정을 불러오지 못했습니다. <button type="button" className="text-link" onClick={() => setCalendarAttempt((value) => value + 1)}>다시 불러오기</button></p> : null}
+              </>
             ) : teamError ? (
               <div className="stack">
                 <p role="status">전사 연차 자료를 불러오지 못했습니다.</p>
@@ -369,10 +342,10 @@ export function OverviewView({ data, team, teamError, onRetryTeam, ym, onMonth }
               <ul className="stack">
                 {expanded?.items.map((it) => (
                   <li key={it.key}>
-                    <span className={"event " + it.cls}>
+                    <button type="button" className={"event ledger-event-link " + it.cls} onClick={() => setDetail(it)}>
                       <i className="dot" aria-hidden="true" />
                       {it.title}
-                    </span>
+                    </button>
                   </li>
                 ))}
               </ul>
@@ -387,30 +360,41 @@ export function OverviewView({ data, team, teamError, onRetryTeam, ym, onMonth }
               <span>회색 칸은 휴일 또는 이번 달 외 날짜</span>
             </div>
           </section>
-          {team ? <StaffBalances rows={team.everyone} /> : null}
-        </div>
-        {first && acc ? (
-          <section className="card stack overview-accrual">
-            <div className="between">
-              <h2>월별 연차 발생</h2>
-              <span className="small muted">{+data.asOf.slice(0, 4)}년</span>
-            </div>
-            <div className="details stack">
-              <strong>다음 발생일</strong>
-              <span>{acc.next ? `${dateFull(acc.next).replace(/ .요일$/, "")} · ${fmt(1)}` : "더 생길 연차가 없습니다"}</span>
-            </div>
-            <ul className="history-list">
-              {[hire!, ...accAll].map((d, i) => (
-                <li key={d} className="between" style={{ padding: "6px 0", color: d <= data.asOf ? undefined : "var(--muted)" }}>
-                  <span>{dateShort(d)}</span>
-                  <span>{i === 0 ? "입사일" : d <= data.asOf ? `+${fmt(1)}` : "발생 예정"}</span>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ) : null}
+        {team ? <StaffBalances team={team} current={current} year={year} onYear={setYear} onPerson={setSelected} /> : null}
+        {team?.formerStaff?.length ? <details className="card">
+          <summary>퇴직 직원 기록</summary>
+          <ul className="history-list stack">{team.formerStaff.map((row) => (
+            <li key={row.userId}><button type="button" className="text-link ledger-link-button" aria-haspopup="dialog" onClick={() => setSelected(row)}>{row.name}{row.dept ? " ? " + row.dept : ""}</button></li>
+          ))}</ul>
+        </details> : null}
       </div>
+      {detail ? (
+        <CalendarDetail key={detail.key} detail={detail} onClose={() => setDetail(null)} />
+      ) : null}
+      {selected ? <StaffDrawer person={selected} current={current} year={year} onClose={() => setSelected(null)} /> : null}
     </div>
+  );
+}
+
+function CalendarDetail({ detail, onClose }: { detail: CalItem; onClose: () => void }) {
+  const [reason, setReason] = useState<string | null>();
+  const [failed, setFailed] = useState(false);
+  const { requestId } = detail;
+  useEffect(() => {
+    if (!requestId) return;
+    const controller = new AbortController();
+    void leaveResponse<{ reason: string | null }>("/api/leave/requests?" + new URLSearchParams({ calendarId: requestId }), { signal: controller.signal })
+      .then((result) => { if (!controller.signal.aborted) setReason(result.reason); })
+      .catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    return () => controller.abort();
+  }, [requestId]);
+  const rows: [string, ReactNode][] = [["이름", detail.fullName], ["종류", EVENT_LABEL[detail.cls]], ["기간", rangeFull(detail.start, detail.end)], ["일수", detail.days == null ? "해당 없음" : fmt(detail.days)]];
+  if (reason) rows.push(["사유", reason]);
+  return (
+    <LedgerDialog title="일정 상세" onClose={onClose} compact>
+      <div className="details"><Facts rows={rows} /></div>
+      {failed ? <p role="status">사유를 불러오지 못했습니다.</p> : null}
+    </LedgerDialog>
   );
 }
 
@@ -441,7 +425,7 @@ export function KindView({ onPick, onBirthday, onCongrats, onSick, onWeekend, ed
   return (
     <>
       <Steps at={0} />
-      <Title h={editing ? "어떤 휴가로 바꿀까요?" : "어떤 휴가를 신청할까요?"} p="휴가 종류에 따라 차감 일수가 달라집니다." />
+      <Title h={editing ? "어떤 휴가로 바꿀까요?" : "어떤 휴가를 신청할까요?"} p="휴가 종류에 따라 차감 일수가 달라집니다." right={<RulesButton />} />
       <div className="grid columns">
         {(["annual", "half_am", "half_pm"] as AnnualKind[]).map((k) => (
           <button key={k} type="button" className="card choice" onClick={() => onPick(k)}>
@@ -913,7 +897,7 @@ export function DoneView({ kind, startOn, endOn, cost, before, notion, mail, edi
             <div>
               <h3>{minusDays > 0 ? "본인·대표 메일 발송" : "본인 확인 메일"}</h3>
               <span className={`${mail === "sent" ? "success" : "warning"} small`}>
-                <Link className="text-link" href={minusDays > 0 ? "/leave/annual/mail-preview?kind=minus" : `/leave/annual/mail?id=${id}`}>
+                <Link className="text-link" href={minusDays > 0 ? `/leave/annual/mail-preview?kind=minus&id=${id}` : `/leave/annual/mail?id=${id}`}>
                   {mail === "sent" ? "발송됨 · 메일 보기" : "연차대장 오픈 뒤 발송 · 메일 미리보기"}
                 </Link>
               </span>
@@ -1000,7 +984,7 @@ export function MailView({ name, leave, remaining }: { name: string; leave: MyLe
             <p>휴가 일정은 노션 통합 캘린더에 등록되었습니다.</p>
             <p className="muted small rule">아폴론이머시브웍스 · 사내 허브</p>
             <div>
-              <Link className="btn alt" href="/leave/annual/history">
+              <Link className="btn alt" href={"/leave/annual/history?" + new URLSearchParams({ id: leave.id })}>
                 내 휴가 내역 보기
               </Link>
             </div>

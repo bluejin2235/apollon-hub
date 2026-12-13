@@ -10,6 +10,65 @@ export async function GET(request: NextRequest) {
   const gate = await requireLeaveCeo(request);
   if ("error" in gate) return gate.error;
   const a = gate.admin;
+  const id = request.nextUrl.searchParams.get("id");
+  if (id) {
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ item: null });
+    const tab = request.nextUrl.searchParams.get("tab");
+    const headers = { "Cache-Control": "private, no-store" };
+    const failed = () => NextResponse.json({ error: "항목을 불러오지 못했습니다." }, { headers, status: 500 });
+    const empty = () => NextResponse.json({ item: null }, { headers });
+    const detail = async (userId: string, item: Record<string, unknown>) => {
+      const names = await nameMap(a, [userId]);
+      return NextResponse.json({ item: { name: names.get(userId) ?? "", ...item } }, { headers });
+    };
+    if (tab === "changes") {
+      const changes = () => a.from("leave_change_requests").select("request_id, user_id, status, reason, result, result_note");
+      let change = await changes().eq("id", id).maybeSingle();
+      // 이전 메일은 원본 휴가 번호로 연결했다.
+      if (!change.error && !change.data) change = await changes().eq("request_id", id)
+        .order("created_at", { ascending: false }).order("id").limit(1).maybeSingle();
+      if (change.error) return failed();
+      if (!change.data) return empty();
+      const row = change.data;
+      const original = await a.from("leave_requests").select("start_on, end_on, days").eq("id", row.request_id).maybeSingle();
+      if (original.error) return failed();
+      return detail(row.user_id, {
+        startOn: original.data?.start_on, endOn: original.data?.end_on, days: original.data?.days,
+        status: row.result ?? row.status, reason: row.reason, note: row.result_note
+      });
+    }
+    if (tab === "weekendRequest" || tab === "weekendReport") {
+      const { data: row, error } = await a.from("leave_weekend_work")
+        .select("user_id, work_on, status, project, reason, reject_note, report_reject_note, work_note, hours, refresh_days, expires_on, leader_approved_at")
+        .eq("id", id).maybeSingle();
+      if (error) return failed();
+      if (!row) return empty();
+      const report = tab === "weekendReport";
+      return detail(row.user_id, {
+        startOn: row.work_on, endOn: row.work_on, project: row.project, reason: row.reason,
+        status: report ? row.status === "approved" ? "report_rejected" : row.status
+          : row.leader_approved_at || ["reported", "done"].includes(row.status) ? "approved" : row.status,
+        note: report ? row.status === "approved" ? row.report_reject_note : null : row.reject_note,
+        previousReportRejectNote: report && row.status !== "approved" ? row.report_reject_note : null,
+        workNote: report ? row.work_note : null, hours: report ? row.hours : null,
+        days: report ? row.refresh_days : null, expiresOn: report ? row.expires_on : null
+      });
+    }
+    const query = a.from("leave_requests")
+      .select("user_id, start_on, end_on, status, leave_type, days, reason, congrats_kind, decision_note, sick_approved_at, annual_days, sick_days").eq("id", id);
+    if (tab === "birthday") query.eq("leave_type", "birthday_half");
+    if (tab === "sick") query.in("leave_type", ["sick_work", "sick_other"]);
+    if (tab === "congrats") query.eq("leave_type", "congrats");
+    const { data: row, error } = await query.maybeSingle();
+    if (error) return failed();
+    if (!row) return empty();
+    return detail(row.user_id, {
+      startOn: row.start_on, endOn: row.end_on, days: row.days,
+      status: tab === "sick" && row.status === "confirmed" && row.sick_approved_at ? "sick_approved" : row.status,
+      reason: row.leave_type === "congrats" ? congratsReason(row.congrats_kind, row.reason) : row.reason,
+      note: row.decision_note, annualDays: tab === "sick" ? row.annual_days : null, sickDays: tab === "sick" ? row.sick_days : null
+    });
+  }
   const [bd, sick, wk, ch, congrats] = await Promise.all([
     a.from("leave_requests").select("id, user_id, start_on, end_on, days, reason, created_at").eq("leave_type", "birthday_half").eq("status", "requested").order("created_at"),
     a.from("leave_requests").select("id, user_id, leave_type, start_on, end_on, days, reason, cert_path, cert_uploaded_at").in("leave_type", ["sick_work", "sick_other"]).eq("status", "confirmed").is("sick_approved_at", null).order("start_on"),

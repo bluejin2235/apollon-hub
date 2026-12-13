@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { useAnnual, useCrumb } from "@/components/leave-annual/base";
 import {
   BirthdayReviewView,
@@ -9,24 +10,35 @@ import {
   InboxListView,
   SickReviewView,
   TAB_NAMES,
+  TAB_ORDER,
   WeekendReviewView,
   type ChangeMethod,
   type InboxData,
   type InboxTab
 } from "@/components/leave-annual/inbox-views";
 import { addDays } from "@/lib/leave/calc";
+import { fmt, rangeFull } from "@/lib/leave/annual";
 
 type Done = { rejected: boolean; title: string; sub: string; steps: { h: string; s: string; ok: boolean }[] };
 const EMPTY: InboxData = { birthday: [], sick: [], congrats: [], weekendRequest: [], weekendReport: [], changes: [] };
 const diffDays = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000);
 
-function Inner() {
+type LinkedItem = {
+  name: string; startOn?: string; endOn?: string; status: string; project?: string | null; days?: number | null;
+  reason?: string | null; note?: string | null; workNote?: string | null; hours?: number | null;
+  previousReportRejectNote?: string | null;
+  expiresOn?: string | null; annualDays?: number | null; sickDays?: number | null;
+};
+const STATUS: Record<string, string> = { confirmed: "확정", cancelled: "취소", requested: "승인 대기", approved: "승인", rejected: "반려", reported: "보고 완료", done: "처리 완료", open: "처리 대기", changed: "날짜 변경 완료", report_rejected: "보고 반려", sick_approved: "병가 최종 승인" };
+
+function Inner({ linkedId, linkedTab }: { linkedId: string; linkedTab: string }) {
   const { data } = useAnnual();
   const [inbox, setInbox] = useState<InboxData>(EMPTY);
   const [forbidden, setForbidden] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [tab, setTab] = useState<InboxTab>("birthday");
-  const [open, setOpen] = useState<string | null>(null);
+  const [tab, setTab] = useState<InboxTab>(TAB_ORDER.find((entry) => entry === linkedTab) ?? "birthday");
+  const [open, setOpen] = useState<string | null>(linkedId || null);
+  const [linkedItem, setLinkedItem] = useState<LinkedItem | null>();
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -44,12 +56,23 @@ function Inner() {
       const res = await fetch("/api/leave/admin/inbox", { credentials: "same-origin" });
       if (res.status === 403) return setForbidden(true);
       if (!res.ok) return setLoadFailed(true);
-      setInbox((await res.json()) as InboxData);
+      const body = await res.json() as InboxData;
+      setInbox(body);
+      const sick = linkedTab === "sick" && body.sick.find((item) => item.id === linkedId);
+      if (sick) {
+        setAnnualDays("0.00");
+        setSickDays(sick.days.toFixed(2));
+      }
+      const linkedPending = TAB_ORDER.find((entry) => entry === linkedTab);
+      if (linkedId && (linkedTab === "weekendReport" || !linkedPendingItem(body, linkedPending, linkedId))) {
+        const response = await fetch("/api/leave/admin/inbox?" + new URLSearchParams({ id: linkedId, tab: linkedTab }), { credentials: "same-origin" });
+        setLinkedItem(response.ok ? (await response.json()).item as LinkedItem | null : null);
+      }
       setLoadFailed(false);
     } catch {
       setLoadFailed(true);
     }
-  }, []);
+  }, [linkedId, linkedTab]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -154,11 +177,19 @@ function Inner() {
           if (!r.ok) return String(r.d.error ?? "처리하지 못했습니다");
           return { rejected: !approve, title: `${rep ? "휴일 근무 보고를" : "휴일 근무 신청을"} ${approve ? "승인" : "반려"}했어요`, sub: `${item.name} 님 · ${item.project}`, steps: [{ h: approve ? "승인 처리" : "반려 처리", s: "처리됨", ok: true }, ...(rep && approve ? [{ h: "리프레시 부여", s: "부여됨", ok: true }] : []), { h: rep ? "본인에게 결과 메일" : "신청자·에스브이·시디·조직장 결과 메일", s: "발송 대기 · 연차대장 오픈 뒤 발송", ok: false }] };
         });
-      return <WeekendReviewView kind={rep ? "report" : "request"} item={item} note={note} onNote={setNote} busy={busy} error={error} onApprove={() => decide(true)} onReject={() => decide(false)} onBack={back} />;
+      const previousRejectNote = rep && linkedTab === tab && open === linkedId ? linkedItem?.previousReportRejectNote : null;
+      return (
+        <>
+          {previousRejectNote != null ? (
+            <p className="warning">이전 보고는 반려되었으며, 새 보고는 승인 대기 중입니다.{previousRejectNote ? ` 반려 사유: ${previousRejectNote}` : ""}</p>
+          ) : null}
+          <WeekendReviewView kind={rep ? "report" : "request"} item={item} note={note} onNote={setNote} busy={busy} error={error} onApprove={() => decide(true)} onReject={() => decide(false)} onBack={back} />
+        </>
+      );
     }
   }
   if (open && tab === "changes") {
-    const item = inbox.changes.find((x) => x.id === open);
+    const item = inbox.changes.find((x) => x.id === open || x.requestId === open);
     if (item) {
       const submit = () =>
         void run(async () => {
@@ -166,7 +197,7 @@ function Inner() {
           if (method === "change") {
             if (!newDate) return "바꿀 날짜를 골라 주세요";
             const span = item.endOn && item.startOn ? diffDays(item.startOn, item.endOn) : 0;
-            const body: Record<string, unknown> = { id: item.requestId, leaveType: item.leaveType, startOn: newDate, endOn: item.leaveType === "annual" ? addDays(newDate, span) : newDate, negativeConsent: true };
+            const body: Record<string, unknown> = { id: item.requestId, leaveType: item.leaveType, startOn: newDate, endOn: item.leaveType === "annual" ? addDays(newDate, span) : newDate, negativeConsent: true, reason: note.trim() || item.reason };
             const r = await call("/api/leave/requests", { method: "PATCH", body: JSON.stringify(body) });
             if (!r.ok) return String(r.d.error ?? "날짜를 바꾸지 못했습니다");
             newStart = newDate;
@@ -182,14 +213,48 @@ function Inner() {
       return <ChangeReviewView item={item} data={data} method={method} onMethod={setMethod} ym={cur as [number, number]} onMonth={(y, m) => setYm([y, m])} newDate={newDate} onPick={setNewDate} note={note} onNote={setNote} busy={busy} error={error} onSubmit={submit} onBack={back} />;
     }
   }
+  if (open && open === linkedId) return (
+    <section className="card stack">
+      <button type="button" className="text-link back" onClick={back}>승인함 목록</button>
+      <h2>{linkedTab === "confirmed" ? "확정된 연차 신청" : TAB_NAMES[tab] + " 항목"}</h2>
+      {linkedItem ? <dl className="facts">
+        <div><dt>신청자</dt><dd>{linkedItem.name}</dd></div>
+        {linkedItem.startOn && linkedItem.endOn ? <div><dt>기간</dt><dd>{rangeFull(linkedItem.startOn, linkedItem.endOn)}</dd></div> : null}
+        <div><dt>상태</dt><dd>{STATUS[linkedItem.status] ?? "처리됨"}</dd></div>
+        {linkedItem.days != null ? <div><dt>일수</dt><dd>{fmt(linkedItem.days)}</dd></div> : null}
+        {linkedItem.reason ? <div><dt>신청 사유</dt><dd>{linkedItem.reason}</dd></div> : null}
+        {linkedItem.note ? <div><dt>처리 메모</dt><dd>{linkedItem.note}</dd></div> : null}
+        {linkedItem.previousReportRejectNote != null ? <div><dt>이전 보고 반려</dt><dd>{linkedItem.previousReportRejectNote || "반려됨"}</dd></div> : null}
+        {linkedItem.workNote ? <div><dt>근무 내용</dt><dd>{linkedItem.workNote}</dd></div> : null}
+        {linkedItem.hours != null ? <div><dt>근무 시간</dt><dd>{linkedItem.hours}시간</dd></div> : null}
+        {linkedItem.expiresOn ? <div><dt>리프레시 사용기한</dt><dd>{linkedItem.expiresOn}</dd></div> : null}
+        {linkedItem.annualDays != null ? <div><dt>연차</dt><dd>{fmt(linkedItem.annualDays)}</dd></div> : null}
+        {linkedItem.sickDays != null ? <div><dt>병가</dt><dd>{fmt(linkedItem.sickDays)}</dd></div> : null}
+        {linkedItem.project ? <div><dt>프로젝트</dt><dd>{linkedItem.project}</dd></div> : null}
+      </dl> : <p role="status">{loadFailed || linkedItem === null ? "항목을 찾지 못했습니다." : "항목을 불러오는 중입니다."}</p>}
+    </section>
+  );
   return <InboxListView data={inbox} loadFailed={loadFailed} tab={tab} onTab={(t) => (setTab(t), reset())} onOpen={pick} />;
+}
+
+function linkedPendingItem(inbox: InboxData, tab: InboxTab | undefined, id: string) {
+  if (!tab) return false;
+  if (tab === "changes") return inbox.changes.some((item) => item.id === id || item.requestId === id);
+  return inbox[tab].some((item) => item.id === id);
+}
+
+function InboxFromQuery() {
+  const query = useSearchParams();
+  const id = query.get("id") ?? "";
+  const tab = query.get("tab") ?? "";
+  return <Inner key={tab + ":" + id} linkedId={id} linkedTab={tab} />;
 }
 
 /** 대표 승인함 (순서도 대표 승인): 생일 예외 · 병가 최종 · 휴일 근무 사전/보고 · 지난 휴가 수정 요청 */
 export default function InboxPage() {
   return (
     <Suspense fallback={null}>
-      <Inner />
+      <InboxFromQuery />
     </Suspense>
   );
 }

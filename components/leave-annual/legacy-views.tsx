@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { formatLegacyCheckNote, type LegacyDaily, type LegacyRefreshRow, type LegacyResponse, type LegacyYear } from "@/lib/leave/legacy";
+import { formatLegacyCheckNote, type LegacyDaily, type LegacyRefreshRow, type LegacyResponse, type PublicLegacyResponse, type LegacyYear } from "@/lib/leave/legacy";
 
-export function useLegacyRecords(userId = "") {
-  const [result, setResult] = useState<{ userId: string; data: LegacyResponse | null }>();
+export function useLegacyRecords<T extends LegacyResponse | PublicLegacyResponse = LegacyResponse>(userId = "") {
+  const [result, setResult] = useState<{ userId: string; data: T | null }>();
   const [people, setPeople] = useState<LegacyResponse["people"]>();
 
   useEffect(() => {
@@ -17,9 +17,9 @@ export function useLegacyRecords(userId = "") {
           signal: controller.signal
         });
         if (!response.ok) throw new Error();
-        const data = (await response.json()) as LegacyResponse;
+        const data = (await response.json()) as T;
         if (controller.signal.aborted) return;
-        setPeople(data.people);
+        setPeople("people" in data ? data.people : undefined);
         setResult({ userId, data });
       } catch {
         if (!controller.signal.aborted) setResult({ userId, data: null });

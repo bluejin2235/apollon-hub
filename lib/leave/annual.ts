@@ -1,6 +1,15 @@
-// 연차·반차 새 화면(UI설계 01_연차반차)이 쓰는 공통 타입·계산. 순수 함수 — 서버·화면 둘 다 쓴다.
+// 연차·반차 화면에서 사용하는 공통 타입과 계산.
 import { addDays } from "./calc";
 import { isWeekend, requestDays, type LeaveType } from "./rules";
+
+export const LEAVE_PAGE_SIZE = 100;
+
+export function leaveYearPage(params: URLSearchParams) {
+  const year = params.get("year") ?? "";
+  const page = Number(params.get("page") ?? "0");
+  if (!/^20\d{2}$/.test(year) || !Number.isSafeInteger(page) || page < 0 || page > 100000) return null;
+  return { start: year + "-01-01", end: year + "-12-31", offset: page * LEAVE_PAGE_SIZE };
+}
 
 /** 새 화면에서 다루는 종류 (생일 반차·마이너스는 다음 차례) */
 export type AnnualKind = "annual" | "half_am" | "half_pm";
@@ -22,7 +31,7 @@ export type MyLeave = {
 };
 /** 대표 승인 대기·반려된 생일 반차 예외 신청 (순서도 3-1) */
 export type PendingLeave = { id: string; type: LeaveType; startOn: string; endOn: string; days: number; status: "requested" | "rejected"; note: string | null; requestReason?: string | null };
-export type TeamEvent = { date: string; userId: string; name: string; kind: "whole" | "morning" | "afternoon" | "sick" | "congrats" | "birthday_half" | "refresh" | "other" };
+export type TeamEvent = { requestId?: string; startOn?: string; endOn?: string; days?: number; date: string; userId: string; name: string; kind: "whole" | "morning" | "afternoon" | "sick" | "congrats" | "birthday_half" | "refresh" | "other" };
 export type TeamBirthday = { userId: string; name: string; month: number; day: number };
 export type HolidayRow = { date: string; label: string | null; kind: string };
 
@@ -40,7 +49,7 @@ export type StaffBalance = {
 
 export type AnnualOverview = {
   asOf: string;
-  me: { name: string; dept: string | null; position: string | null; hireDate: string | null; birthday: string | null };
+  me: { userId?: string; name: string; dept: string | null; position: string | null; hireDate: string | null; birthday: string | null };
   pending: PendingLeave[];
   balance: {
     remaining: number;
@@ -53,9 +62,13 @@ export type AnnualOverview = {
     usedPast: number;
     usedPlanned: number;
     refreshRemaining: number;
+    refreshUsed?: number;
+    refreshGiven?: number;
+    refreshExpires?: string[];
     sample: boolean;
   };
   mine: MyLeave[];
+  refreshUses?: PublicLeave[];
   holidays: HolidayRow[];
 };
 
@@ -63,6 +76,8 @@ export type AnnualTeam = {
   asOf: string;
   everyone: StaffBalance[];
   team: TeamEvent[];
+  records?: Record<string, StaffRecords>;
+  formerStaff?: Pick<StaffBalance, "userId" | "name" | "dept">[];
   birthdays?: TeamBirthday[]; // 재직자 생일(월·일). 달력에 해마다 표시
 };
 
@@ -117,4 +132,29 @@ export function accrualDates(hireDate: string, onDate: string): { done: string[]
     out.push(`${y}-${String(m).padStart(2, "0")}-${String(hd).padStart(2, "0")}`);
   }
   return { done: out.filter((d) => d <= onDate), next: out.find((d) => d > onDate) ?? null };
+}
+
+export type PublicLeave = { kind: string; startOn: string; endOn: string; days: number };
+export type StaffYear = {
+  year: number;
+  carry: number | null;
+  grant: number | null;
+  refresh: number | null;
+  used: number;
+  remaining: number | null;
+  monthly: number[];
+};
+export type StaffRecords = { years: StaffYear[] };
+
+/** 다른 직원에게 보여 줄 종류는 정해진 대분류로 제한한다. */
+export function publicLeaveKind(kind: string): string {
+  switch (kind) {
+    case "annual": case "birthday_half": case "company_holiday": case "carried_debt":
+    case "menstrual": case "health_check": case "congrats":
+      return kind;
+    case "half": case "half_am": case "half_pm": return "half";
+    case "sick": case "sick_work": case "sick_other": return "sick";
+    case "refresh": case "refresh_use": return "refresh";
+    default: return "other";
+  }
 }

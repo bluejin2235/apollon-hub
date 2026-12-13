@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireLeaveUser } from "@/lib/leave/access";
 import { kstToday } from "@/lib/leave/ledger-db";
-import { buildAnnualPersonal, buildAnnualTeam } from "@/lib/leave/overview";
+import { monthGrid } from "@/lib/leave/annual";
+import { buildAnnualPersonal, buildAnnualTeam, buildCalendarMonth } from "@/lib/leave/overview";
 
 export const runtime = "nodejs";
 
@@ -13,7 +14,15 @@ export async function GET(request: NextRequest) {
   const scope = request.nextUrl.searchParams.get("scope");
   const asOf = kstToday();
   try {
-    if (scope === "team") return NextResponse.json(await buildAnnualTeam(admin, asOf));
+    if (scope === "calendar") {
+      const month = request.nextUrl.searchParams.get("month") ?? "";
+      if (!/^20(?:2[1-9]|[3-9]\d)-(?:0[1-9]|1[0-2])$/.test(month)) {
+        return NextResponse.json({ error: "조회할 달이 올바르지 않습니다." }, { status: 400 });
+      }
+      const grid = monthGrid(Number(month.slice(0, 4)), Number(month.slice(5)));
+      return NextResponse.json({ events: await buildCalendarMonth(admin, grid[0].date < "2021-01-01" ? "2021-01-01" : grid[0].date, grid[grid.length - 1].date) });
+    }
+    if (scope === "team") return NextResponse.json(await buildAnnualTeam(admin, asOf, false));
     const personal = buildAnnualPersonal(admin, user.id, user.email?.split("@")[0] ?? "", asOf);
     const [me, team] = await Promise.all([personal, scope === "personal" ? null : buildAnnualTeam(admin, asOf)]);
     if (me) return NextResponse.json({ ...me, ...team });

@@ -3,10 +3,11 @@ import { kstToday, loadLedger, sampleLedger, type LeaveLedger } from "@/lib/leav
 import { nameMap } from "@/lib/leave/names";
 import { addDays } from "@/lib/leave/calc";
 import { isWeekend, type LeaveType } from "@/lib/leave/rules";
-import { LIST_TYPES, type AnnualOverview, type AnnualTeam, type MyLeave, type PendingLeave, type StaffBalance, type TeamEvent } from "@/lib/leave/annual";
+import { LIST_TYPES, type AnnualOverview, type AnnualTeam, type MyLeave, type PendingLeave, type StaffBalance, type StaffRecords, type TeamEvent } from "@/lib/leave/annual";
 
 const TEAM_KIND: Record<string, TeamEvent["kind"]> = {
   annual: "whole",
+  half: "afternoon",
   half_am: "morning",
   half_pm: "afternoon",
   sick_work: "sick",
@@ -89,6 +90,14 @@ export async function buildAnnualPersonal(admin: SupabaseClient, userId: string,
   const sample = !ledger && process.env.NODE_ENV !== "production";
   if (sample) ledger = sampleLedger(asOf);
   const uses = (ledger?.uses ?? []).filter((u) => u.date.slice(0, 4) === year);
+  const refreshLots = (ledger?.lots ?? []).filter((lot) => lot.kind === "refresh");
+  const refreshIds = new Set(refreshLots.map((lot) => lot.id));
+  const refreshByDate = new Map<string, number>();
+  for (const use of uses) {
+    if (!use.id.startsWith("r:") && !use.id.startsWith("s:")) continue;
+    const days = use.from.reduce((sum, part) => sum + (refreshIds.has(part.lotId) ? part.days : 0), 0);
+    if (days > 0) refreshByDate.set(use.date, (refreshByDate.get(use.date) ?? 0) + days);
+  }
   const carryLots = (ledger?.lots ?? []).filter((l) => l.kind === "carryover");
   const carryRemain = carryLots.reduce((a, l) => a + l.remaining, 0);
   const carryExpired = carryLots.reduce((a, l) => a + l.expired, 0);
@@ -99,6 +108,7 @@ export async function buildAnnualPersonal(admin: SupabaseClient, userId: string,
   const body: AnnualOverview = {
     asOf,
     me: {
+      userId,
       name: String(profQ.data?.name ?? fallbackName),
       dept: (staffQ.data?.dept as string | null) ?? null,
       position: (staffQ.data?.position as string | null) ?? null,
@@ -108,6 +118,8 @@ export async function buildAnnualPersonal(admin: SupabaseClient, userId: string,
     pending,
     balance: {
       ...summarizeLedger(ledger, year),
+      refreshUsed: uses.flatMap((use) => use.from).filter((part) => refreshIds.has(part.lotId)).reduce((sum, part) => sum + part.days, 0),
+      refreshExpires: [...new Set(refreshLots.flatMap((lot) => lot.remaining > 0 && lot.expiresOn ? [lot.expiresOn] : []))].sort(),
       carry: carryRemain,
       carryNote,
       grantNote: `올해 부여분은 ${year}년 12월 31일까지 사용`,
@@ -116,25 +128,84 @@ export async function buildAnnualPersonal(admin: SupabaseClient, userId: string,
       sample
     },
     mine,
+    refreshUses: [...refreshByDate].map(([date, days]) => ({ kind: "refresh", startOn: date, endOn: date, days })),
     holidays: (holQ.data ?? []).map((h) => ({ date: String(h.holiday_on), label: (h.label as string | null) ?? null, kind: String(h.kind ?? "company") }))
   };
   return body;
 }
 
-export async function buildAnnualTeam(admin: SupabaseClient, asOf = kstToday()): Promise<AnnualTeam> {
+export async function buildCalendarMonth(admin: SupabaseClient, first: string, last: string): Promise<TeamEvent[]> {
+  const [requests, imported] = await Promise.all([
+    readAll((from, to) => admin.from("leave_requests")
+      .select("id, user_id, leave_type, start_on, end_on, days").eq("status", "confirmed")
+      .gte("end_on", first).lte("start_on", last).order("id").range(from, to)),
+    readAll((from, to) => admin.from("leave_legacy_daily")
+      .select("user_id, person_name, kind, start_on, end_on, days").neq("kind", "company_holiday")
+      .gte("end_on", first).lte("start_on", last).order("id").range(from, to))
+  ]);
+  const ids = [...new Set(requests.map((row) => String(row.user_id)))];
+  const names = new Map((await Promise.all(Array.from({ length: Math.ceil(ids.length / 100) }, (_, i) =>
+    nameMap(admin, ids.slice(i * 100, (i + 1) * 100))
+  ))).flatMap((map) => [...map]));
+  const events: TeamEvent[] = requests.map((row) => ({
+    requestId: String(row.id), date: row.start_on, startOn: row.start_on, endOn: row.end_on, days: Number(row.days),
+    userId: String(row.user_id), name: names.get(String(row.user_id)) || "이름 미등록", kind: TEAM_KIND[row.leave_type] ?? "other"
+  }));
+  const key = (event: TeamEvent) => JSON.stringify([event.userId, event.kind, event.startOn, event.endOn, event.days]);
+  const existing = new Set(events.map(key));
+  for (const row of imported) {
+    const event: TeamEvent = {
+      date: row.start_on, startOn: row.start_on, endOn: row.end_on, days: Number(row.days),
+      userId: row.user_id ? String(row.user_id) : "", name: row.person_name, kind: TEAM_KIND[row.kind] ?? "other"
+    };
+    if (!row.user_id || !existing.has(key(event))) events.push(event);
+  }
+  const debits = new Map<string, TeamEvent[]>();
+  for (const event of events) {
+    if (!event.requestId || !["whole", "morning", "afternoon", "sick"].includes(event.kind) || event.date < first || event.date > last) continue;
+    const bucket = debits.get(event.userId) ?? [];
+    bucket.push(event);
+    debits.set(event.userId, bucket);
+  }
+  const jobs = [...debits];
+  let next = 0;
+  const markers = await Promise.all(Array.from({ length: Math.min(8, jobs.length) }, async () => {
+    const result: TeamEvent[] = [];
+    while (next < jobs.length) {
+      const [userId, candidates] = jobs[next++];
+      const debited = refreshDebits(await loadLedger(admin, userId, kstToday()));
+      for (const { requestId, date, name } of candidates) {
+        if (debited.has(`r:${requestId}`) || debited.has(`s:${requestId}`)) result.push({ date, name, userId, kind: "refresh" });
+      }
+    }
+    return result;
+  }));
+  return events.concat(markers.flat());
+}
+
+function refreshDebits(ledger: LeaveLedger | null): Set<string> {
+  const refreshLots = new Set(ledger?.lots.filter((lot) => lot.kind === "refresh").map((lot) => lot.id));
+  return new Set(ledger?.uses.filter((use) => use.from.some((source) => refreshLots.has(source.lotId))).map((use) => use.id));
+}
+
+export async function buildAnnualTeam(admin: SupabaseClient, asOf = kstToday(), includeCalendar = true): Promise<AnnualTeam> {
   const year = asOf.slice(0, 4);
   const firstDate = addDays(asOf, -62);
   const lastDate = addDays(asOf, 400);
-  const [teamRows, staffRows] = await Promise.all([
-    readAll((from, to) => admin.from("leave_requests").select("id, user_id, leave_type, start_on, end_on").eq("status", "confirmed").gte("end_on", firstDate).lte("start_on", lastDate).order("id").range(from, to)),
-    readAll((from, to) => admin.from("leave_staff").select("user_id, dept, birthday_month, birthday_day").is("leave_date", null).order("user_id").range(from, to))
+  const firstRecordDate = [firstDate, year + "-01-01"].sort()[0];
+  const [teamRows, staffRows, usageRows] = await Promise.all([
+    includeCalendar ? readAll((from, to) => admin.from("leave_requests").select("id, user_id, leave_type, start_on, end_on, days").eq("status", "confirmed").gte("end_on", firstRecordDate).lte("start_on", lastDate).order("id").range(from, to)) : [],
+    readAll((from, to) => admin.from("leave_staff").select("user_id, dept, birthday_month, birthday_day, leave_date").order("user_id").range(from, to)),
+    readAll((from, to) => admin.from("leave_legacy_usage").select("user_id, year, carry_in, grant_days, refresh, monthly, remaining").gte("year", 2021).lt("year", year).order("id").range(from, to))
   ]);
-  const staffIds = staffRows.map((row) => String(row.user_id));
+  const activeStaff = staffRows.filter((row) => !row.leave_date);
+  const staffIds = activeStaff.map((row) => String(row.user_id));
   const ledgerIds = [...new Set([...staffIds, ...teamRows.map((row) => String(row.user_id))])];
+  const nameIds = [...new Set([...staffRows.map((row) => String(row.user_id)), ...ledgerIds])];
   const ledgers = new Map<string, LeaveLedger | null>();
   let next = 0;
   const [names] = await Promise.all([
-    Promise.all(Array.from({ length: Math.ceil(ledgerIds.length / 100) }, (_, i) => nameMap(admin, ledgerIds.slice(i * 100, (i + 1) * 100))))
+    Promise.all(Array.from({ length: Math.ceil(nameIds.length / 100) }, (_, i) => nameMap(admin, nameIds.slice(i * 100, (i + 1) * 100))))
       .then((maps) => new Map(maps.flatMap((map) => [...map]))),
     Promise.all(Array.from({ length: Math.min(8, ledgerIds.length) }, async () => {
       while (next < ledgerIds.length) {
@@ -144,22 +215,37 @@ export async function buildAnnualTeam(admin: SupabaseClient, asOf = kstToday()):
     }))
   ]);
 
-  const team: TeamEvent[] = [];
-  const refreshUses = new Map<string, Set<string>>();
-  for (const [id, ledger] of ledgers) {
-    if (!ledger) continue;
-    const refreshLots = new Set(ledger.lots.filter((lot) => lot.kind === "refresh").map((lot) => lot.id));
-    refreshUses.set(id, new Set(ledger.uses.filter((use) => use.from.some((source) => refreshLots.has(source.lotId))).map((use) => use.id)));
+  const records = new Map<string, StaffRecords>(staffIds.map((id) => [id, { years: [] }]));
+  const nullable = (value: unknown) => value == null ? null : Number(value);
+  for (const row of usageRows) {
+    const monthly = Array.from({ length: 12 }, (_, i) => Number(row.monthly?.[i] ?? 0));
+    records.get(String(row.user_id))?.years.push({
+      year: Number(row.year), monthly, used: monthly.reduce((sum, days) => sum + days, 0),
+      carry: nullable(row.carry_in), grant: nullable(row.grant_days), refresh: nullable(row.refresh), remaining: nullable(row.remaining)
+    });
   }
+  for (const [id, record] of records) {
+    const ledger = ledgers.get(id) ?? null;
+    if (!ledger) continue;
+    const balance = summarizeLedger(ledger, year);
+    const monthly = Array.from({ length: 12 }, () => 0);
+    for (const use of ledger.uses) {
+      if (use.date.startsWith(year)) monthly[Number(use.date.slice(5, 7)) - 1] += use.days;
+    }
+    record.years.push({ year: Number(year), carry: balance.carryGiven, grant: balance.grant, refresh: balance.refreshGiven, used: balance.used, remaining: balance.remaining, monthly });
+  }
+
+  const team: TeamEvent[] = [];
+  const refreshUses = new Map(includeCalendar ? [...ledgers].map(([id, ledger]) => [id, refreshDebits(ledger)] as const) : []);
   for (const row of teamRows) {
     const id = String(row.user_id);
     const kind = TEAM_KIND[String(row.leave_type)] ?? "other";
     const name = names.get(id) || "이름 미등록";
     const start = String(row.start_on);
     const end = String(row.end_on);
-    for (let date = start < firstDate ? firstDate : start; date <= end && date <= lastDate; date = addDays(date, 1)) {
+    for (let date = start < firstRecordDate ? firstRecordDate : start; date <= end && date <= lastDate; date = addDays(date, 1)) {
       if (kind !== "congrats" && isWeekend(date)) continue;
-      team.push({ date, userId: id, name, kind });
+      team.push({ requestId: String(row.id), startOn: start, endOn: end, days: Number(row.days), date, userId: id, name, kind });
     }
     // 자동 차감된 리프레시는 장부의 사용일(신청 시작일)에 표시한다.
     const debited = refreshUses.get(id);
@@ -168,13 +254,13 @@ export async function buildAnnualTeam(admin: SupabaseClient, asOf = kstToday()):
     }
   }
 
-  const birthdays = staffRows.filter((row) => row.birthday_month && row.birthday_day).map((row) => ({
+  const birthdays = activeStaff.filter((row) => row.birthday_month && row.birthday_day).map((row) => ({
     userId: String(row.user_id),
     name: names.get(String(row.user_id)) || "이름 미등록",
     month: Number(row.birthday_month),
     day: Number(row.birthday_day)
   }));
-  const everyone: StaffBalance[] = staffRows.map((row) => {
+  const everyone: StaffBalance[] = activeStaff.map((row) => {
     const id = String(row.user_id);
     return {
       userId: id,
@@ -184,5 +270,9 @@ export async function buildAnnualTeam(admin: SupabaseClient, asOf = kstToday()):
     };
   }).sort((a, b) => a.name.localeCompare(b.name, "ko"));
 
-  return { asOf, everyone, team, birthdays };
+  const formerStaff = staffRows.filter((row) => row.leave_date).map((row) => ({
+    userId: String(row.user_id), name: names.get(String(row.user_id)) || "이름 미등록", dept: row.dept ?? null
+  })).sort((a, b) => a.name.localeCompare(b.name, "ko"));
+
+  return { asOf, everyone, formerStaff, team, birthdays, records: Object.fromEntries(records) };
 }

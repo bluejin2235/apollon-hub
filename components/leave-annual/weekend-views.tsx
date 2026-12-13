@@ -1,5 +1,7 @@
 "use client";
 
+import { weekendCancellation } from "@/lib/leave/rules";
+
 // 휴일 근무·리프레시 화면 (시안: Z:\13 Working\연차대장\UI설계\06_휴일근무). 화면은 자료를 받아 그리기만 한다.
 import Link from "next/link";
 import { Calendar, Icon, Mark, type CellView } from "./base";
@@ -131,7 +133,7 @@ export function WeekendFormView(p: {
 }
 
 /* ===== 02·04 완료 (사전 신청 / 보고) ===== */
-export function WeekendDoneView({ mode, date, project, svcd, reason, hours, refresh, mail, ceo }: { mode: "request" | "report"; date: string; project: string; svcd: string; reason: string; hours: number | null; refresh: number | null; mail: "sent" | "off"; ceo?: boolean }) {
+export function WeekendDoneView({ id, mode, date, project, svcd, reason, hours, refresh, mail, ceo }: { id: string; mode: "request" | "report"; date: string; project: string; svcd: string; reason: string; hours: number | null; refresh: number | null; mail: "sent" | "off"; ceo?: boolean }) {
   const sent = mail === "sent";
   const request = mode === "request";
   return (
@@ -160,7 +162,7 @@ export function WeekendDoneView({ mode, date, project, svcd, reason, hours, refr
             <Mark name="mail" tone={sent ? "good" : "warn"} />
             <div>
               <h3>{request ? "에스브이·시디·조직장 알림" : "대표에게 보고 알림"}</h3>
-              <span className={`${sent ? "success" : "warning"} small`}><Link className="text-link" href="/leave/annual/mail-preview?kind=weekend">{sent ? "발송됨 · 메일 보기" : "연차대장 오픈 뒤 발송 · 메일 미리보기"}</Link></span>
+              <span className={`${sent ? "success" : "warning"} small`}><Link className="text-link" href={"/leave/annual/mail-preview?" + new URLSearchParams({ kind: "weekend", id })}>{sent ? "발송됨 · 메일 보기" : "연차대장 오픈 뒤 발송 · 메일 미리보기"}</Link></span>
             </div>
           </li>
           <li>
@@ -246,6 +248,7 @@ export function WeekendReportView(p: {
   saving: boolean;
   error: string | null;
   onSend: () => void;
+  embedded?: boolean;
 }) {
   const tier = (label: string, v: number, on: boolean) => (
     <div className={`between ${on ? "badge tint" : ""}`} style={{ padding: "10px 12px", borderRadius: 8, background: on ? undefined : "var(--bg)" }}>
@@ -255,8 +258,8 @@ export function WeekendReportView(p: {
   );
   return (
     <>
-      <Title h="휴일 근무 보고" p="휴식과 식사 시간을 제외한 실제 근무 시간을 확인해 주세요." />
-      <div className="grid split">
+      {p.embedded ? null : <Title h="휴일 근무 보고" p="휴식과 식사 시간을 제외한 실제 근무 시간을 확인해 주세요." />}
+      <div className={p.embedded ? "stack" : "grid split"}>
         <section className="card stack">
           <div className="between">
             <h2>보고 내용</h2>
@@ -318,23 +321,32 @@ export function WeekendReportView(p: {
 }
 
 /* ===== 06 내 내역의 휴일 근무: 진행 단계 ===== */
-export type MyWeekend = { id: string; work_on: string; reason: string; project: string | null; status: string; hours: number | null; work_note: string | null; refresh_days: number | null; expires_on: string | null };
-const WSTEPS = ["신청", "대표 승인", "근무", "보고", "대표 승인", "리프레시 부여"];
-const wStage = (w: MyWeekend, today: string): number => (w.status === "done" ? 6 : w.status === "reported" ? 4 : w.status === "approved" ? (w.work_on < today ? 3 : 2) : w.status === "requested" ? 1 : 0);
+export type MyWeekend = { id: string; work_on: string; reason: string; project: string | null; status: string; hours: number | null; work_note: string | null; refresh_days: number | null; expires_on: string | null; reject_note?: string | null; report_reject_note?: string | null };
+const WSTEPS = ["사전 신청", "대표 승인", "근무", "근무 보고", "대표 확인", "리프레시 부여"];
+const wStage = (w: MyWeekend, today: string): number => (w.status === "done" ? 6 : w.status === "reported" ? 4 : w.status === "approved" ? (w.work_on <= today ? 3 : 2) : w.status === "requested" ? 1 : 0);
 
-export function WeekendHistory({ items, today, onCancel }: { items: MyWeekend[]; today: string; onCancel: (id: string) => void }) {
+export function WeekendHistory({ items, today, ceo = false, onCancel, onReport, embedded, busy }: { items: MyWeekend[]; today: string; ceo?: boolean; onCancel: (id: string) => void; onReport?: () => void; embedded?: boolean; busy?: boolean }) {
   const list = items.filter((w) => w.status !== "cancelled");
   return (
-    <section className="stack" aria-label="휴일 근무" style={{ marginTop: 24 }}>
-      <h2>휴일 근무</h2>
+    <section className="stack" aria-label="휴일 근무" style={embedded ? undefined : { marginTop: 24 }}>
+      {embedded ? null : <h2>휴일 근무</h2>}
       {list.length === 0 ? <p className="card muted">휴일 근무 내역이 없습니다.</p> : null}
       {list.map((w) => {
         const at = wStage(w, today);
         const rejected = w.status === "rejected";
+        const canCancel = weekendCancellation(w.status, w.work_on, today, true, ceo) === "allowed";
         const canReport = w.status === "approved" && w.work_on <= today;
+        const rejection = rejected ? w.reject_note : canReport ? w.report_reject_note : null;
+        const badge = <span className={`badge ${rejected ? "warn" : w.status === "done" ? "good" : "tint"}`}>
+          {w.status === "cancelled" ? "취소됨" : rejected ? "반려됨" : w.status === "done" ? "리프레시 부여됨" : w.status === "reported" ? "대표 확인 대기" : canReport ? "근무 보고 대기" : w.status === "approved" ? "승인됨" : "대표 승인 대기"}
+        </span>;
         return (
-          <article key={w.id} className="card stack">
-            <div className="between">
+          <article key={w.id} className={embedded ? "stack" : "card stack"}>
+            {embedded ? <div className="details"><dl className="facts">
+              <div><dt>근무일</dt><dd>{md(w.work_on)}</dd></div>
+              <div><dt>프로젝트</dt><dd>{w.project || "—"}</dd></div>
+              <div><dt>상태</dt><dd>{badge}</dd></div>
+            </dl></div> : <div className="between">
               <div>
                 <h3>휴일 근무</h3>
                 <p className="muted small">
@@ -342,11 +354,12 @@ export function WeekendHistory({ items, today, onCancel }: { items: MyWeekend[];
                   {w.project ? ` · ${w.project}` : ""}
                 </p>
               </div>
-              <span className={`badge ${rejected ? "warn" : w.status === "done" ? "good" : "tint"}`}>
-                {rejected ? "반려됨" : w.status === "done" ? "리프레시 부여됨" : w.status === "reported" ? "보고 승인 대기" : canReport ? "보고 필요" : w.status === "approved" ? "승인됨" : "대표 승인 대기"}
-              </span>
-            </div>
-            {rejected ? null : (
+              {badge}
+            </div>}
+            {embedded && w.reason ? <p className="private-reason">{w.reason}</p> : null}
+            {embedded && rejection ? <p className="notice warn">{rejection}</p> : null}
+            {embedded && w.work_note ? <p className="private-reason">{w.work_note}</p> : null}
+            {embedded ? <FlowSteps names={["사전 신청", "승인(반려 시 재신청)", "근무", "보고", "확인(반려 시 재보고)"]} at={rejected ? 1 : at} /> : rejected ? null : (
               <ol className="flow complete stage-list">
                 {WSTEPS.map((n, i) => (
                   <li key={n + i} data-state={i < at ? "done" : i === at ? "current" : ""}>
@@ -360,7 +373,7 @@ export function WeekendHistory({ items, today, onCancel }: { items: MyWeekend[];
               </ol>
             )}
             {w.status === "done" ? <p className="notice"><Icon name="check" />리프레시 {fmt(Number(w.refresh_days ?? 0))} 부여{w.expires_on ? ` · ${md(w.expires_on)}까지 사용` : ""}</p> : null}
-            {canReport ? (
+            {canReport && !embedded ? (
               <div className="notice">
                 <Icon name="info" />
                 <div>
@@ -371,12 +384,12 @@ export function WeekendHistory({ items, today, onCancel }: { items: MyWeekend[];
             ) : null}
             <div className="actions">
               {rejected ? <Link className="btn" href="/leave/annual/new?kind=weekend">다시 신청</Link> : null}
-              {(w.status === "requested" || (w.status === "approved" && w.work_on >= today)) && !canReport ? (
-                <button className="btn danger-outline" type="button" onClick={() => onCancel(w.id)}>
+              {canCancel ? (
+                <button className="btn danger-outline" type="button" disabled={busy} onClick={() => onCancel(w.id)}>
                   신청 취소
                 </button>
               ) : null}
-              {canReport ? (
+              {canReport ? onReport ? <button type="button" className={embedded ? "btn full" : "btn"} onClick={onReport} disabled={busy}>{w.report_reject_note ? "다시 보고하기" : "근무 보고"}</button> : (
                 <Link className="btn" href={`/leave/annual/weekend?id=${w.id}`}>
                   보고하기
                 </Link>
