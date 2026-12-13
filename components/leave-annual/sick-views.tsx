@@ -183,7 +183,7 @@ export function SickFormView(p: {
           <p className="notice"><Icon name="info" /><span>{INTERVIEW_NOTICE}</span></p>
           <div className="actions">
             <button className="btn" type="submit" disabled={!p.start || !p.end || p.days === null || !p.reason.trim() || p.saving || checking}>
-              {p.saving ? "신청하는 중" : checking ? "확인하는 중" : "신청하기"}
+              {p.saving ? "보내는 중" : checking ? "확인하는 중" : "신청하기"}
             </button>
           </div>
         </form>

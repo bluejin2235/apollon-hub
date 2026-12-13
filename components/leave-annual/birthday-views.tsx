@@ -53,9 +53,9 @@ export function BirthdayRuleView({ data, ruleDate, birthdayThisYear, birthdayInR
               {error ? <p className="warning small">{error}</p> : null}
               <div className="row">
                 <button className="btn" type="button" disabled={saving} onClick={onConfirm}>
-                  {saving ? "신청하는 중" : "이 날짜로 신청하기"}
+                  {saving ? "보내는 중" : "이 날짜로 신청하기"}
                 </button>
-                <button className="btn alt" type="button" onClick={onOther}>
+                <button className="btn alt" type="button" onClick={onOther} disabled={saving}>
                   다른 날짜로 신청하기(대표 승인 필요)
                 </button>
               </div>
@@ -63,7 +63,7 @@ export function BirthdayRuleView({ data, ruleDate, birthdayThisYear, birthdayInR
           ) : (
             <p className="notice warn">생일이 등록되어 있지 않아 신청할 수 없습니다. 관리자에게 알려 주세요.</p>
           )}
-          <button className="btn alt" type="button" onClick={onBack}>
+          <button className="btn alt" type="button" onClick={onBack} disabled={saving}>
             종류 다시 고르기
           </button>
         </section>
@@ -143,7 +143,7 @@ export function BirthdayExceptionView({
           <button className="btn full" type="button" disabled={!canSend} onClick={onSend}>
             {saving ? "보내는 중" : "대표에게 승인 요청 보내기"}
           </button>
-          <button className="btn alt" type="button" onClick={onBack}>
+          <button className="btn alt" type="button" onClick={onBack} disabled={saving}>
             규칙 날짜로 돌아가기
           </button>
         </aside>
@@ -153,7 +153,7 @@ export function BirthdayExceptionView({
 }
 
 /* ===== 03 승인 요청 보냄 / 바로 확정 완료 ===== */
-export function BirthdayDoneView({ id, date, reason, pending, mail }: { id: string; date: string; reason: string; pending: boolean; mail: "sent" | "off" }) {
+export function BirthdayDoneView({ id, date, reason, pending, mail, notion }: { id: string; date: string; reason: string; pending: boolean; mail: "sent" | "off"; notion: "created" | "failed" }) {
   const sent = mail === "sent";
   return (
     <>
@@ -163,7 +163,7 @@ export function BirthdayDoneView({ id, date, reason, pending, mail }: { id: stri
           <div>
             <span className={pending ? "badge tint" : "badge good"}>{pending ? "대표 승인 대기" : "확정됨"}</span>
             <h1>{pending ? "대표 승인을 기다리고 있어요" : "생일 반차가 확정됐어요"}</h1>
-            <p className="muted">{pending ? "이택진 대표에게 승인·반려 요청 메일을 보냈습니다." : "연차 일정이 노션 통합 캘린더에 등록되었습니다."}</p>
+            <p className="muted">{pending ? "대표 승인 요청을 접수했습니다." : notion === "created" ? "연차 일정이 노션 통합 캘린더에 등록되었습니다." : "노션 통합 캘린더에 일정을 등록하지 못했습니다."}</p>
           </div>
         </div>
       </section>

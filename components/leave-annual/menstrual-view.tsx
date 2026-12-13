@@ -1,5 +1,6 @@
 "use client";
 
+import { useSubmitLock } from "@/hooks/use-submit-lock";
 import { fetchReadJson } from "@/components/leave-annual/fetch-timeout";
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
@@ -16,7 +17,7 @@ export function MenstrualView({ today, annualRemaining, onBack }: { today: strin
   const [portion, setPortion] = useState<MenstrualPortion>("full");
   const [usage, setUsage] = useState<{ month: string; remaining: number | null }>();
   const [attempt, setAttempt] = useState(0);
-  const [saving, setSaving] = useState(false);
+  const { pending: saving, run } = useSubmitLock();
   const [error, setError] = useState("");
   const [result, setResult] = useState<{ id: string; mail: "sent" | "off" | "failed" }>();
   const month = date.slice(0, 7);
@@ -42,10 +43,13 @@ export function MenstrualView({ today, annualRemaining, onBack }: { today: strin
     setError("");
   }
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving || remaining !== 1) return;
-    setSaving(true);
+    if (remaining !== 1) return;
+    void run(send);
+  }
+
+  async function send() {
     setError("");
     try {
       const response = await fetch("/api/leave/requests", {
@@ -61,8 +65,6 @@ export function MenstrualView({ today, annualRemaining, onBack }: { today: strin
       setResult({ id: data.id, mail: data.mail });
     } catch {
       setError("신청 결과를 확인하지 못했습니다. 내 연차에서 먼저 확인해 주세요.");
-    } finally {
-      setSaving(false);
     }
   }
 
@@ -108,7 +110,7 @@ export function MenstrualView({ today, annualRemaining, onBack }: { today: strin
           {remaining === null ? <button className="text-link menstrual-date-link" type="button" onClick={() => { setUsage(undefined); setAttempt(attempt + 1); }}>잔여 다시 확인</button> : null}
           {error || remaining === 0 ? <p role="alert">{error || MENSTRUAL_LIMIT}</p> : null}
           <div className="menstrual-submit">
-            <button className="btn" type="submit" disabled={saving || remaining !== 1}>{saving ? "신청 중" : "신청하기"}</button>
+            <button className="btn" type="submit" disabled={saving || remaining !== 1}>{saving ? "보내는 중" : "신청하기"}</button>
             <p className="muted small">승인 없이 바로 확정되고 대표에게 알림이 갑니다.</p>
           </div>
         </form>

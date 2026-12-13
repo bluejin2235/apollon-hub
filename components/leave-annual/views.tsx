@@ -808,7 +808,7 @@ export function ConfirmView({ data, kind, startOn, endOn, cost, span, before, ex
               {minusDays > 0 ? "공제 동의로 돌아가기" : "날짜 변경"}
             </button>
             <button className="btn" type="button" onClick={onConfirm} disabled={saving}>
-              {saving ? "확정하는 중" : "확정하기"}
+              {saving ? "보내는 중" : "확정하기"}
             </button>
           </div>
         </section>

@@ -2,6 +2,7 @@
 
 import { fetchReadJson } from "@/components/leave-annual/fetch-timeout";
 import { Suspense, useEffect, useMemo, useState } from "react";
+import { useSubmitLock } from "@/hooks/use-submit-lock";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useAnnual, useCrumb } from "@/components/leave-annual/base";
@@ -31,14 +32,14 @@ function Wizard() {
   const [end, setEnd] = useState<string | null>(null);
   const [anchor, setAnchor] = useState<string | null>(null);
   const [ym, setYm] = useState<[number, number] | null>(null);
-  const [saving, setSaving] = useState(false);
+  const { pending: saving, run } = useSubmitLock();
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<{ id: string; cost: number; before: number; notion: "created" | "failed"; mail: "sent" | "off" } | null>(null);
   const [loadedEdit, setLoadedEdit] = useState(false);
   const [agreed, setAgreed] = useState(false);
   const [bDate, setBDate] = useState<string | null>(null);
   const [bReason, setBReason] = useState("");
-  const [bResult, setBResult] = useState<{ id: string; date: string; reason: string; pending: boolean; mail: "sent" | "off" } | null>(null);
+  const [bResult, setBResult] = useState<{ id: string; date: string; reason: string; pending: boolean; mail: "sent" | "off"; notion: "created" | "failed" } | null>(null);
   const [cRow, setCRow] = useState<CongratsRow | null>(null);
   const [cEvent, setCEvent] = useState<string | null>(null);
   const [cBirthEvent, setCBirthEvent] = useState("");
@@ -57,7 +58,7 @@ function Wizard() {
   const [wProjectId, setWProjectId] = useState("");
   const [wHours, setWHours] = useState("");
   const [wReason, setWReason] = useState("");
-  const [wResult, setWResult] = useState<{ id: string; date: string; project: string; svcd: string; reason: string; hours: number | null; mail: "sent" | "off" } | null>(null);
+  const [wResult, setWResult] = useState<{ id: string; date: string; project: string; svcd: string; reason: string; hours: number | null; mailPreview: boolean; mailSent: boolean } | null>(null);
   useCrumb(step === "menstrual" ? "생리 휴가 신청" : CRUMB[step]);
 
   const holidays = useMemo(() => new Set((data?.holidays ?? []).map((h) => h.date)), [data]);
@@ -196,20 +197,28 @@ function Wizard() {
     const parts = weekend ? [...labels, "주말"] : labels;
     return parts.length === 0 ? "없음" : parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")}과 ${parts[parts.length - 1]}`;
   }
+  function submit(task: () => Promise<void>) {
+    void run(async () => {
+      setError(null);
+      try {
+        await task();
+      } catch {
+        setError("신청 결과를 확인하지 못했습니다. 내 연차에서 먼저 확인해 주세요.");
+      }
+    });
+  }
+
   async function confirm() {
     if (!start || !endEff) return;
-    setSaving(true);
-    setError(null);
     const base = editId ? { id: editId, leaveType: kind, startOn: start, endOn: endEff } : { leaveType: kind, startOn: start, endOn: endEff };
     const body = minusDays > 0 && agreed ? { ...base, negativeConsent: true } : base;
     const res = await fetch("/api/leave/requests", { method: editId ? "PATCH" : "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const d = (await res.json().catch(() => ({}))) as { error?: string; id?: string; days?: number; notion?: "created" | "failed"; mail?: "sent" | "off" };
-    setSaving(false);
     if (!res.ok) return setError(d.error ?? "확정하지 못했습니다");
     const savedBefore = before;
-    await reload();
     setResult({ id: String(d.id), cost: Number(d.days ?? cost), before: savedBefore, notion: d.notion ?? "created", mail: d.mail ?? "off" });
     setStep("done");
+    void reload(true);
   }
 
   const blockedDate = (() => {
@@ -235,33 +244,28 @@ function Wizard() {
     return thisYear >= asOf ? thisYear : birthdayRuleDate(y + 1, m, dd, holidays);
   })();
   async function sendBirthday(date: string, reason: string) {
-    setSaving(true);
-    setError(null);
     const res = await fetch("/api/leave/requests", {
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ leaveType: "birthday_half", startOn: date, endOn: date, ...(reason ? { reason } : {}) })
     });
-    const d = (await res.json().catch(() => ({}))) as { id?: string; error?: string; pending?: boolean; mail?: "sent" | "off" };
-    setSaving(false);
+    const d = (await res.json().catch(() => ({}))) as { id?: string; error?: string; pending?: boolean; mail?: "sent" | "off"; notion?: "created" | "failed" };
     if (!res.ok) return setError(d.error ?? "신청하지 못했습니다");
-    await reload();
-    setBResult({ id: d.id ?? "", date, reason, pending: !!d.pending, mail: d.mail ?? "off" });
+    setBResult({ id: d.id ?? "", date, reason, pending: !!d.pending, mail: d.mail ?? "off", notion: d.notion ?? "failed" });
     setStep("bdone");
+    void reload(true);
   }
-  if (step === "bday") return <BirthdayRuleView data={data} ruleDate={ruleDate} birthdayThisYear={birthdayThisYear} birthdayInRuleYear={ruleDate ? birthdayRequestOn(ruleDate.slice(0, 4)) : null} saving={saving} error={error} onConfirm={() => ruleDate && void sendBirthday(ruleDate, "")} onOther={() => { setError(null); setBDate(null); setBReason(""); setYm(null); setStep("bexc"); }} onBack={() => setStep("kind")} />;
+  if (step === "bday") return <BirthdayRuleView data={data} ruleDate={ruleDate} birthdayThisYear={birthdayThisYear} birthdayInRuleYear={ruleDate ? birthdayRequestOn(ruleDate.slice(0, 4)) : null} saving={saving} error={error} onConfirm={() => ruleDate && submit(() => sendBirthday(ruleDate, ""))} onOther={() => { setError(null); setBDate(null); setBReason(""); setYm(null); setStep("bexc"); }} onBack={() => setStep("kind")} />;
   if (step === "bexc") {
-    return <BirthdayExceptionView data={data} ym={cur} onMonth={(y, m) => setYm([y, m])} ruleDate={ruleDate} date={bDate} onPick={setBDate} isOff={isOff} reason={bReason} onReason={setBReason} saving={saving} error={error} onSend={() => bDate && void sendBirthday(bDate, bReason.trim())} onBack={() => { setError(null); setStep("bday"); }} />;
+    return <BirthdayExceptionView data={data} ym={cur} onMonth={(y, m) => setYm([y, m])} ruleDate={ruleDate} date={bDate} onPick={setBDate} isOff={isOff} reason={bReason} onReason={setBReason} saving={saving} error={error} onSend={() => bDate && submit(() => sendBirthday(bDate, bReason.trim()))} onBack={() => { setError(null); setStep("bday"); }} />;
   }
-  if (step === "bdone" && bResult) return <BirthdayDoneView id={bResult.id} date={bResult.date} reason={bResult.reason} pending={bResult.pending} mail={bResult.mail} />;
+  if (step === "bdone" && bResult) return <BirthdayDoneView id={bResult.id} date={bResult.date} reason={bResult.reason} pending={bResult.pending} mail={bResult.mail} notion={bResult.notion} />;
   // 경조 휴가 (순서도 4): 연차 차감 없음, 대표 승인 없이 바로 확정. 일수·기간은 규칙표(lib/leave/congrats)가 정한다.
   const cPlan = cRow && cRow.kind !== "birth_spouse" && cEvent ? congratsPlan({ kind: cRow.kind, eventOn: cEvent, holidays }) : null;
   const birthUsed = birthLookup?.event === cBirthEvent ? birthLookup.used : null;
   const cBirthPlan = cRow?.kind === "birth_spouse" && cBirthEvent && cBirthStart && birthUsed ? congratsPlan({ kind: "birth_spouse", eventOn: cBirthEvent, startOn: cBirthStart, wantDays: cWant, holidays, birth: birthUsed }) : null;
   async function sendCongrats(row: CongratsRow, eventOn: string, startOn?: string, wantDays?: number) {
-    setSaving(true);
-    setError(null);
     const res = await fetch("/api/leave/requests", {
       method: "POST",
       credentials: "same-origin",
@@ -269,7 +273,6 @@ function Wizard() {
       body: JSON.stringify({ leaveType: "congrats", congratsKind: row.kind, eventOn, ...(startOn ? { startOn } : {}), ...(wantDays ? { wantDays } : {}) })
     });
     const d = (await res.json().catch(() => ({}))) as { error?: string; days?: number; startOn?: string; endOn?: string; notion?: "created" | "failed"; mail?: "sent" | "off" };
-    setSaving(false);
     if (!res.ok) return setError(d.error ?? "신청하지 못했습니다");
     setCResult({ row, startOn: String(d.startOn), endOn: String(d.endOn), days: Number(d.days ?? row.days), notion: d.notion ?? "created", mail: d.mail ?? "off" });
     setStep("cdone");
@@ -287,7 +290,7 @@ function Wizard() {
   })();
   if (step === "cpick") return <CongratsPickView picked={cRow} onPick={(r) => { setCRow(r); setError(null); }} onNext={() => { setCEvent(null); setCBirthEvent(""); setCBirthStart(""); setCWant(1); setBirthLookup(null); setYm(null); setStep(cRow?.kind === "birth_spouse" ? "cbirth" : "cdate"); }} onBack={() => setStep("kind")} />;
   if (step === "cdate" && cRow) {
-    return <CongratsDateView data={data} row={cRow} ym={cur} onMonth={(y, m) => setYm([y, m])} eventOn={cEvent} onPick={(d) => { setCEvent(d); setError(null); }} startOn={cPlan && cPlan.ok ? cPlan.startOn : null} endOn={cPlan && cPlan.ok ? cPlan.endOn : null} weekendDays={cRange.weekend} holidayDays={cRange.holiday} error={error ?? (cPlan && !cPlan.ok ? cPlan.error : null)} saving={saving} onSend={() => cEvent && void sendCongrats(cRow, cEvent)} onBack={() => setStep("cpick")} />;
+    return <CongratsDateView data={data} row={cRow} ym={cur} onMonth={(y, m) => setYm([y, m])} eventOn={cEvent} onPick={(d) => { setCEvent(d); setError(null); }} startOn={cPlan && cPlan.ok ? cPlan.startOn : null} endOn={cPlan && cPlan.ok ? cPlan.endOn : null} weekendDays={cRange.weekend} holidayDays={cRange.holiday} error={error ?? (cPlan && !cPlan.ok ? cPlan.error : null)} saving={saving} onSend={() => cEvent && submit(() => sendCongrats(cRow, cEvent))} onBack={() => setStep("cpick")} />;
   }
   if (step === "cbirth" && cRow) {
     return (
@@ -303,7 +306,7 @@ function Wizard() {
         deadline={cBirthEvent ? addDays(cBirthEvent, BIRTH_DEADLINE_DAYS) : null}
         error={error ?? (birthLookup?.event === cBirthEvent && !birthUsed ? "배우자 출산 휴가 사용 내역을 불러오지 못했습니다. 출산일을 다시 선택해 주세요." : null) ?? (cBirthPlan && !cBirthPlan.ok ? cBirthPlan.error : null)}
         saving={saving}
-        onSend={() => void sendCongrats(cRow, cBirthEvent, cBirthStart, cWant)}
+        onSend={() => submit(() => sendCongrats(cRow, cBirthEvent, cBirthStart, cWant))}
         onBack={() => setStep("cpick")}
       />
     );
@@ -327,17 +330,14 @@ function Wizard() {
   }
   async function sendSick() {
     if (!sStart || !sEnd) return;
-    setSaving(true);
-    setError(null);
     const res = await fetch("/api/leave/requests", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ leaveType: sKind, startOn: sStart, endOn: sEnd, reason: sReason.trim() }) });
     const d = (await res.json().catch(() => ({}))) as { id?: string; error?: string; days?: number; mail?: "sent" | "off" };
-    setSaving(false);
     if (!res.ok) return setError(d.error ?? "신청하지 못했습니다");
     setSResult({ id: d.id ?? "", kind: sKind, startOn: sStart, endOn: sEnd, days: Number(d.days ?? sCalc?.days ?? 0), reason: sReason.trim(), mail: d.mail ?? "off" });
     setStep("sdone");
   }
   if (step === "sform") {
-    return <SickFormView data={data} ym={cur} onMonth={(y, m) => setYm([y, m])} kind={sKind} onKind={setSKind} start={sStart} end={sEnd} phase={sPhase} onPhase={setSPhase} onPick={pickSick} days={sCalc ? sCalc.days : null} reason={sReason} onReason={setSReason} saving={saving} error={error} onSend={() => void sendSick()} />;
+    return <SickFormView data={data} ym={cur} onMonth={(y, m) => setYm([y, m])} kind={sKind} onKind={setSKind} start={sStart} end={sEnd} phase={sPhase} onPhase={setSPhase} onPick={pickSick} days={sCalc ? sCalc.days : null} reason={sReason} onReason={setSReason} saving={saving} error={error} onSend={() => submit(sendSick)} />;
   }
   if (step === "sdone" && sResult) return <SickDoneView {...sResult} />;
   // 휴일 근무 사전 신청 (순서도 6): 토·일·공휴일·전사연휴만, 프로젝트 SV·CD 자동, 대표 승인
@@ -353,26 +353,19 @@ function Wizard() {
   async function sendWeekend() {
     const proj = wProjects.find((p) => p.id === wProjectId);
     if (!wDate || !proj) return;
-    setSaving(true);
-    setError(null);
     const res = await fetch("/api/leave/weekend", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ workOn: wDate, reason: wReason.trim(), project: proj.name, projectId: proj.id, svId: proj.sv_user_id }) });
-    const d = (await res.json().catch(() => ({}))) as { id?: string; error?: string };
-    setSaving(false);
+    const d = (await res.json().catch(() => ({}))) as { id?: string; error?: string; mailPreview?: boolean; mailSent?: boolean };
     if (!res.ok) return setError(d.error ?? "신청하지 못했습니다");
     const h = Number(wHours);
-    setWResult({ id: d.id ?? "", date: wDate, project: proj.name, svcd: [proj.sv_name, proj.cd_name].filter(Boolean).join(" · "), reason: wReason.trim(), hours: wHours && Number.isFinite(h) ? h : null, mail: "off" });
+    setWResult({ id: d.id ?? "", date: wDate, project: proj.name, svcd: [proj.sv_name, proj.cd_name].filter(Boolean).join(" · "), reason: wReason.trim(), hours: wHours && Number.isFinite(h) ? h : null, mailPreview: d.mailPreview === true, mailSent: d.mailSent === true });
     setStep("wdone");
   }
   if (step === "wform") {
-    const project = wProjects.find((p) => p.id === wProjectId);
     return (
-      <>
-        {project && (!project.sv_user_id || !project.cd_user_id) ? <p className="notice" role="status">SV·CD 미지정 시 대표가 대신 승인합니다</p> : null}
-        <WeekendFormView data={data} ym={cur} onMonth={(y, m) => setYm([y, m])} date={wDate} onPick={(d) => { setWDate(d); setError(null); }} canWork={(d) => d >= asOf && (isWeekend(d) || holidays.has(d))} projects={wProjects} projectId={wProjectId} onProject={setWProjectId} hours={wHours} onHours={setWHours} reason={wReason} onReason={setWReason} saving={saving} error={error} onSend={() => void sendWeekend()} />
-      </>
+      <WeekendFormView data={data} ym={cur} onMonth={(y, m) => setYm([y, m])} date={wDate} onPick={(d) => { setWDate(d); setError(null); }} canWork={(d) => d >= asOf && (isWeekend(d) || holidays.has(d))} projects={wProjects} projectId={wProjectId} onProject={setWProjectId} hours={wHours} onHours={setWHours} reason={wReason} onReason={setWReason} saving={saving} error={error} onSend={() => submit(sendWeekend)} />
     );
   }
-  if (step === "wdone" && wResult) return <WeekendDoneView id={wResult.id} mode="request" date={wResult.date} project={wResult.project} svcd={wResult.svcd} reason={wResult.reason} hours={wResult.hours} refresh={null} mail={wResult.mail} />;
+  if (step === "wdone" && wResult) return <WeekendDoneView {...wResult} mode="request" refresh={null} />;
   if (step === "short" && start && endEff) return <ShortView kind={kind} startOn={start} endOn={endEff} cost={cost} left={Math.min(before, accLeft ?? before)} onRedo={() => (setStart(null), setEnd(null), setAnchor(null), setStep("date"))} />;
   if (step === "kind") return <KindView onWeekend={enterWeekend} onMenstrual={menstrualToday ? () => setStep("menstrual") : undefined} onSick={() => { setError(null); setSStart(null); setSEnd(null); setSReason(""); setSPhase("start"); setYm(null); setStep("sform"); }} onPick={pickKind} onBirthday={() => { setError(null); setStep("bday"); }} onCongrats={() => { setError(null); setCRow(null); setStep("cpick"); }} editing={!!editId} />;
   if (step === "blocked" && hire) {
@@ -386,7 +379,7 @@ function Wizard() {
     return <MinusView kind={kind} startOn={start} endOn={endEff} cost={cost} before={before} minusDays={minusDays} agreed={agreed} onAgree={setAgreed} onBack={() => setStep("date")} onNext={() => setStep("confirm")} />;
   }
   if (step === "confirm" && start && endEff && calc && calc.days !== null) {
-    return <ConfirmView data={data} kind={kind} startOn={start} endOn={endEff} cost={cost} span={calc.span} before={before} excluded={excludedText()} saving={saving} error={error} editing={!!editId} minusDays={agreed ? minusDays : 0} onBack={() => setStep(minusDays > 0 ? "minus" : "date")} onConfirm={() => void confirm()} />;
+    return <ConfirmView data={data} kind={kind} startOn={start} endOn={endEff} cost={cost} span={calc.span} before={before} excluded={excludedText()} saving={saving} error={error} editing={!!editId} minusDays={agreed ? minusDays : 0} onBack={() => setStep(minusDays > 0 ? "minus" : "date")} onConfirm={() => submit(confirm)} />;
   }
   if (step === "done" && result && start && endEff) {
     return <DoneView kind={kind} startOn={start} endOn={endEff} cost={result.cost} before={result.before} notion={result.notion} mail={result.mail} editing={!!editId} id={result.id} minusDays={result.cost > result.before ? Math.round((result.cost - result.before) * 100) / 100 : 0} />;

@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { requireLeaveUser } from "@/lib/leave/access";
 import { isMissingLeaveColumn, kstToday } from "@/lib/leave/ledger-db";
 import { notifyCeoChangeRequest } from "@/lib/leave/mail";
@@ -43,8 +43,10 @@ export async function POST(request: NextRequest) {
   }
   if (error || !change) return NextResponse.json({ error: "요청을 저장하지 못했습니다." }, { status: 500 });
 
-  const { data: prof } = await gate.admin.from("profiles").select("name").eq("id", gate.user.id).maybeSingle();
-  await notifyCeoChangeRequest(gate.admin, String(prof?.name ?? gate.user.email ?? ""), String(change.id),
-    weekend ? "weekend" : String(cur.leave_type), startOn, weekend ? startOn : cur.end_on).catch(() => undefined);
+  after(async () => {
+    const { data: prof } = await gate.admin.from("profiles").select("name").eq("id", gate.user.id).maybeSingle();
+    await notifyCeoChangeRequest(gate.admin, String(prof?.name ?? gate.user.email ?? ""), String(change.id),
+      weekend ? "weekend" : String(cur.leave_type), startOn, weekend ? startOn : cur.end_on);
+  });
   return NextResponse.json({ ok: true });
 }

@@ -148,9 +148,9 @@ export function CongratsDateView({
           </dl>
           {error ? <p className="warning small">{error}</p> : null}
           <button className="btn full" type="button" disabled={!startOn || saving} onClick={onSend}>
-            {saving ? "신청하는 중" : "신청하기"}
+            {saving ? "보내는 중" : "신청하기"}
           </button>
-          <button className="btn alt" type="button" onClick={onBack}>
+          <button className="btn alt" type="button" onClick={onBack} disabled={saving}>
             종류 다시 고르기
           </button>
         </aside>
@@ -262,9 +262,9 @@ export function BirthSpouseView({
           </dl>
           {error ? <p className="warning small">{error}</p> : null}
           <button className="btn full" type="button" disabled={!endOn || saving || !canChooseDays} onClick={onSend}>
-            {saving ? "신청하는 중" : "신청하기"}
+            {saving ? "보내는 중" : "신청하기"}
           </button>
-          <button className="btn alt" type="button" onClick={onBack}>
+          <button className="btn alt" type="button" onClick={onBack} disabled={saving}>
             종류 다시 고르기
           </button>
         </aside>

@@ -1,5 +1,6 @@
 "use client";
 
+import { useSubmitLock } from "@/hooks/use-submit-lock";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { LEAVE_TYPE_LABEL, type LeaveType } from "@/lib/leave/rules";
@@ -31,6 +32,8 @@ export default function ApplyPage() {
   const [reqs, setReqs] = useState<Req[]>([]);
   const [mine, setMine] = useState<Weekend[]>([]);
   const [forApproval, setForApproval] = useState<Weekend[]>([]);
+  const { pending, run } = useSubmitLock();
+  const [pendingAction, setPendingAction] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
   const [type, setType] = useState<LeaveType>("annual");
   const [start, setStart] = useState("");
@@ -69,6 +72,20 @@ export default function ApplyPage() {
   }, []);
   useEffect(() => { void load(); }, [load]);
 
+  function submit(action: string, task: () => Promise<void>) {
+    void run(async () => {
+      setPendingAction(action);
+      setMsg(null);
+      try {
+        await task();
+      } catch {
+        setMsg("처리 결과를 확인하지 못했습니다. 내 내역에서 먼저 확인해 주세요.");
+      } finally {
+        setPendingAction("");
+      }
+    });
+  }
+
   async function submitLeave() {
     const r = await post("/api/leave/requests", { leaveType: type, startOn: start, endOn: type.startsWith("half") || type === "birthday_half" ? start : end || start, negativeConsent: consent });
     if (!r.ok && r.data.code === "negative_consent_required") { setNeedConsent(true); setConsent(false); }
@@ -101,7 +118,7 @@ export default function ApplyPage() {
   async function act(id: string, action: string, extra: Record<string, unknown> = {}) {
     const r = await post(`/api/leave/weekend/${id}`, { action, ...extra });
     setMsg(r.ok ? "처리했습니다." : String(r.data.error ?? "실패"));
-    void load();
+    if (r.ok) await load();
   }
 
   return (
@@ -120,7 +137,7 @@ export default function ApplyPage() {
           </select>
           <input type="date" className={input} value={start} onChange={(e) => setStart(e.target.value)} />
           {!type.startsWith("half") && type !== "birthday_half" ? <><span className="text-xs text-slate-400">~</span><input type="date" className={input} value={end} onChange={(e) => setEnd(e.target.value)} /></> : null}
-          <button onClick={() => void submitLeave()} disabled={!start || (needConsent && !consent)} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:bg-slate-300">신청</button>
+          <button onClick={() => submit("annual", submitLeave)} disabled={pending || !start || (needConsent && !consent)} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:bg-slate-300">{pendingAction === "annual" ? "보내는 중" : "신청"}</button>
         </div>
         {needConsent ? (
           <label className="mt-3 flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">
@@ -137,7 +154,11 @@ export default function ApplyPage() {
               {r.leave_type.startsWith("sick") ? <span className="text-xs text-slate-500">{r.sick_approved_at ? `대표 승인: 연차 ${fmtDays(r.annual_days ?? 0)} + 병가 ${fmtDays(r.sick_days ?? 0)}` : r.cert_path ? "증명서 올림 · 대표 확인·상담 대기" : r.end_on < today ? "증명서를 올려 주세요" : "병가 진행 중 · 끝난 뒤 증명서 올리기"}{r.reason ? ` · ${r.reason}` : ""}</span> : null}
               {r.leave_type.startsWith("sick") && r.status === "confirmed" && !r.sick_approved_at && r.end_on <= today ? <label className="cursor-pointer text-xs text-blue-600 underline">{r.cert_path ? "증명서 다시 올리기" : "증명서 올리기"}<input type="file" className="hidden" accept="application/pdf,image/jpeg,image/png" onChange={(e) => void uploadCert(r.id, e.target.files?.[0])} /></label> : null}
               <span className="text-xs text-slate-400">{r.status === "cancelled" ? "취소됨" : ""}</span>
-              {r.status === "confirmed" && r.start_on >= today ? <button className="ml-auto text-xs text-rose-600 underline" onClick={() => void api(`/api/leave/requests?id=${r.id}`, { method: "DELETE" }).then(load)}>취소</button> : null}
+              {r.status === "confirmed" && r.start_on >= today ? <button className="ml-auto text-xs text-rose-600 underline" disabled={pending} onClick={() => submit(r.id, async () => {
+                const result = await api<{ error?: string }>(`/api/leave/requests?id=${r.id}`, { method: "DELETE" });
+                if (result.ok) await load();
+                else setMsg(result.data.error ?? "취소하지 못했습니다.");
+              })}>{pendingAction === r.id ? "보내는 중" : "취소"}</button> : null}
             </li>
           ))}
         </ul>
@@ -160,7 +181,7 @@ export default function ApplyPage() {
               <input className={`${input} w-24`} placeholder="이번 일수" value={cDays} onChange={(e) => setCDays(e.target.value)} />
             </>
           ) : null}
-          <button onClick={() => void submitCongrats()} disabled={!cEvent} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:bg-slate-300">신청</button>
+          <button onClick={() => submit("congrats", submitCongrats)} disabled={pending || !cEvent} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:bg-slate-300">{pendingAction === "congrats" ? "보내는 중" : "신청"}</button>
         </div>
       </section>
 
@@ -175,7 +196,7 @@ export default function ApplyPage() {
           <span className="text-xs text-slate-400">~</span>
           <input type="date" className={input} value={sEnd} onChange={(e) => setSEnd(e.target.value)} />
           <input className={`${input} min-w-[12rem] flex-1`} placeholder="사유 (예: 수술, 입원)" value={sReason} onChange={(e) => setSReason(e.target.value)} />
-          <button onClick={() => void submitSick()} disabled={!sStart || !sReason} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:bg-slate-300">등록</button>
+          <button onClick={() => submit("sick", submitSick)} disabled={pending || !sStart || !sReason} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:bg-slate-300">{pendingAction === "sick" ? "보내는 중" : "등록"}</button>
           <span className="w-full text-xs text-slate-500">신청 때는 사유와 예상 기간만 적습니다. 증명서는 병가가 끝난 뒤 아래 내 신청 목록에서 올립니다 (본인과 대표만 열람). 증명서를 확인하고 대면 상담한 뒤 대표가 최종 승인합니다.</span>
         </div>
       </section>
@@ -190,7 +211,11 @@ export default function ApplyPage() {
             {projects.map((project) => <option key={project.id} value={project.id}>{projectLabel(project)}</option>)}
           </select>
           <input className={`${input} min-w-[12rem] flex-1`} placeholder="근무 사유" value={wReason} onChange={(e) => setWReason(e.target.value)} />
-          <button disabled={!wOn || !wReason || !projects.some((project) => project.id === projectId)} onClick={() => void post("/api/leave/weekend", { workOn: wOn, reason: wReason, projectId }).then((r) => { setMsg(r.ok ? "신청했습니다." : String(r.data.error ?? "실패")); void load(); })} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:bg-slate-300">신청</button>
+          <button disabled={pending || !wOn || !wReason || !projects.some((project) => project.id === projectId)} onClick={() => submit("weekend", async () => {
+            const r = await post("/api/leave/weekend", { workOn: wOn, reason: wReason, projectId });
+            setMsg(r.ok ? "신청했습니다." : String(r.data.error ?? "실패"));
+            if (r.ok) await load();
+          })} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:bg-slate-300">{pendingAction === "weekend" ? "보내는 중" : "신청"}</button>
         </div>
         <ul className="mt-3 divide-y divide-slate-100 text-sm">
           {mine.map((w) => (
@@ -200,13 +225,13 @@ export default function ApplyPage() {
                 <span className="text-xs text-slate-600">{w.project ? `[${w.project}] ` : ""}{w.reason}</span>
                 <span className="rounded bg-slate-100 px-2 py-0.5 text-xs">{WSTATUS[w.status] ?? w.status}</span>
                 {w.status === "done" ? <span className="text-xs text-emerald-700">{w.hours}시간 → 리프레시 {fmtDays(w.refresh_days)}일 (소멸 {w.expires_on})</span> : null}
-                {(w.status === "requested" || w.status === "approved") && w.work_on >= today ? <button className="ml-auto text-xs text-rose-600 underline" onClick={() => void act(w.id, "cancel")}>취소</button> : null}
+                {(w.status === "requested" || w.status === "approved") && w.work_on >= today ? <button className="ml-auto text-xs text-rose-600 underline" disabled={pending} onClick={() => submit(w.id, () => act(w.id, "cancel"))}>{pendingAction === w.id ? "보내는 중" : "취소"}</button> : null}
               </div>
               {w.status === "approved" ? (
                 <div className="mt-2 flex flex-wrap gap-2">
                   <input className={`${input} w-28`} placeholder="시간(휴식 제외)" value={rec[w.id]?.hours ?? ""} onChange={(e) => setRec({ ...rec, [w.id]: { hours: e.target.value, note: rec[w.id]?.note ?? "" } })} />
                   <input className={`${input} min-w-[14rem] flex-1`} placeholder="근무 내용" value={rec[w.id]?.note ?? ""} onChange={(e) => setRec({ ...rec, [w.id]: { hours: rec[w.id]?.hours ?? "", note: e.target.value } })} />
-                  <button className="rounded-lg bg-blue-600 px-3 py-2 text-sm font-semibold text-white" onClick={() => void act(w.id, "complete", { hours: Number(rec[w.id]?.hours), note: rec[w.id]?.note })}>보고 등록</button>
+                  <button className="rounded-lg bg-blue-600 px-3 py-2 text-sm font-semibold text-white" disabled={pending} onClick={() => submit("report-" + w.id, () => act(w.id, "complete", { hours: Number(rec[w.id]?.hours), note: rec[w.id]?.note }))}>{pendingAction === "report-" + w.id ? "보내는 중" : "보고 등록"}</button>
                 </div>
               ) : null}
             </li>

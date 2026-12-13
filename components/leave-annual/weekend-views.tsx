@@ -100,16 +100,16 @@ export function WeekendFormView(p: {
               ))}
             </select>
           </label>
-          <dl className="facts">
+          {proj ? <dl className="facts">
             <div>
               <dt>에스브이</dt>
-              <dd>{proj?.sv_name || "-"}</dd>
+              <dd>{proj.sv_user_id ? proj.sv_name || "-" : "SV가 없어 대표가 바로 승인합니다"}</dd>
             </div>
-            <div>
+            {proj.sv_user_id || proj.cd_user_id ? <div>
               <dt>시디</dt>
-              <dd>{proj?.cd_name || "-"}</dd>
-            </div>
-          </dl>
+              <dd>{proj.cd_name || "-"}</dd>
+            </div> : null}
+          </dl> : null}
           <label className="stack" style={{ gap: 6 }}>
             <strong className="small">예상 근무 시간</strong>
             <input className="input" inputMode="decimal" value={p.hours} onChange={(e) => p.onHours(e.target.value)} placeholder="예: 8" />
@@ -133,9 +133,12 @@ export function WeekendFormView(p: {
 }
 
 /* ===== 02·04 완료 (사전 신청 / 보고) ===== */
-export function WeekendDoneView({ id, mode, date, project, svcd, reason, hours, refresh, mail, ceo }: { id: string; mode: "request" | "report"; date: string; project: string; svcd: string; reason: string; hours: number | null; refresh: number | null; mail: "sent" | "off"; ceo?: boolean }) {
-  const sent = mail === "sent";
+export function WeekendDoneView({ id, mode, date, project, svcd, reason, hours, refresh, mailPreview, mailSent, ceo }: { id: string; mode: "request" | "report"; date: string; project: string; svcd: string; reason: string; hours: number | null; refresh: number | null; mailPreview: boolean; mailSent: boolean; ceo?: boolean }) {
   const request = mode === "request";
+  const testMailSent = mailPreview && mailSent;
+  const mailStatus = mailPreview
+    ? (testMailSent ? "시험 메일 발송됨" : "메일 발송 안 됨")
+    : "연차대장 오픈 뒤 발송 · 메일 미리보기";
   const [savedProject, setSavedProject] = useState<{ id: string; label: string } | null>(null);
   useEffect(() => {
     if (!id || /^[A-Z0-9]{6}_/.test(project)) return;
@@ -172,10 +175,10 @@ export function WeekendDoneView({ id, mode, date, project, svcd, reason, hours, 
             </div>
           </li>
           <li>
-            <Mark name="mail" tone={sent ? "good" : "warn"} />
+            <Mark name="mail" tone={testMailSent ? "good" : "warn"} />
             <div>
               <h3>{request ? "에스브이·시디·조직장 알림" : "대표에게 보고 알림"}</h3>
-              <span className={`${sent ? "success" : "warning"} small`}><Link className="text-link" href={"/leave/annual/mail-preview?" + new URLSearchParams({ kind: "weekend", id })}>{sent ? "발송됨 · 메일 보기" : "연차대장 오픈 뒤 발송 · 메일 미리보기"}</Link></span>
+              <span className={`${testMailSent ? "success" : "warning"} small`}><Link className="text-link" href={"/leave/annual/mail-preview?" + new URLSearchParams({ kind: "weekend", id })}>{mailStatus}</Link></span>
             </div>
           </li>
           <li>

@@ -4,7 +4,7 @@ import { isLeaveCeo, requireLeaveUser } from "@/lib/leave/access";
 import { projectLabel } from "@/components/leave-annual/project-codes";
 import { changeRequestUnavailable } from "@/lib/leave/edit";
 import { isWeekend, SV_POSITIONS } from "@/lib/leave/rules";
-import { notifyWeekendRequest } from "@/lib/leave/mail";
+import { isLeaveMailPreview, notifyWeekendRequest } from "@/lib/leave/mail";
 import { LEAVE_PAGE_SIZE, leaveYearPage } from "@/lib/leave/annual";
 import { isMissingLeaveColumn, kstToday, loadLeaveProjectLabels } from "@/lib/leave/ledger-db";
 
@@ -118,11 +118,9 @@ export async function POST(request: NextRequest) {
   if (error?.code === "23503") return NextResponse.json({ error: "프로젝트 또는 담당자가 변경됐습니다. 다시 골라 주세요." }, { status: 409 });
   if (error?.code === "23505") return NextResponse.json({ error: "같은 날 이미 신청했습니다." }, { status: 409 });
   if (error || !data) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
-  if (!ceo) {
-    await notifyWeekendRequest(gate.admin, {
-      id: String(data.id), user_id: gate.user.id, work_on: workOn, project: projectLabel(selected),
-      sv_id: svId, cd_id: cdId
-    }, reason).catch(() => undefined);
-  }
-  return NextResponse.json({ ok: true, id: data.id });
+  const mailSent = ceo ? false : await notifyWeekendRequest(gate.admin, {
+    id: String(data.id), user_id: gate.user.id, work_on: workOn, project: projectLabel(selected),
+    sv_id: svId, cd_id: cdId
+  }, reason).catch(() => false);
+  return NextResponse.json({ ok: true, id: data.id, mailPreview: isLeaveMailPreview(), mailSent });
 }

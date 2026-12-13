@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { leaveMailLive, notifyCeoBirthdayRequest, notifyCeoMenstrualConfirmed, sendLeaveConfirmedMail } from "@/lib/leave/mail";
 import { isMenstrualDateAllowed, isMenstrualPortion, MENSTRUAL_DATE_RANGE, MENSTRUAL_LIMIT } from "@/lib/leave/menstrual";
@@ -372,6 +372,13 @@ export async function POST(request: NextRequest) {
 
   // 노션 일정 (실패해도 신청은 확정. 나중에 다시 보낼 수 있게 notion_page_id 가 비어 있음으로 남는다)
   const notion = await createNotionEvent(gate.admin, targetId, gate.user.email, type, startOn, endOn, String(row.id));
+  if (type === "birthday_half") {
+    const confirmedDays = days;
+    if (leaveMailLive()) {
+      after(() => mailConfirmed(gate.admin, targetId, String(row.id), type, startOn, endOn, confirmedDays, false, warnNegative));
+    }
+    return NextResponse.json({ ok: true, id: row.id, days, startOn, endOn, warnNegative, notion });
+  }
   await mailConfirmed(gate.admin, targetId, String(row.id), type, startOn, endOn, days, false, warnNegative);
   return NextResponse.json({ ok: true, id: row.id, days, startOn, endOn, warnNegative, notion, mail: leaveMailLive() ? "sent" : "off" });
 }
@@ -400,8 +407,10 @@ async function accrualViolation(admin: SupabaseClient, userId: string, hire: str
 }
 async function createNotionEvent(admin: SupabaseClient, targetId: string, email: string | null | undefined, type: LeaveType, startOn: string, endOn: string, rowId: string): Promise<"created" | "failed"> {
   try {
-    const { data: staff } = await admin.from("leave_staff").select("notion_user_id").eq("user_id", targetId).maybeSingle();
-    const { data: prof } = await admin.from("profiles").select("name").eq("id", targetId).maybeSingle();
+    const [{ data: staff }, { data: prof }] = await Promise.all([
+      admin.from("leave_staff").select("notion_user_id").eq("user_id", targetId).maybeSingle(),
+      admin.from("profiles").select("name").eq("id", targetId).maybeSingle()
+    ]);
     const name = String(prof?.name ?? email?.split("@")[0] ?? "");
     const r = await getCalendarSink().create({
       title: `${name} ${LEAVE_TYPE_LABEL[type]}`,
@@ -422,6 +431,7 @@ async function createNotionEvent(admin: SupabaseClient, targetId: string, email:
 
 /** 본인 확인 메일 (연차·반차·생일 반차만). 실패해도 신청은 그대로. */
 async function mailConfirmed(admin: SupabaseClient, targetId: string, id: string, type: LeaveType, startOn: string, endOn: string, days: number, edited: boolean, minus = false): Promise<void> {
+  if (!leaveMailLive()) return;
   if (!(type === "annual" || type === "half_am" || type === "half_pm" || type === "birthday_half")) return;
   try {
     const ledger = await loadLedger(admin, targetId, kstToday()).catch(() => null);

@@ -56,6 +56,7 @@ function Balance({ data, year, current, legacy, items, weekend }: { data: Annual
   const balance = data.balance;
   const live = year === current;
   const remaining = live ? balance.remaining : legacy?.remaining;
+  const waitingForGrant = year > current && legacy?.grant == null && remaining == null;
   const carry = live ? balance.carryGiven ?? balance.carry : legacy?.carryIn;
   const holiday = live ? data.companyHolidayUsed : undefined;
   const carryUsed = live ? balance.carryUsed - (holiday?.carry ?? 0) : legacy?.carryUsed;
@@ -83,13 +84,13 @@ function Balance({ data, year, current, legacy, items, weekend }: { data: Annual
   const subtracted = cents(carryExpired) + cents(refreshExpired) + cents(holiday?.days) +
     (archivedUsed == null ? cents(carryUsed) + cents(grantUsed) + cents(otherRefreshUsed) : cents(archivedUsed));
   const adjustment = remaining == null ? 0 : (cents(remaining) - added + subtracted) / 100;
-  const sum = (type: string) => items.filter((item) => item.kind === type && (!item.status || item.status === "confirmed") && item.startOn <= data.asOf).reduce((total, item) => total + Number(item.days ?? 0), 0);
+  const sum = (type: string) => items.filter((item) => item.kind === type && (!item.status || item.status === "confirmed") && (type === "birthday_half" || item.startOn <= data.asOf)).reduce((total, item) => total + Number(item.days ?? 0), 0);
   return (
     <section className="card stack own-balance">
       <div className="row"><Mark name="calendar" /><h2>연차 현황</h2><span className="badge tint" aria-live="polite">{year}년</span></div>
       <div>
         <p className="muted">남은 연차</p>
-        <div className="big num accent">{remaining == null ? "—" : <>{remaining.toFixed(2)}<small>일</small></>}</div>
+        <div className="big num accent">{waitingForGrant ? <span className="small">아직 부여 전</span> : remaining == null ? "—" : <>{remaining.toFixed(2)}<small>일</small></>}</div>
       </div>
       <table className="ledger-entries small" aria-label="연차 명세">
         <thead><tr><th scope="col">항목</th><th scope="col">더하기 (+)</th><th scope="col">빼기 (−)</th></tr></thead>
@@ -117,7 +118,7 @@ function Balance({ data, year, current, legacy, items, weekend }: { data: Annual
             <BalanceEntry label="잔액 조정" days={Math.abs(adjustment)} direction={adjustment > 0 ? "add" : "subtract"} />
           </tbody>
         ) : null}
-        <tfoot><tr><th scope="row">남은 연차</th><td className="num" colSpan={2}>{displayDays(remaining)}</td></tr></tfoot>
+        <tfoot><tr><th scope="row">남은 연차</th><td className="num" colSpan={2}>{waitingForGrant ? "아직 부여 전" : displayDays(remaining)}</td></tr></tfoot>
       </table>
       <dl className="small extra-leave" aria-label="기타 연차 사용">
         <div><dt>경조 연차 사용</dt><dd className="num">{fmt(sum("congrats"))}</dd></div>

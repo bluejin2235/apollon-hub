@@ -1,5 +1,6 @@
 "use client";
 
+import { useSubmitLock } from "@/hooks/use-submit-lock";
 import { useState } from "react";
 import { rangeFull } from "@/lib/leave/annual";
 import { MENSTRUAL_PORTIONS, type MenstrualPortion } from "@/lib/leave/menstrual";
@@ -54,7 +55,7 @@ export function MyLeaveDetail({ item, today, initialMode, openReport, onRefresh,
   const [end, setEnd] = useState(item.endOn);
   const [needsConsent, setNeedsConsent] = useState(false);
   const [consent, setConsent] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const { pending: busy, run: withLock } = useSubmitLock();
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const upcoming = item.startOn >= today;
@@ -66,25 +67,23 @@ export function MyLeaveDetail({ item, today, initialMode, openReport, onRefresh,
   const weekendUrl = "/api/leave/weekend/" + encodeURIComponent(item.id);
   const canReport = item.weekend?.status === "approved" && item.startOn <= today;
 
-  async function run<T>(task: () => Promise<T>, success: string | ((result: T) => string), close = false) {
-    if (busy) return;
-    setBusy(true);
-    setMessage(null);
-    setError(null);
-    try {
-      const result = await task();
-      await onRefresh();
-      if (close) onClose();
-      else {
-        setMode(null);
-        setReport(false);
-        setMessage(typeof success === "function" ? success(result) : success);
+  function run<T>(task: () => Promise<T>, success: string | ((result: T) => string), close = false) {
+    return withLock(async () => {
+      setMessage(null);
+      setError(null);
+      try {
+        const result = await task();
+        await onRefresh();
+        if (close) onClose();
+        else {
+          setMode(null);
+          setReport(false);
+          setMessage(typeof success === "function" ? success(result) : success);
+        }
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "처리하지 못했습니다.");
       }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "처리하지 못했습니다.");
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   function edit() {
@@ -114,7 +113,7 @@ export function MyLeaveDetail({ item, today, initialMode, openReport, onRefresh,
   }
 
   return (
-    <LedgerDialog title={(item.sick ? "병가" : leaveLabel(item.kind)) + " 상세"} onClose={onClose}>
+    <LedgerDialog title={(item.sick ? "병가" : leaveLabel(item.kind)) + " 상세"} onClose={onClose} closeDisabled={busy}>
       {item.sick ? <SickHistory items={[item.sick]} today={today} onUpload={upload} uploading={busy ? item.id : null} message={null} embedded /> : item.weekend ? <>
         <WeekendHistory items={[item.weekend]} today={today} onCancel={() => { setReport(false); setError(null); setMode("cancel"); }}
           onReport={() => { setMode(null); setReport((value) => !value); setError(null); }} embedded busy={busy} />
@@ -136,9 +135,9 @@ export function MyLeaveDetail({ item, today, initialMode, openReport, onRefresh,
       {error && !(canReport && report) ? <p role="alert" className="notice warn">{error}</p> : null}
       {changeRequested && !message ? <p className="notice">대표가 수정 요청을 확인하고 있습니다.</p> : null}
       <div className="actions">
-        {canEdit ? <button type="button" className="btn alt" onClick={() => { setReport(false); setStart(item.startOn); setEnd(item.endOn); setNeedsConsent(false); setConsent(false); setError(null); setMode(mode === "edit" ? null : "edit"); }} aria-expanded={mode === "edit"}>수정</button> : null}
-        {canCancel && !item.weekend ? <button type="button" className="btn danger-outline" onClick={() => setMode(mode === "cancel" ? null : "cancel")} aria-expanded={mode === "cancel"}>취소</button> : null}
-        {canRequest ? <button type="button" className="btn" onClick={() => setMode(mode === "request" ? null : "request")} aria-expanded={mode === "request"}>수정 요청</button> : null}
+        {canEdit ? <button type="button" className="btn alt" onClick={() => { setReport(false); setStart(item.startOn); setEnd(item.endOn); setNeedsConsent(false); setConsent(false); setError(null); setMode(mode === "edit" ? null : "edit"); }} disabled={busy} aria-expanded={mode === "edit"}>수정</button> : null}
+        {canCancel && !item.weekend ? <button type="button" className="btn danger-outline" onClick={() => setMode(mode === "cancel" ? null : "cancel")} disabled={busy} aria-expanded={mode === "cancel"}>취소</button> : null}
+        {canRequest ? <button type="button" className="btn" onClick={() => setMode(mode === "request" ? null : "request")} disabled={busy} aria-expanded={mode === "request"}>수정 요청</button> : null}
       </div>
       {mode === "edit" && canEdit ? <form className="details stack" onSubmit={(event) => { event.preventDefault(); edit(); }}>
         <label className="stack input-label">{item.weekend ? "근무일" : item.kind === "congrats" && !item.birthSpouse ? "경조사일" : "시작일"}<input className="field" type="date" required min={today} value={start} onChange={(event) => { setStart(event.target.value); setNeedsConsent(false); setConsent(false); }} /></label>
@@ -151,18 +150,18 @@ export function MyLeaveDetail({ item, today, initialMode, openReport, onRefresh,
         {item.birthSpouse ? <label className="stack input-label">사용 일수<input className="field" type="number" min={1} max={10} required value={wantDays} onChange={(event) => setWantDays(event.target.value)} /></label> : null}
         {item.sick || item.weekend ? <label className="stack input-label">{item.sick ? "병가 사유" : "근무 사유"}<textarea className="field" required maxLength={item.sick ? 500 : 300} value={recordReason} onChange={(event) => setRecordReason(event.target.value)} /></label> : null}
         {needsConsent ? <label className="row"><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} />초과 사용 일수의 급여 공제에 동의합니다.</label> : null}
-        <button type="submit" className="btn" disabled={busy || (needsConsent && !consent)}>저장</button>
+        <button type="submit" className="btn" disabled={busy || (needsConsent && !consent)}>{busy ? "보내는 중" : "저장"}</button>
       </form> : null}
       {mode === "cancel" && canCancel ? <div className="details stack">
         <p>이 기록을 취소할까요?</p>
-        <button type="button" className="btn danger" disabled={busy} onClick={() => void run(() => item.weekend ? leaveResponse(weekendUrl, json({ action: "cancel" })) : leaveResponse("/api/leave/requests?id=" + encodeURIComponent(item.id), { method: "DELETE" }), "", true)}>취소하기</button>
+        <button type="button" className="btn danger" disabled={busy} onClick={() => void run(() => item.weekend ? leaveResponse(weekendUrl, json({ action: "cancel" })) : leaveResponse("/api/leave/requests?id=" + encodeURIComponent(item.id), { method: "DELETE" }), "", true)}>{busy ? "보내는 중" : "취소하기"}</button>
       </div> : null}
       {mode === "request" && canRequest ? <form className="details stack" onSubmit={(event) => {
         event.preventDefault();
         if (reason.trim()) void run(() => leaveResponse("/api/leave/annual/change-request", json({ id: item.id, kind: item.kind, reason: reason.trim() })), "대표에게 수정 요청을 보냈습니다.");
       }}>
         <label className="stack input-label">수정 요청 내용<textarea className="field" required maxLength={300} value={reason} onChange={(event) => setReason(event.target.value)} /></label>
-        <button type="submit" className="btn" disabled={busy || !reason.trim()}>대표에게 보내기</button>
+        <button type="submit" className="btn" disabled={busy || !reason.trim()}>{busy ? "보내는 중" : "대표에게 보내기"}</button>
       </form> : null}
     </LedgerDialog>
   );

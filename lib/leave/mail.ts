@@ -205,13 +205,18 @@ const weekendRows = (w: WeekendRow, name: string, extra: string[][] = []): strin
   `<table style="width:100%;border-collapse:collapse;">${[["신청자", name], ["근무일", fmtMailDate(w.work_on)], ["프로젝트", w.project ?? "-"], ...extra].map(([k, v]) => mailRow(k, v)).join("")}</table>`;
 
 /** 사전 신청이 오면 대표 · SV · 조직장에게 알린다 (대표가 검토). */
-export async function notifyWeekendRequest(admin: SupabaseClient, w: WeekendRow, reason: string): Promise<void> {
-  if (!leaveMailLive()) return;
+export async function notifyWeekendRequest(admin: SupabaseClient, w: WeekendRow, reason: string): Promise<boolean> {
+  if (!leaveMailLive() || !hasLeaveMailSender()) return false;
   const { data: prof } = await admin.from("profiles").select("name").eq("id", w.user_id).maybeSingle();
   const name = String(prof?.name ?? "");
   const body = `<p style="font-size:14px;line-height:1.7;margin:0 0 12px;">${escapeHtml(name)} 님이 휴일 근무 사전 신청을 보냈습니다. 대표가 신청을 검토합니다.</p>`;
   const recipients = await weekendCircle(admin, w);
-  for (const to of recipients.values()) await sendLeaveMail(to, "[연차대장] 휴일 근무 사전 신청 알림", "휴일 근무 사전 신청 알림", fmtMailDate(w.work_on), body + weekendRows(w, name, to.ceo ? [["사유", reason]] : []), to.ceo ? inboxPath("weekendRequest", w.id) : "/leave/annual", to.ceo ? "사전 신청 보기" : "전사 연차대장 보기");
+  let mailSent = false;
+  for (const to of recipients.values()) {
+    const sent = await sendLeaveMail(to, "[연차대장] 휴일 근무 사전 신청 알림", "휴일 근무 사전 신청 알림", fmtMailDate(w.work_on), body + weekendRows(w, name, to.ceo ? [["사유", reason]] : []), to.ceo ? inboxPath("weekendRequest", w.id) : "/leave/annual", to.ceo ? "사전 신청 보기" : "전사 연차대장 보기").catch(() => false);
+    mailSent ||= sent;
+  }
+  return mailSent;
 }
 
 /** 대표가 사전 신청을 처리하면 신청자 · SV · 조직장 · 대표에게 결과를 알린다. */

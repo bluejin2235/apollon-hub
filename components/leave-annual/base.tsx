@@ -72,7 +72,7 @@ export function LeaveApplyButton({ remaining, href = "/leave/annual/new", classN
 type Ctx = {
   data: AnnualOverview | null;
   error: string | null;
-  reload: () => Promise<void>;
+  reload: (keepCurrentOnError?: boolean) => Promise<void>;
   team: AnnualTeam | null;
   teamError: boolean;
   retryTeam: () => void;
@@ -99,7 +99,7 @@ export function AnnualProvider({ children, preset, loadTeam }: { children: (ctx:
   const [team, setTeam] = useState<AnnualTeam | null>(null);
   const [teamError, setTeamError] = useState(false);
   const [teamAttempt, setTeamAttempt] = useState(0);
-  const reload = async () => {
+  const reload = async (keepCurrentOnError = false) => {
     if (preset) return;
     const id = ++requestId.current;
     setError(null);
@@ -109,12 +109,15 @@ export function AnnualProvider({ children, preset, loadTeam }: { children: (ctx:
         if (!res.ok) throw new Error();
         return { status: res.status, result: await res.json() as AnnualOverview };
       });
-      if (id === requestId.current && status === 403) return setError("이 화면을 볼 수 있는 계정이 아닙니다.");
+      if (status === 403) {
+        if (!keepCurrentOnError && id === requestId.current) setError("이 화면을 볼 수 있는 계정이 아닙니다.");
+        return;
+      }
       if (id !== requestId.current) return;
       setData(result);
       setError(null);
     } catch {
-      if (id === requestId.current) setError("내 연차 자료를 불러오지 못했습니다.");
+      if (!keepCurrentOnError && id === requestId.current) setError("내 연차 자료를 불러오지 못했습니다.");
     }
   };
   useEffect(() => {
