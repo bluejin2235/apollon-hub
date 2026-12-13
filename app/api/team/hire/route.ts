@@ -2,6 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { getApiUser, getServiceSupabase } from "@/lib/auth/get-api-user";
 
+import { ensureAutoBirthday } from "@/lib/leave/birthday-auto";
+import { validLeaveDate } from "@/lib/leave/edit";
+import { kstToday } from "@/lib/leave/ledger-db";
+
 export const runtime = "nodejs";
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -38,15 +42,20 @@ export async function PATCH(request: NextRequest) {
   if (b.birthDate !== undefined || b.employeeNo !== undefined) {
     if (!/^[0-9a-f-]{36}$/i.test(userId)) return NextResponse.json({ error: "직원 값" }, { status: 400 });
     const birth = b.birthDate ? String(b.birthDate) : null;
-    if (birth !== null && (!DATE_RE.test(birth) || Number.isNaN(Date.parse(birth)))) return NextResponse.json({ error: "생년월일 형식(예: 1990-04-01)" }, { status: 400 });
+    if (birth !== null && !validLeaveDate(birth)) return NextResponse.json({ error: "생년월일 형식(예: 1990-04-01)" }, { status: 400 });
     const emp = b.employeeNo ? String(b.employeeNo).trim().slice(0, 20) : null;
     const { data: ex } = await gate.admin.from("leave_staff").select("user_id").eq("user_id", userId).maybeSingle();
     if (!ex) return NextResponse.json({ error: "입사일을 먼저 저장해 주세요." }, { status: 400 });
     const { error: e2 } = await gate.admin
       .from("leave_staff")
-      .update({ birth_date: birth, employee_no: emp, birthday_month: birth ? +birth.slice(5, 7) : null, birthday_day: birth ? +birth.slice(8, 10) : null, updated_at: new Date().toISOString() })
+      .update({
+        ...(b.birthDate !== undefined ? { birth_date: birth, birthday_month: birth ? +birth.slice(5, 7) : null, birthday_day: birth ? +birth.slice(8, 10) : null } : {}),
+        ...(b.employeeNo !== undefined ? { employee_no: emp } : {}),
+        updated_at: new Date().toISOString()
+      })
       .eq("user_id", userId);
     if (e2) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
+    if (birth) await ensureAutoBirthday(gate.admin, userId, kstToday()).catch(() => console.error("생일 반차 지연 등록 실패"));
     return NextResponse.json({ ok: true });
   }
   const month = b.month === null || b.month === "" ? null : Number(b.month);
@@ -58,10 +67,11 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ error: "생일 월·일이 올바르지 않습니다." }, { status: 400 });
     }
   }
-  const { data: existing } = await gate.admin.from("leave_staff").select("user_id").eq("user_id", userId).maybeSingle();
+  const { data: existing } = await gate.admin.from("leave_staff").select("*").eq("user_id", userId).maybeSingle();
   if (!existing) return NextResponse.json({ error: "입사일을 먼저 저장해 주세요." }, { status: 400 });
-  const { error } = await gate.admin.from("leave_staff").update({ birthday_month: month, birthday_day: day, updated_at: new Date().toISOString() }).eq("user_id", userId);
+  const { error } = await gate.admin.from("leave_staff").update({ birthday_month: month, birthday_day: day, ...(month === null && existing.birth_date ? { birth_date: null } : {}), updated_at: new Date().toISOString() }).eq("user_id", userId);
   if (error) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
+  if (month !== null) await ensureAutoBirthday(gate.admin, userId, kstToday()).catch(() => console.error("생일 반차 지연 등록 실패"));
   return NextResponse.json({ ok: true });
 }
 

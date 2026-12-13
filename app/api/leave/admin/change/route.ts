@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireLeaveCeo } from "@/lib/leave/access";
 import { sendChangeResultMail } from "@/lib/leave/mail";
-import { activeWeekendStatus, validLeaveDate } from "@/lib/leave/edit";
+import { activeLeaveStatus, activeWeekendStatus, validLeaveDate } from "@/lib/leave/edit";
 import { changeWeekend } from "@/lib/leave/weekend-edit";
+import { requestDays } from "@/lib/leave/rules";
+import { getCalendarSink } from "@/lib/leave/notion-sink";
 
 export const runtime = "nodejs";
 
@@ -32,10 +34,45 @@ export async function POST(request: NextRequest) {
   }
   const { data: orig, error: originalError } = cur.weekend_id
     ? await gate.admin.from("leave_weekend_work").select("*").eq("id", cur.weekend_id).eq("user_id", cur.user_id).maybeSingle()
-    : await gate.admin.from("leave_requests").select("*").eq("id", cur.request_id).maybeSingle();
+    : await gate.admin.from("leave_requests").select("*").eq("id", cur.request_id).eq("user_id", cur.user_id).maybeSingle();
   if (originalError) return NextResponse.json({ error: "원본 기록을 확인하지 못했습니다." }, { status: 500 });
   const newStartOn = String(b.newStartOn ?? "");
-  if (cur.weekend_id && result !== "rejected") {
+  const birthday = !cur.weekend_id && orig?.leave_type === "birthday_half";
+  if (birthday && result !== "rejected") {
+    const cancel = result === "cancelled";
+    const alreadyApplied = cancel ? orig.status === "cancelled" : orig.start_on === newStartOn && activeLeaveStatus(orig.status);
+    if (!alreadyApplied) {
+      if (!activeLeaveStatus(orig.status)) return NextResponse.json({ error: "수정할 생일 반차를 찾지 못했습니다." }, { status: 404 });
+      if (!cancel) {
+        if (!validLeaveDate(newStartOn) || newStartOn.slice(0, 4) !== orig.start_on.slice(0, 4)) {
+          return NextResponse.json({ error: "원래 사용일과 같은 해의 날짜를 선택해 주세요." }, { status: 400 });
+        }
+        const { data: holidays, error } = await gate.admin.from("leave_holidays").select("holiday_on");
+        if (error) return NextResponse.json({ error: "휴일을 확인하지 못했습니다." }, { status: 500 });
+        if (requestDays("birthday_half", newStartOn, newStartOn, new Set(holidays.map((row) => row.holiday_on))) === null) {
+          return NextResponse.json({ error: "생일 반차는 근무일로만 바꿀 수 있습니다." }, { status: 400 });
+        }
+        const overlap = await gate.admin.from("leave_requests").select("id").eq("user_id", cur.user_id)
+          .in("status", ["confirmed", "requested"]).neq("id", orig.id).lte("start_on", newStartOn).gte("end_on", newStartOn).limit(1);
+        if (overlap.error) return NextResponse.json({ error: "겹치는 일정을 확인하지 못했습니다." }, { status: 500 });
+        if (overlap.data.length) return NextResponse.json({ error: "같은 날짜에 이미 신청한 휴가가 있습니다." }, { status: 409 });
+      }
+      const { data: saved, error } = await gate.admin.from("leave_requests")
+        .update(cancel ? { status: "cancelled" } : { start_on: newStartOn, end_on: newStartOn, days: 0.5, annual_days: 0 })
+        .eq("id", orig.id).eq("status", orig.status).eq("start_on", orig.start_on).select("id").maybeSingle();
+      if (error?.code === "23505") return NextResponse.json({ error: "같은 날짜에 이미 신청한 휴가가 있습니다." }, { status: 409 });
+      if (error) return NextResponse.json({ error: "생일 반차를 변경하지 못했습니다." }, { status: 500 });
+      if (!saved) return NextResponse.json({ error: "기록이 이미 변경되었습니다. 승인함을 다시 확인해 주세요." }, { status: 409 });
+    }
+    if (orig.notion_page_id) {
+      const sink = getCalendarSink();
+      if (cancel) await sink.cancel(orig.notion_page_id).catch(() => undefined);
+      else {
+        const { data: profile } = await gate.admin.from("profiles").select("name").eq("id", cur.user_id).maybeSingle();
+        await sink.update(orig.notion_page_id, { title: (profile?.name ?? "") + " 생일 반차", start: newStartOn, end: newStartOn, leaveType: "birthday_half" }).catch(() => undefined);
+      }
+    }
+  } else if (cur.weekend_id && result !== "rejected") {
     if (!orig) return NextResponse.json({ error: "원본 근무 기록을 찾지 못했습니다." }, { status: 404 });
     const cancel = result === "cancelled";
     if (!cancel && !validLeaveDate(newStartOn)) return NextResponse.json({ error: "근무일을 올바르게 입력해 주세요." }, { status: 400 });
@@ -47,7 +84,7 @@ export async function POST(request: NextRequest) {
   } else if (result === "cancelled" && orig?.status !== "cancelled") {
     return NextResponse.json({ error: "원본 기록의 취소를 먼저 처리해 주세요." }, { status: 409 });
   }
-  if (!cur.weekend_id && result === "changed" && (!newStartOn || orig?.start_on !== newStartOn)) {
+  if (!cur.weekend_id && !birthday && result === "changed" && (!newStartOn || orig?.start_on !== newStartOn)) {
     return NextResponse.json({ error: "원본 기록의 날짜 변경을 먼저 처리해 주세요." }, { status: 409 });
   }
   const { data: done, error } = await gate.admin.from("leave_change_requests").update({ status: "done", result, result_note: note, handled_at: new Date().toISOString() }).eq("id", id).eq("status", "open").select("id");

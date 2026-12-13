@@ -7,9 +7,10 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useAnnual, useCrumb } from "@/components/leave-annual/base";
 import { BlockedView, ConfirmView, ConflictView, DateView, DoneView, KindView, MinusView, ShortView } from "@/components/leave-annual/views";
-import { BirthdayDoneView, BirthdayExceptionView, BirthdayRuleView } from "@/components/leave-annual/birthday-views";
+import { BirthdayRuleView } from "@/components/leave-annual/birthday-views";
 import { MenstrualView } from "@/components/leave-annual/menstrual-view";
-import { birthdayRuleDate } from "@/lib/leave/birthday";
+import { MyLeaveDetail, type LeaveAction } from "@/components/leave-annual/my-leave-detail";
+import { upcomingBirthday } from "@/lib/leave/birthday";
 import { BirthSpouseView, CongratsDateView, CongratsDoneView, CongratsPickView } from "@/components/leave-annual/congrats-views";
 import { SickDoneView, SickFormView } from "@/components/leave-annual/sick-views";
 import { WeekendDoneView, WeekendFormView, type ProjectRow } from "@/components/leave-annual/weekend-views";
@@ -18,8 +19,8 @@ import { BIRTH_DEADLINE_DAYS, congratsPlan, type CongratsRow } from "@/lib/leave
 import { addDays, accruedMonthly } from "@/lib/leave/calc";
 import { calcRequest, findOverlap, isOffDay, type AnnualKind, type MyLeave } from "@/lib/leave/annual";
 
-type Step = "kind" | "date" | "blocked" | "conflict" | "minus" | "confirm" | "done" | "bday" | "bexc" | "bdone" | "cpick" | "cdate" | "cbirth" | "cdone" | "sform" | "sdone" | "wform" | "wdone" | "short";
-const CRUMB: Record<Step, string> = { kind: "종류 고르기", date: "연차·반차 입력", blocked: "아직 안 생긴 연차", conflict: "겹치는 연차", minus: "마이너스 연차", confirm: "확인", done: "완료", bday: "생일 반차", bexc: "생일 반차 예외 신청", bdone: "생일 반차 신청 결과", cpick: "경조 연차 신청", cdate: "경조사일 확인", cbirth: "배우자 출산 휴가", cdone: "경조 연차 신청 결과", sform: "병가 신청", sdone: "병가 신청 완료", wform: "휴일 근무 사전 신청", wdone: "휴일 근무 신청 결과", short: "신청 일수 확인" };
+type Step = "kind" | "date" | "blocked" | "conflict" | "minus" | "confirm" | "done" | "bday" | "cpick" | "cdate" | "cbirth" | "cdone" | "sform" | "sdone" | "wform" | "wdone" | "short";
+const CRUMB: Record<Step, string> = { kind: "종류 고르기", date: "연차·반차 입력", blocked: "아직 안 생긴 연차", conflict: "겹치는 연차", minus: "마이너스 연차", confirm: "확인", done: "완료", bday: "생일 반차", cpick: "경조 연차 신청", cdate: "경조사일 확인", cbirth: "배우자 출산 휴가", cdone: "경조 연차 신청 결과", sform: "병가 신청", sdone: "병가 신청 완료", wform: "휴일 근무 사전 신청", wdone: "휴일 근무 신청 결과", short: "신청 일수 확인" };
 
 function Wizard() {
   const { data, reload } = useAnnual();
@@ -37,9 +38,7 @@ function Wizard() {
   const [result, setResult] = useState<{ id: string; cost: number; before: number; notion: "created" | "skipped" | "failed"; mail: "sent" | "off" } | null>(null);
   const [loadedEdit, setLoadedEdit] = useState(false);
   const [agreed, setAgreed] = useState(false);
-  const [bDate, setBDate] = useState<string | null>(null);
-  const [bReason, setBReason] = useState("");
-  const [bResult, setBResult] = useState<{ id: string; date: string; reason: string; pending: boolean; mail: "sent" | "off"; notion: "created" | "skipped" | "failed" } | null>(null);
+  const [birthdayAction, setBirthdayAction] = useState<{ id: string; mode: LeaveAction } | null>(null);
   const [cRow, setCRow] = useState<CongratsRow | null>(null);
   const [cEvent, setCEvent] = useState<string | null>(null);
   const [cBirthEvent, setCBirthEvent] = useState("");
@@ -226,41 +225,32 @@ function Wizard() {
     return addDays(asOf, 1);
   })();
 
-  // 생일 반차 (순서도 3·3-1): 규칙 날짜는 바로 확정, 다른 날짜는 대표 승인 요청
-  const bday = data.me.birthday;
-  const birthdayRequestOn = (year: string) => {
-    const matches = (leave: { type: string; startOn: string }) =>
-      leave.type === "birthday_half" && leave.startOn.slice(0, 4) === year;
-    return (data.mine.find(matches) ??
-      data.pending.find((leave) => leave.status === "requested" && matches(leave)))?.startOn ?? null;
-  };
-  const birthdayThisYear = birthdayRequestOn(asOf.slice(0, 4));
-  const ruleDate = (() => {
-    if (!bday) return null;
-    const y = +asOf.slice(0, 4);
-    const m = +bday.slice(0, 2);
-    const dd = +bday.slice(3, 5);
-    const thisYear = birthdayRuleDate(y, m, dd, holidays);
-    return thisYear >= asOf ? thisYear : birthdayRuleDate(y + 1, m, dd, holidays);
-  })();
-  async function sendBirthday(date: string, reason: string) {
-    const res = await fetch("/api/leave/requests", {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ leaveType: "birthday_half", startOn: date, endOn: date, ...(reason ? { reason } : {}) })
-    });
-    const d = (await res.json().catch(() => ({}))) as { id?: string; error?: string; pending?: boolean; mail?: "sent" | "off"; notion?: "created" | "skipped" | "failed" };
-    if (!res.ok) return setError(d.error ?? "신청하지 못했습니다");
-    setBResult({ id: d.id ?? "", date, reason, pending: !!d.pending, mail: d.mail ?? "off", notion: d.notion ?? "skipped" });
-    setStep("bdone");
-    void reload(true);
+  if (step === "bday") {
+    const birthday = data.me.birthday;
+    const plan = birthday ? upcomingBirthday(asOf, +birthday.slice(0, 2), +birthday.slice(3, 5), holidays) : null;
+    const matchesYear = (leave: MyLeave | (typeof data.pending)[number]) =>
+      leave.type === "birthday_half" && (leave.birthdayEventOn ?? leave.startOn).slice(0, 4) === plan?.eventOn.slice(0, 4);
+    const existing = data.mine.find(matchesYear) ?? data.pending.find(matchesYear);
+    const upcoming = data.mine.filter((leave) => leave.type === "birthday_half" && leave.startOn >= asOf);
+    const selected = upcoming.find((leave) => leave.id === birthdayAction?.id);
+    async function sendBirthday(date: string) {
+      const res = await fetch("/api/leave/requests", {
+        method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ leaveType: "birthday_half", startOn: date, endOn: date })
+      });
+      const result = await res.json().catch(() => ({})) as { error?: string };
+      if (!res.ok) return setError(result.error ?? "신청하지 못했습니다.");
+      await reload(true);
+    }
+    return <>
+      <BirthdayRuleView birthday={birthday} ruleDate={plan && plan.startOn >= asOf ? plan.startOn : null} existing={existing} upcoming={upcoming}
+        saving={saving} error={error} onConfirm={() => plan && submit(() => sendBirthday(plan.startOn))}
+        onManage={(leave, mode) => setBirthdayAction({ id: leave.id, mode })} onBack={() => setStep("kind")} />
+      {selected && birthdayAction ? <MyLeaveDetail key={selected.id} today={asOf} initialMode={birthdayAction.mode} openReport={false}
+        item={{ ...selected, kind: selected.type, editable: true, status: "confirmed", reason: selected.requestReason }}
+        onRefresh={() => reload(true)} onClose={() => setBirthdayAction(null)} /> : null}
+    </>;
   }
-  if (step === "bday") return <BirthdayRuleView data={data} ruleDate={ruleDate} birthdayThisYear={birthdayThisYear} birthdayInRuleYear={ruleDate ? birthdayRequestOn(ruleDate.slice(0, 4)) : null} saving={saving} error={error} onConfirm={() => ruleDate && submit(() => sendBirthday(ruleDate, ""))} onOther={() => { setError(null); setBDate(null); setBReason(""); setYm(null); setStep("bexc"); }} onBack={() => setStep("kind")} />;
-  if (step === "bexc") {
-    return <BirthdayExceptionView data={data} ym={cur} onMonth={(y, m) => setYm([y, m])} ruleDate={ruleDate} date={bDate} onPick={setBDate} isOff={isOff} reason={bReason} onReason={setBReason} saving={saving} error={error} onSend={() => bDate && submit(() => sendBirthday(bDate, bReason.trim()))} onBack={() => { setError(null); setStep("bday"); }} />;
-  }
-  if (step === "bdone" && bResult) return <BirthdayDoneView id={bResult.id} date={bResult.date} reason={bResult.reason} pending={bResult.pending} mail={bResult.mail} notion={bResult.notion} />;
   // 경조 휴가 (순서도 4): 연차 차감 없음, 대표 승인 없이 바로 확정. 일수·기간은 규칙표(lib/leave/congrats)가 정한다.
   const cPlan = cRow && cRow.kind !== "birth_spouse" && cEvent ? congratsPlan({ kind: cRow.kind, eventOn: cEvent, holidays }) : null;
   const birthUsed = birthLookup?.event === cBirthEvent ? birthLookup.used : null;

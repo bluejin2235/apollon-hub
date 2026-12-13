@@ -2,6 +2,7 @@
 
 import { useSubmitLock } from "@/hooks/use-submit-lock";
 import { useState } from "react";
+import { AUTO_BIRTHDAY_REASON } from "@/lib/leave/birthday";
 import { rangeFull } from "@/lib/leave/annual";
 import { MENSTRUAL_PORTIONS, type MenstrualPortion } from "@/lib/leave/menstrual";
 import { LedgerDialog, displayDays, leaveLabel, leaveResponse } from "./ledger-ui";
@@ -58,6 +59,8 @@ export function MyLeaveDetail({ item, today, initialMode, openReport, onRefresh,
   const { pending: busy, run: withLock } = useSubmitLock();
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const birthday = item.kind === "birthday_half";
+  const birthdayYear = item.startOn.slice(0, 4);
   const upcoming = item.startOn >= today;
   const canEdit = item.editable && upcoming;
   const canCancel = canEdit;
@@ -124,23 +127,24 @@ export function MyLeaveDetail({ item, today, initialMode, openReport, onRefresh,
             : "근무 보고를 보냈습니다. 대표 확인을 기다리고 있습니다."
         )} /> : null}
       </> : <div className="details"><dl className="facts">
-        <div><dt>종류</dt><dd>{leaveLabel(item.kind)}</dd></div>
+        <div><dt>종류</dt><dd>{leaveLabel(item.kind)}{birthday ? " · 오후" : ""}</dd></div>
         <div><dt>기간</dt><dd>{rangeFull(item.startOn, item.endOn)}</dd></div>
         <div><dt>일수</dt><dd>{displayDays(item.days)}</dd></div>
         <div><dt>상태</dt><dd><span className={`badge ${item.status === "cancelled" ? "" : item.status === "rejected" ? "warn" : item.status === "requested" ? "tint" : "good"}`}>{item.status === "cancelled" ? "취소" : item.status === "rejected" ? "반려" : item.status === "requested" ? "승인 대기" : upcoming ? "예정" : "완료"}</span></dd></div>
       </dl></div>}
-      {item.reason && !item.sick && !item.weekend ? <p className="private-reason">{item.reason}</p> : null}
+      {birthday ? <p className="notice">{item.reason === AUTO_BIRTHDAY_REASON ? "자동 등록됨 · " : ""}연차 차감 없음 · {upcoming ? "같은 해 근무일로 직접 변경하거나 취소할 수 있습니다." : "지난 일정은 대표가 수정 요청을 승인하면 반영됩니다."}</p> : null}
+      {item.reason && !(birthday && item.reason === AUTO_BIRTHDAY_REASON) && !item.sick && !item.weekend ? <p className="private-reason">{item.reason}</p> : null}
       {item.note ? <p className="notice">{item.note}</p> : null}
       {message ? <p role="status" className="toast">{message}</p> : null}
       {error && !(canReport && report) ? <p role="alert" className="notice warn">{error}</p> : null}
       {changeRequested && !message ? <p className="notice">대표가 수정 요청을 확인하고 있습니다.</p> : null}
       <div className="actions">
-        {canEdit ? <button type="button" className="btn alt" onClick={() => { setReport(false); setStart(item.startOn); setEnd(item.endOn); setNeedsConsent(false); setConsent(false); setError(null); setMode(mode === "edit" ? null : "edit"); }} disabled={busy} aria-expanded={mode === "edit"}>수정</button> : null}
+        {canEdit ? <button type="button" className="btn alt" onClick={() => { setReport(false); setStart(item.startOn); setEnd(item.endOn); setNeedsConsent(false); setConsent(false); setError(null); setMode(mode === "edit" ? null : "edit"); }} disabled={busy} aria-expanded={mode === "edit"}>{birthday ? "날짜 바꾸기" : "수정"}</button> : null}
         {canCancel && !item.weekend ? <button type="button" className="btn danger-outline" onClick={() => setMode(mode === "cancel" ? null : "cancel")} disabled={busy} aria-expanded={mode === "cancel"}>취소</button> : null}
         {canRequest ? <button type="button" className="btn" onClick={() => setMode(mode === "request" ? null : "request")} disabled={busy} aria-expanded={mode === "request"}>수정 요청</button> : null}
       </div>
       {mode === "edit" && canEdit ? <form className="details stack" onSubmit={(event) => { event.preventDefault(); edit(); }}>
-        <label className="stack input-label">{item.weekend ? "근무일" : item.kind === "congrats" && !item.birthSpouse ? "경조사일" : "시작일"}<input className="field" type="date" required min={today} value={start} onChange={(event) => { setStart(event.target.value); setNeedsConsent(false); setConsent(false); }} /></label>
+        <label className="stack input-label">{item.weekend ? "근무일" : item.kind === "congrats" && !item.birthSpouse ? "경조사일" : "시작일"}<input className="field" type="date" required min={birthday && today.slice(0, 4) < birthdayYear ? birthdayYear + "-01-01" : today} max={birthday ? birthdayYear + "-12-31" : undefined} value={start} onChange={(event) => { setStart(event.target.value); setNeedsConsent(false); setConsent(false); }} /></label>
         {multipleDays ? <label className="stack input-label">마지막 날<input className="field" type="date" required min={start || today} value={end} onChange={(event) => { setEnd(event.target.value); setNeedsConsent(false); setConsent(false); }} /></label> : null}
         {item.kind === "menstrual" ? <label className="stack input-label">사용 시간
           <select className="field" value={portion} onChange={(event) => setPortion(event.target.value as MenstrualPortion)}>
@@ -153,7 +157,7 @@ export function MyLeaveDetail({ item, today, initialMode, openReport, onRefresh,
         <button type="submit" className="btn" disabled={busy || (needsConsent && !consent)}>{busy ? "보내는 중" : "저장"}</button>
       </form> : null}
       {mode === "cancel" && canCancel ? <div className="details stack">
-        <p>이 기록을 취소할까요?</p>
+        <p>{birthday ? "취소한 생일 반차는 그해에 다시 등록되지 않습니다. 취소할까요?" : "이 기록을 취소할까요?"}</p>
         <button type="button" className="btn danger" disabled={busy} onClick={() => void run(() => item.weekend ? leaveResponse(weekendUrl, json({ action: "cancel" })) : leaveResponse("/api/leave/requests?id=" + encodeURIComponent(item.id), { method: "DELETE" }), "", true)}>{busy ? "보내는 중" : "취소하기"}</button>
       </div> : null}
       {mode === "request" && canRequest ? <form className="details stack" onSubmit={(event) => {

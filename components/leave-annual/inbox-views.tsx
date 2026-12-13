@@ -2,6 +2,7 @@
 
 // 대표 승인함 화면 (시안: Z:\13 Working\연차대장\UI설계\08_대표승인함). 대표만 본다.
 import Link from "next/link";
+import { isWeekend } from "@/lib/leave/rules";
 import { useState, type ReactNode } from "react";
 import { refreshDaysForHours } from "@/lib/leave/calc";
 import { WEEKEND_RECOGNITION_NOTICE } from "./weekend-views";
@@ -21,8 +22,8 @@ export type WeekendRepItem = Person & { id: string; workOn: string; project: str
 export type ChangeItem = Person & { id: string; requestId: string; reason: string; requestedAt: string; leaveType: string; startOn: string; endOn: string; days: number };
 export type InboxData = { birthday: BirthdayItem[]; sick: SickItem[]; congrats: CongratsItem[]; weekendRequest: WeekendReqItem[]; weekendReport: WeekendRepItem[]; changes: ChangeItem[] };
 export type InboxTab = Exclude<keyof InboxData, "congrats">;
-export const TAB_NAMES: Record<InboxTab, string> = { birthday: "생일 반차", sick: "병가", weekendRequest: "휴일 근무 사전", weekendReport: "휴일 근무 보고", changes: "지난 휴가·근무 수정 요청" };
-export const TAB_ORDER: InboxTab[] = ["birthday", "sick", "weekendRequest", "weekendReport", "changes"];
+export const TAB_NAMES: Record<InboxTab, string> = { birthday: "기존 생일 반차 신청", sick: "병가", weekendRequest: "휴일 근무 사전", weekendReport: "휴일 근무 보고", changes: "수정 요청" };
+export const TAB_ORDER: InboxTab[] = ["changes", "sick", "weekendRequest", "weekendReport", "birthday"];
 export const countOf = (d: InboxData, t: InboxTab): number => d[t].length;
 
 const Head = ({ h, p, onBack }: { h: string; p: string; onBack?: () => void }) => (
@@ -300,7 +301,8 @@ export type ChangeMethod = "change" | "cancel" | "reject";
 export function ChangeReviewView(p: { item: ChangeItem; data: AnnualOverview; method: ChangeMethod; onMethod: (m: ChangeMethod) => void; ym: [number, number]; onMonth: (y: number, m: number) => void; newDate: string | null; onPick: (d: string) => void; note: string; onNote: (v: string) => void; busy: boolean; error: string | null; onSubmit: () => void; onBack: () => void }) {
   const i = p.item;
   const weekend = i.leaveType === "weekend";
-  const cell = (c: { date: string }): CellView => {
+  const cell = (c: { date: string }, holiday: boolean): CellView => {
+    if (i.leaveType === "birthday_half" && (holiday || isWeekend(c.date) || c.date.slice(0, 4) !== i.startOn.slice(0, 4))) return { cls: "off" };
     if (c.date === p.newDate) return { cls: "selected", pressed: true, onClick: () => p.onPick(c.date) };
     return { onClick: () => p.onPick(c.date) };
   };
@@ -354,7 +356,7 @@ export function ChangeReviewView(p: { item: ChangeItem; data: AnnualOverview; me
           ) : null}
           {p.method === "reject" || (p.method === "change" && i.leaveType === "birthday_half") ? (
             <label className="stack input-label">
-              {p.method === "change" ? "생일 기준일과 다른 날짜로 바꾸는 사유" : "거절 사유"}
+              {p.method === "change" ? "처리 메모" : "거절 사유"}
               <textarea className="field" value={p.note} onChange={(e) => p.onNote(e.target.value)} maxLength={300} />
             </label>
           ) : null}

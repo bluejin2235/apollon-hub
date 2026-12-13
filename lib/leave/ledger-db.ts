@@ -55,8 +55,13 @@ const n = (v: Num): number => Number(v ?? 0);
 export const sickAnnualDays = (leaveType: string, days: Num, annualDays: Num): number =>
   annualDays !== null && annualDays !== undefined ? n(annualDays) : leaveType === "sick_other" ? n(days) : 0;
 
-export function loadLedgerStaff(admin: SupabaseClient, userId: string) {
-  return admin.from("leave_staff").select("user_id, hire_date, leave_date, dept, position, birthday_month, birthday_day").eq("user_id", userId).maybeSingle();
+export async function loadLedgerStaff(admin: SupabaseClient, userId: string) {
+  const columns = "user_id, hire_date, leave_date, dept, position, birthday_month, birthday_day";
+  const table = () => admin.from("leave_staff");
+  const result = await table().select(`${columns}, birth_date`).eq("user_id", userId).maybeSingle();
+  if (!isMissingLeaveColumn(result.error, "birth_date")) return result;
+  const legacy = await table().select(columns).eq("user_id", userId).maybeSingle();
+  return { ...legacy, data: legacy.data ? { ...legacy.data, birth_date: null } : null };
 }
 
 export function loadLedgerHolidays(admin: SupabaseClient) {

@@ -93,7 +93,7 @@ export function useCrumb(text: string) {
   useEffect(() => setCrumb(text), [setCrumb, text]);
 }
 
-export function AnnualProvider({ children, preset, loadTeam, loadHistory }: { children: (ctx: Ctx) => ReactNode; preset?: AnnualOverview; loadTeam?: boolean; loadHistory?: boolean }) {
+export function AnnualProvider({ children, preset, loadTeam, loadHistory, loadApplication }: { children: (ctx: Ctx) => ReactNode; preset?: AnnualOverview; loadTeam?: boolean; loadHistory?: boolean; loadApplication?: boolean }) {
   const [data, setData] = useState<AnnualData | null>(preset ?? null);
   const [error, setError] = useState<string | null>(null);
   const [crumb, setCrumb] = useState("");
@@ -125,7 +125,7 @@ export function AnnualProvider({ children, preset, loadTeam, loadHistory }: { ch
   useEffect(() => {
     void reload();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loadHistory]);
+  }, [loadHistory, loadApplication]);
   useEffect(() => {
     if (!loadTeam) return;
     const controller = new AbortController();

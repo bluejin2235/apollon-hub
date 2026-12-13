@@ -61,7 +61,7 @@ const EVENT_LABEL = {
   afternoon: "오후 반차",
   sick: "병가",
   congrats: "경조",
-  birthday_half: "생일 반차",
+  birthday_half: "생일 반차 · 오후",
   other: "기타 연차",
   off: "보건 휴가",
   birthday: "생일"
@@ -1120,7 +1120,7 @@ export function HistoryView({ data, showEmpty, tab, onTab, toast, onCancel, onRe
                     <div>
                       <div className="row">
                         <h2>{KIND_TEXT[m.type]}</h2>
-                        <span className={m.status === "requested" ? "badge tint" : "badge warn"}>{m.status === "requested" ? "대표 승인 대기" : "반려됨"}</span>
+                        <span className={m.status === "requested" ? "badge tint" : "badge warn"}>{m.status === "requested" ? "대표 승인 대기" : m.status === "cancelled" ? "취소됨" : "반려됨"}</span>
                       </div>
                       <p>{rangeFull(m.startOn, m.endOn)}</p>
                       <strong>{fmt(m.days)}</strong>

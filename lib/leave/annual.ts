@@ -25,12 +25,13 @@ export type MyLeave = {
   startOn: string;
   endOn: string;
   days: number;
+  birthdayEventOn?: string | null;
   requestReason?: string | null;
   /** 지난 휴가에 「대표에게 요청」을 보낸 뒤 아직 처리되지 않았으면 true */
   changeRequested: boolean;
 };
 /** 대표 승인 대기·반려된 생일 반차 예외 신청 (순서도 3-1) */
-export type PendingLeave = { id: string; type: LeaveType; startOn: string; endOn: string; days: number; status: "requested" | "rejected"; note: string | null; requestReason?: string | null };
+export type PendingLeave = { id: string; type: LeaveType; startOn: string; endOn: string; days: number; status: "requested" | "rejected" | "cancelled"; birthdayEventOn?: string | null; note: string | null; requestReason?: string | null };
 export type TeamEvent = { requestId?: string; startOn?: string; endOn?: string; days?: number; date: string; userId: string; name: string; kind: "whole" | "morning" | "afternoon" | "sick" | "congrats" | "birthday_half" | "refresh" | "other" | "off" };
 export type TeamBirthday = { userId: string; name: string; month: number; day: number };
 export type HolidayRow = { date: string; label: string | null; kind: string };

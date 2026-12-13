@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { fetchWithTimeout } from "@/components/leave-annual/fetch-timeout";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useSubmitLock } from "@/hooks/use-submit-lock";
 import { fmtDays } from "@/lib/leave/format";
 import type { LeaveMailDelivery } from "@/lib/leave/mail";
 
@@ -35,6 +36,58 @@ async function api<T>(url: string, init?: RequestInit): Promise<{ ok: boolean; s
   }));
 }
 const send = (url: string, method: string, body: unknown) => api<{ error?: string } & Record<string, unknown>>(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+type BirthdayPreview = { count: number; token: string; rows: { userId: string; name: string; startOn: string; eventOn: string }[] };
+type BirthdayRun = { created: number; skipped: number; failed: number; results: { userId: string; eventOn: string; result: string }[] };
+const birthdayResultLabels: Record<string, string> = { created: "등록", skipped: "이미 등록됨", overlap: "겹침", failed: "실패" };
+
+function BirthdayAutoPanel() {
+  const { pending, run } = useSubmitLock();
+  const [preview, setPreview] = useState<BirthdayPreview | null>(null);
+  const [result, setResult] = useState<BirthdayRun | null>(null);
+  const [error, setError] = useState("");
+  const post = (action: "preview" | "execute") => void run(async () => {
+    setError("");
+    setResult(null);
+    if (action === "preview") setPreview(null);
+    try {
+      const response = await send("/api/leave/admin/birthday-auto", "POST", { action, token: preview?.token });
+      if (!response.ok) {
+        if (response.status === 409) setPreview(null);
+        return setError(response.data.error ?? "생일 반차 자동 등록을 처리하지 못했습니다.");
+      }
+      if (action === "preview") setPreview(response.data as unknown as BirthdayPreview);
+      else setResult(response.data as unknown as BirthdayRun);
+    } catch {
+      setError("처리 결과를 확인하지 못했습니다. 대상 미리보기에서 다시 확인해 주세요.");
+      setPreview(null);
+    }
+  });
+  const button = "min-h-11 rounded-lg border border-slate-300 px-4 text-sm font-semibold disabled:opacity-50";
+  return <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+    <h2 className="font-semibold">생일 반차 자동 등록</h2>
+    <button className={button} type="button" disabled={pending} onClick={() => post("preview")}>생일 반차 자동 등록(전 직원)</button>
+    {preview ? <>
+      <p role="status">등록 대상 {preview.count}명</p>
+      {preview.count > 0 ? <>
+        <table className="w-full text-left text-sm">
+          <thead><tr><th scope="col">직원</th><th scope="col">사용 날짜</th>{result ? <th scope="col">결과</th> : null}</tr></thead>
+          <tbody>{preview.rows.map((row) => {
+            const status = result?.results.find((entry) => entry.userId === row.userId && entry.eventOn === row.eventOn)?.result;
+            return <tr key={`${row.userId}:${row.eventOn}`} className="border-t border-slate-200">
+              <td className="py-2">{row.name}</td><td>{row.startOn} 오후</td>
+              {result ? <td>{birthdayResultLabels[status ?? "failed"]}</td> : null}
+            </tr>;
+          })}</tbody>
+        </table>
+        {!result ? <button className={button} type="button" disabled={pending} onClick={() => post("execute")}>확인하고 {preview.count}명 등록</button> : null}
+      </> : null}
+    </> : null}
+    {pending ? <p role="status">처리 중</p> : null}
+    {result ? <p role="status">등록 {result.created}건 · 건너뜀 {result.skipped}건 · 실패 {result.failed}건</p> : null}
+    {error ? <p role="alert">{error}</p> : null}
+  </section>;
+}
 
 export default function LeaveAdminView() {
   const [msg, setMsg] = useState<string | null>(null);
@@ -216,6 +269,8 @@ export default function LeaveAdminView() {
         <button type="button" className="min-h-11 rounded-lg border border-slate-300 px-4 font-semibold" disabled={loading} onClick={() => void load()}>{loading ? "불러오는 중" : "다시 불러오기"}</button>
       </div>}
       {msg ? <p role="status" className="whitespace-pre-line rounded-lg bg-slate-100 px-3 py-2 text-sm text-slate-700">{msg}</p> : null}
+
+      <BirthdayAutoPanel />
 
         {mailTestAllowed && <section className="rounded-xl border border-slate-200 bg-white p-4">
           <div className="flex flex-wrap items-end gap-2">

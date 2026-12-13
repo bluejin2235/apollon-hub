@@ -39,7 +39,7 @@ function Inner({ linkedId, linkedTab }: { linkedId: string; linkedTab: string })
   const [forbidden, setForbidden] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [tab, setTab] = useState<InboxTab>(TAB_ORDER.find((entry) => entry === linkedTab) ?? "birthday");
+  const [tab, setTab] = useState<InboxTab>(TAB_ORDER.find((entry) => entry === linkedTab) ?? "changes");
   const [open, setOpen] = useState<string | null>(linkedId || null);
   const [linkedItem, setLinkedItem] = useState<LinkedItem | null>();
   const [note, setNote] = useState("");
@@ -91,7 +91,9 @@ function Inner({ linkedId, linkedTab }: { linkedId: string; linkedTab: string })
   if (forbidden) return <p className="card">대표만 볼 수 있는 화면입니다.</p>;
   if (!data) return null;
   if (loading) return <p role="status" className="card">승인함을 불러오는 중입니다.</p>;
-  const cur = ym ?? [+data.asOf.slice(0, 4), +data.asOf.slice(5, 7)];
+  const reviewDate = tab === "changes" ? inbox.changes.find((item) => item.id === open || item.requestId === open)?.startOn : null;
+  const calendarDate = reviewDate || data.asOf;
+  const cur = ym ?? [+calendarDate.slice(0, 4), +calendarDate.slice(5, 7)];
 
   const reset = () => {
     setOpen(null);
@@ -212,20 +214,20 @@ function Inner({ linkedId, linkedTab }: { linkedId: string; linkedTab: string })
           let newStart: string | null = null;
           if (method === "change") {
             if (!newDate) return "바꿀 날짜를 골라 주세요";
-            if (!weekend) {
+            if (!weekend && item.leaveType !== "birthday_half") {
               const span = item.endOn && item.startOn ? diffDays(item.startOn, item.endOn) : 0;
               const body: Record<string, unknown> = { id: item.requestId, leaveType: item.leaveType, startOn: newDate, endOn: item.leaveType === "annual" ? addDays(newDate, span) : newDate, negativeConsent: true, reason: note.trim() || item.reason };
               const r = await call("/api/leave/requests", { method: "PATCH", body: JSON.stringify(body) });
               if (!r.ok) return String(r.d.error ?? "날짜를 바꾸지 못했습니다");
             }
             newStart = newDate;
-          } else if (method === "cancel" && !weekend) {
+          } else if (method === "cancel" && !weekend && item.leaveType !== "birthday_half") {
             const r = await call(`/api/leave/requests?id=${item.requestId}`, { method: "DELETE" });
             if (!r.ok) return String(r.d.error ?? "취소하지 못했습니다");
           }
           const c = await call("/api/leave/admin/change", { method: "POST", body: JSON.stringify({ id: item.id, result: method === "change" ? "changed" : method === "cancel" ? "cancelled" : "rejected", note, newStartOn: newStart }) });
           if (!c.ok) return String(c.d.error ?? "요청을 닫지 못했습니다");
-          const kind = weekend ? "휴일 근무" : "연차";
+          const kind = weekend ? "휴일 근무" : item.leaveType === "birthday_half" ? "생일 반차" : "연차";
           const t = method === "change" ? `${kind} 날짜를 바꿨어요` : method === "cancel" ? `${kind}를 취소했어요` : "수정 요청을 반려했어요";
           return { rejected: method === "reject", title: t, sub: `${item.name} 님의 지난 ${kind} 수정 요청을 처리했습니다.`, steps: [{ h: method === "change" ? "날짜 변경" : method === "cancel" ? "취소 처리" : "반려 처리", s: "처리됨", ok: true }, mailStep] };
         });

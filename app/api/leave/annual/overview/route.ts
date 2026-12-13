@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireLeaveUser } from "@/lib/leave/access";
+import { canAccessLeaveOnServer, requireLeaveUser } from "@/lib/leave/access";
+import { ensureAutoBirthday } from "@/lib/leave/birthday-auto";
 import { buildLegacyResponse } from "@/lib/leave/legacy";
 import { kstToday, loadLedger, loadLedgerHolidays, loadLedgerStaff } from "@/lib/leave/ledger-db";
 import { monthGrid } from "@/lib/leave/annual";
@@ -25,6 +26,9 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ events: await buildCalendarMonth(admin, grid[0].date < "2021-01-01" ? "2021-01-01" : grid[0].date, grid[grid.length - 1].date) });
     }
     if (scope === "team") return NextResponse.json(await buildAnnualTeam(admin, asOf, false));
+    if (canAccessLeaveOnServer(user)) {
+      await ensureAutoBirthday(admin, user.id, asOf).catch(() => console.error("생일 반차 지연 등록 실패"));
+    }
     if (scope === "history") {
       const reads = {
         staff: Promise.resolve(loadLedgerStaff(admin, user.id)),
@@ -52,7 +56,7 @@ export async function GET(request: NextRequest) {
     }
     const personal = buildAnnualPersonal(admin, user.id, user.email?.split("@")[0] ?? "", asOf);
     const [me, team] = await Promise.all([personal, scope === "personal" ? null : buildAnnualTeam(admin, asOf)]);
-    if (me) return NextResponse.json({ ...me, ...team });
+    if (me) return NextResponse.json({ ...me, ...team }, { headers: { "Cache-Control": "private, no-store" } });
   } catch {
     return NextResponse.json({ error: "연차대장 자료를 불러오지 못했습니다." }, { status: 500 });
   }

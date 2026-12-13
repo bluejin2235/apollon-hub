@@ -106,21 +106,6 @@ export async function notifyCeoMenstrualConfirmed(admin: SupabaseClient, userId:
   );
 }
 
-/** 생일 반차 예외 신청이 오면 대표에게 승인·반려를 요청한다 (순서도 3-1). */
-export async function notifyCeoBirthdayRequest(admin: SupabaseClient, ownerId: string, id: string, startOn: string, reason: string): Promise<void> {
-  if (!leaveMailLive()) return;
-  const { data: prof } = await admin.from("profiles").select("name").eq("id", ownerId).maybeSingle();
-  await sendLeaveMail(
-    await ceoRecipient(admin),
-    "[연차대장] 생일 반차 예외 신청이 있습니다",
-    "생일 반차 예외 신청",
-    `${escapeHtml(String(prof?.name ?? ""))}님이 ${escapeHtml(fmtMailDate(startOn))} 오후 생일 반차를 신청했습니다`,
-    `<p style="font-size:14px;line-height:1.7;color:#5A5353;margin:0;">사유: ${escapeHtml(reason)}</p>`,
-    inboxPath("birthday", id),
-    "승인하러 가기"
-  );
-}
-
 /** 대표가 생일 반차 예외를 승인·반려하면 본인에게 알린다 (순서도 3-1). */
 export async function sendBirthdayDecisionMail(admin: SupabaseClient, userId: string, id: string, startOn: string, approved: boolean, note: string | null, notion: "created" | "skipped" | "failed"): Promise<void> {
   if (!leaveMailLive()) return;

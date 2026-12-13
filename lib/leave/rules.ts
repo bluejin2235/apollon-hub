@@ -3,6 +3,7 @@ import { addDays, refreshDaysForHours, refreshExpiresOn } from "./calc";
 import { activeWeekendStatus } from "./edit";
 
 export const LEAVE_REFRESH_12H_FROM = "2026-10-20";
+export const LEAVE_AUTO_BIRTHDAY_TEST_USERS: ReadonlySet<string> = new Set(["7eed06d3-a7c3-45b8-bf77-9b0666b179bd"]);
 
 export const SICK_LEDGER_READER = { name: "양진영", dept: "임원", position: "이사", hireDate: "2020-06-11" } as const;
 
@@ -35,6 +36,7 @@ export const NOTION_TYPE: Record<LeaveType, string> = {
 
 const dow = (d: string): number => new Date(`${d}T00:00:00Z`).getUTCDay(); // 0 일 · 6 토
 export const isWeekend = (d: string): boolean => dow(d) === 0 || dow(d) === 6;
+export const isLeaveOffDay = (date: string, holidays: ReadonlySet<string>) => isWeekend(date) || holidays.has(date);
 
 export function workdayRange(startOn: string, endOn: string, holidays: ReadonlySet<string>) {
   let first = "";
@@ -63,7 +65,7 @@ export function requestDays(type: LeaveType, startOn: string, endOn: string, hol
     return Math.round((Date.parse(endOn + "T00:00:00Z") - Date.parse(startOn + "T00:00:00Z")) / 86400000) + 1;
   }
   if (type === "half_am" || type === "half_pm" || type === "birthday_half") {
-    if (startOn !== endOn || isWeekend(startOn) || holidays.has(startOn)) return null;
+    if (startOn !== endOn || isLeaveOffDay(startOn, holidays)) return null;
     return 0.5;
   }
   return workdayRange(startOn, endOn, holidays)?.days ?? null;

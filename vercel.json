@@ -5,6 +5,8 @@
   "devCommand": "npm run dev",
   "regions": ["hnd1"],
   "crons": [
+    { "path": "/api/cron/leave-birthday-auto", "schedule": "0 0 1 1 *" },
+    { "path": "/api/cron/leave-birthday-auto", "schedule": "0 0 24 12 *" },
     { "path": "/api/cron/leave-refresh-expiry", "schedule": "0 0 * * *" },
     {
       "path": "/api/cron/leave-sick-cert",

@@ -16,7 +16,7 @@ export default function AnnualLayout({ children }: { children: ReactNode }) {
   return (
     <>
       <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.css" />
-      <AnnualProvider loadTeam={path === "/leave/annual"} loadHistory={active === "history"}>
+      <AnnualProvider loadTeam={path === "/leave/annual"} loadHistory={active === "history"} loadApplication={active === "new"}>
         {(ctx) => (
           <div className="lv">
             <div className="flex w-full flex-1 flex-col">

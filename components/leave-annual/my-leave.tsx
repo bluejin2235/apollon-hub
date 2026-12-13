@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { dateShort, fmt, type AnnualOverview, type PublicLeave } from "@/lib/leave/annual";
+import { AUTO_BIRTHDAY_REASON } from "@/lib/leave/birthday";
 import { activeLeaveStatus, activeWeekendStatus } from "@/lib/leave/edit";
 import type { MenstrualPortion } from "@/lib/leave/menstrual";
 import { congratsReason } from "@/lib/leave/congrats";
@@ -267,7 +268,7 @@ export function MyLeaveView({ data, reload, initialKind, initialItem }: { data: 
     ) : item.sick && !item.sick.sick_approved_at ? (
       item.sick.cert_path ? ["대표 확인 대기", "tint"] :
       item.endOn < data.asOf ? ["증명서 제출 대기", "warn"] : ["등록됨", "good"]
-    ) : item.status === "rejected" ? ["반려", "warn"] :
+    ) : item.status === "cancelled" ? ["취소", ""] : item.status === "rejected" ? ["반려", "warn"] :
       item.status === "requested" ? ["승인 대기", "tint"] :
       item.startOn >= data.asOf ? ["확정됨", "good"] : ["완료", "good"];
     return (
@@ -280,11 +281,11 @@ export function MyLeaveView({ data, reload, initialKind, initialItem }: { data: 
               <span className={"badge " + status[1]}>{status[0]}</span>
               {debitLabel ? <span className="badge tint">{debitLabel}</span> : null}
             </div>
-            <div><p>{shortPeriod(item.startOn, item.endOn)}</p>{item.days != null ? <strong>{fmt(item.days)}</strong> : null}</div>
+            <div><p>{shortPeriod(item.startOn, item.endOn)}{item.kind === "birthday_half" ? " · 오후 · 연차 차감 없음" : ""}</p>{item.kind === "birthday_half" && item.reason === AUTO_BIRTHDAY_REASON ? <p className="small muted">자동 등록됨</p> : null}{item.days != null ? <strong>{fmt(item.days)}</strong> : null}</div>
           </div>
           {item.editable ? <div className="actions">
             {item.startOn >= data.asOf ? <>
-              <button type="button" className="btn alt" aria-haspopup="dialog" onClick={() => openDetail(item.id, "edit")}>수정</button>
+              <button type="button" className="btn alt" aria-haspopup="dialog" onClick={() => openDetail(item.id, "edit")}>{item.kind === "birthday_half" ? "날짜 바꾸기" : "수정"}</button>
               <button type="button" className="btn danger-outline" aria-haspopup="dialog" onClick={() => openDetail(item.id, "cancel")}>취소</button>
             </> : item.changeRequested ? <span className="small muted">수정 요청 처리 대기</span> :
               <button type="button" className="btn alt" aria-haspopup="dialog" onClick={() => openDetail(item.id, "request")}>수정 요청</button>}
