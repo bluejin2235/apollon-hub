@@ -29,7 +29,7 @@ export async function POST(request: NextRequest) {
     .update({ status: approve ? "confirmed" : "rejected", decided_by: gate.user.id, decided_at: new Date().toISOString(), decision_note: approve ? null : note })
     .eq("id", id)
     .eq("status", "requested");
-  if (error?.code === "23505") return NextResponse.json({ error: "같은 날짜에 이미 확정된 휴가가 있습니다." }, { status: 409 });
+  if (error?.code === "23505") return NextResponse.json({ error: "같은 날짜에 이미 확정된 연차가 있습니다." }, { status: 409 });
   if (error) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
 
   let notion: "created" | "failed" | "none" = "none";

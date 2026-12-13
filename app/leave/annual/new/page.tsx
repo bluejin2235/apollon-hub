@@ -16,7 +16,7 @@ import { addDays, accruedMonthly } from "@/lib/leave/calc";
 import { calcRequest, findOverlap, isOffDay, type AnnualKind, type MyLeave } from "@/lib/leave/annual";
 
 type Step = "kind" | "date" | "blocked" | "conflict" | "minus" | "confirm" | "done" | "bday" | "bexc" | "bdone" | "cpick" | "cdate" | "cbirth" | "cdone" | "sform" | "sdone" | "wform" | "wdone" | "short";
-const CRUMB: Record<Step, string> = { kind: "종류 고르기", date: "연차·반차 입력", blocked: "아직 안 생긴 연차", conflict: "겹치는 휴가", minus: "마이너스 연차", confirm: "확인", done: "완료", bday: "생일 반차", bexc: "생일 반차 예외 신청", bdone: "생일 반차 신청 결과", cpick: "경조 휴가 신청", cdate: "경조사일 확인", cbirth: "배우자 출산 휴가", cdone: "경조 휴가 신청 결과", sform: "병가 신청", sdone: "병가 신청 완료", wform: "휴일 근무 사전 신청", wdone: "휴일 근무 신청 결과", short: "신청 일수 확인" };
+const CRUMB: Record<Step, string> = { kind: "종류 고르기", date: "연차·반차 입력", blocked: "아직 안 생긴 연차", conflict: "겹치는 연차", minus: "마이너스 연차", confirm: "확인", done: "완료", bday: "생일 반차", bexc: "생일 반차 예외 신청", bdone: "생일 반차 신청 결과", cpick: "경조 연차 신청", cdate: "경조사일 확인", cbirth: "배우자 출산 휴가", cdone: "경조 연차 신청 결과", sform: "병가 신청", sdone: "병가 신청 완료", wform: "휴일 근무 사전 신청", wdone: "휴일 근무 신청 결과", short: "신청 일수 확인" };
 
 function Wizard() {
   const { data, reload } = useAnnual();
@@ -112,7 +112,7 @@ function Wizard() {
   if (editId && !editLeave && !result) {
     return (
       <p className="card">
-        수정할 휴가를 찾지 못했습니다. <Link className="text-link" href="/leave/annual/history">내 내역으로</Link>
+        수정할 연차를 찾지 못했습니다. <Link className="text-link" href="/leave/annual/history">내 내역으로</Link>
       </p>
     );
   }

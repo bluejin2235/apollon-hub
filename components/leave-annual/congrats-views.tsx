@@ -25,16 +25,16 @@ export function CongratsPickView({ picked, onPick, onNext }: { picked: CongratsR
   return (
     <>
       <Steps at={0} names={STEPS} />
-      <Title h="경조 휴가 종류를 골라 주세요" p="취업규칙 제50조 제2항에 따른 경조 휴가 일수입니다." />
+      <Title h="경조 연차 종류를 골라 주세요" p="취업규칙 제50조 제2항에 따른 경조 연차 일수입니다." />
       <div className="notice" style={{ marginBottom: 16 }}>
         <Icon name="info" />
         <div className="stack" style={{ gap: 4 }}>
           <strong>연차에서 차감되지 않습니다</strong>
-          <span>경조 휴가는 별도로 사용하며, 신청하면 바로 확정됩니다.</span>
+          <span>경조 연차는 별도로 사용하며, 신청하면 바로 확정됩니다.</span>
         </div>
       </div>
       <div className="grid split">
-        <section className="card grid" aria-label="경조 휴가 일수표">
+        <section className="card grid" aria-label="경조 연차 일수표">
           <div className="grid leave-tables">
             {GROUPS.map((g) => (
               <table key={g} className="leave-table">
@@ -62,10 +62,10 @@ export function CongratsPickView({ picked, onPick, onNext }: { picked: CongratsR
               </table>
             ))}
           </div>
-          <p className="small muted">1일 휴가는 경조사일이 평일일 때 쓸 수 있습니다.</p>
+          <p className="small muted">1일 연차는 경조사일이 평일일 때 쓸 수 있습니다.</p>
         </section>
         <aside className="card stack pick-summary">
-          <h2>선택한 휴가</h2>
+          <h2>선택한 연차</h2>
           <div className="details stack">
             <strong>{picked ? `${picked.event} · ${picked.who} ${picked.days}일` : "일수표에서 종류를 골라 주세요"}</strong>
           </div>
@@ -125,14 +125,14 @@ export function CongratsDateView({
         </section>
         <aside className="card stack pick-summary">
           <span className="badge tint">{row.event} · {row.who} {row.days}일</span>
-          <h2>휴가 기간 계산</h2>
+          <h2>연차 기간 계산</h2>
           <div className="details stack">
             <strong>{eventOn ? dateFull(eventOn) : "선택 전"}</strong>
             {startOn && endOn ? <p>{md(startOn)} ~ {md(endOn)}</p> : <p>경조사일을 선택해 주세요.</p>}
           </div>
           <dl className="facts">
             <div>
-              <dt>휴가 일수</dt>
+              <dt>연차 일수</dt>
               <dd>{row.days}일</dd>
             </div>
             <div>
@@ -146,7 +146,7 @@ export function CongratsDateView({
           </dl>
           <p className="notice">
             <Icon name="info" />
-            주말·공휴일도 휴가 일수로 셉니다
+            주말·공휴일도 연차 일수로 셉니다
           </p>
           <dl className="facts">
             <div>
@@ -232,7 +232,7 @@ export function BirthSpouseView({
           </label>
           <dl className="facts">
             <div>
-              <dt>이번 휴가 기간</dt>
+              <dt>이번 연차 기간</dt>
               <dd>{startOn && endOn ? `${md(startOn)} ~ ${md(endOn)}` : "-"}</dd>
             </div>
             <div>
@@ -247,7 +247,7 @@ export function BirthSpouseView({
           <p className="notice">
             <Icon name="info" />
             <span>
-              <strong>평일만 휴가 일수로 셉니다</strong>
+              <strong>평일만 연차 일수로 셉니다</strong>
               <br />
               주말과 공휴일은 제외합니다. 출산일로부터 {BIRTH_DEADLINE_DAYS}일 안에 시작할 수 있습니다.
             </span>
@@ -296,8 +296,8 @@ export function CongratsDoneView({ row, startOn, endOn, days, notion, mail }: { 
         <Mark name="check" tone="good" />
         <div className="title">
           <div>
-            <h1>경조 휴가가 확정됐어요</h1>
-            <p className="muted">연차 차감 없이 경조 휴가로 등록되었습니다.</p>
+            <h1>경조 연차가 확정됐어요</h1>
+            <p className="muted">연차 차감 없이 경조 연차로 등록되었습니다.</p>
           </div>
         </div>
       </section>
@@ -307,7 +307,7 @@ export function CongratsDoneView({ row, startOn, endOn, days, notion, mail }: { 
           <li>
             <Mark name="check" tone="good" />
             <div>
-              <h3>휴가 확정</h3>
+              <h3>연차 확정</h3>
               <span className="success small">확정됨</span>
             </div>
           </li>
@@ -329,18 +329,18 @@ export function CongratsDoneView({ row, startOn, endOn, days, notion, mail }: { 
       </section>
       <section className="completion-summary">
         <div className="stack">
-          <h2>확정된 휴가</h2>
+          <h2>확정된 연차</h2>
           <dl className="facts">
             <div>
-              <dt>휴가 종류</dt>
+              <dt>연차 종류</dt>
               <dd>{row.event} · {row.who}</dd>
             </div>
             <div>
-              <dt>휴가 기간</dt>
+              <dt>연차 기간</dt>
               <dd>{md(startOn)} ~ {md(endOn)}</dd>
             </div>
             <div>
-              <dt>휴가 일수</dt>
+              <dt>연차 일수</dt>
               <dd>{days}일</dd>
             </div>
             <div>

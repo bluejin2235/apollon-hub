@@ -77,7 +77,7 @@ export async function GET(request: NextRequest) {
     a.from("leave_requests").select("id, user_id, start_on, end_on, days, reason, congrats_kind").eq("leave_type", "congrats").eq("status", "confirmed").order("start_on", { ascending: false })
   ]);
   if (congrats.error) {
-    return NextResponse.json({ error: "경조 휴가 내역을 불러오지 못했습니다." }, { status: 500 });
+    return NextResponse.json({ error: "경조 연차 내역을 불러오지 못했습니다." }, { status: 500 });
   }
   const reqIds = (ch.data ?? []).map((c) => String(c.request_id));
   const orig = reqIds.length ? await a.from("leave_requests").select("id, leave_type, start_on, end_on, days").in("id", reqIds) : { data: [] as { id: string; leave_type: string; start_on: string; end_on: string; days: number }[] };

@@ -54,7 +54,7 @@ export function StaffDrawer({ person, current, year, onClose }: {
           ))}
         </dl>
         <section className="stack">
-          <h3>휴가 타임라인</h3>
+          <h3>연차 타임라인</h3>
           {error ? <p role="alert">{error}</p> : null}
           {daily.length ? <ul className="history-list stack">{daily.map((item, index) => (
             <li className="history-entry" key={index}>
@@ -67,7 +67,7 @@ export function StaffDrawer({ person, current, year, onClose }: {
                 {"note" in item && item.note ? <p className="small muted">{item.note}</p> : null}
               </article>
             </li>
-          ))}</ul> : <p className="muted">휴가 기록이 없습니다.</p>}
+          ))}</ul> : <p className="muted">연차 기록이 없습니다.</p>}
         </section>
         <section className="card stack">
           <h3>월별 사용</h3>

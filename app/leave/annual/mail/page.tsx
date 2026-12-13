@@ -14,7 +14,7 @@ function Inner() {
   if (!leave) {
     return (
       <p className="card" style={{ margin: 40 }}>
-        메일로 보여 줄 휴가를 찾지 못했습니다. <Link className="text-link" href="/leave/annual/history">내 내역 보기</Link>
+        메일로 보여 줄 연차를 찾지 못했습니다. <Link className="text-link" href="/leave/annual/history">내 내역 보기</Link>
       </p>
     );
   }

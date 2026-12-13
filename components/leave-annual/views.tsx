@@ -63,7 +63,7 @@ const EVENT_LABEL = {
   congrats: "경조",
   birthday_half: "생일 반차",
   refresh: "리프레시 사용",
-  other: "기타 휴가",
+  other: "기타 연차",
   birthday: "생일"
 } satisfies Record<TeamEvent["kind"] | "birthday", string>;
 type EventKind = keyof typeof EVENT_LABEL;
@@ -298,10 +298,10 @@ export function OverviewView({ data, team, teamError, onRetryTeam, ym, onMonth, 
   };
   return (
     <div className="overview">
-      <Title h="전사 연차대장" p="전 직원의 휴가 일정과 연차 현황을 확인하세요." right={
+      <Title h="전사 연차대장" p="전 직원의 연차 일정과 연차 현황을 확인하세요." right={
         <div className="actions ledger-controls">
           <Link className="badge tint ledger-balance-link" href="/leave/annual/history">남은 연차 {fmt(data.balance.remaining)}</Link>
-          <Link className="btn" href="/leave/annual/new"><Icon name="plus" />휴가 신청</Link>
+          <Link className="btn" href="/leave/annual/new"><Icon name="plus" />연차 신청</Link>
           <RulesButton />
         </div>
       } />
@@ -309,7 +309,7 @@ export function OverviewView({ data, team, teamError, onRetryTeam, ym, onMonth, 
       <div className="stack">
         <section className="card">
           <div className="between ledger-controls" style={{ marginBottom: 24 }}>
-            <div><h2>전사 연차 달력</h2><p className="muted small">전 직원의 휴가 일정과 생일</p></div>
+            <div><h2>전사 연차 달력</h2><p className="muted small">전 직원의 연차 일정과 생일</p></div>
             <div className="row ledger-controls">
               <select className="field ledger-select" aria-label="팀 거르기" value={dept} onChange={(event) => { setDept(event.target.value); setPerson(""); }}>
                 <option value="">모든 팀</option>
@@ -319,7 +319,7 @@ export function OverviewView({ data, team, teamError, onRetryTeam, ym, onMonth, 
                 <option value="">모든 직원</option>
                 {staff.map((row) => <option key={row.userId} value={row.userId}>{row.name}</option>)}
               </select>
-              <select className="field ledger-select" aria-label="휴가 종류 거르기" value={kind} onChange={(event) => setKind(event.target.value)}>
+              <select className="field ledger-select" aria-label="연차 종류 거르기" value={kind} onChange={(event) => setKind(event.target.value)}>
                 <option value="">모든 종류</option>
                 {EVENT_ORDER.map((value) => <option key={value} value={value}>{EVENT_LABEL[value]}</option>)}
               </select>
@@ -357,7 +357,7 @@ export function OverviewView({ data, team, teamError, onRetryTeam, ym, onMonth, 
                 ))}
               </ul>
             </dialog>
-            <div className="calnote row muted small" aria-label="휴가 종류">
+            <div className="calnote row muted small" aria-label="연차 종류">
               {EVENT_ORDER.map((kind) => (
                 <span className={`event ${kind}`} key={kind}>
                   <i className="dot" aria-hidden="true" />
@@ -432,7 +432,7 @@ export function KindView({ onPick, onBirthday, onCongrats, onSick, onWeekend, ed
   return (
     <>
       <Steps at={0} />
-      <Title h={editing ? "어떤 휴가로 바꿀까요?" : "어떤 휴가를 신청할까요?"} p="휴가 종류에 따라 차감 일수가 달라집니다." right={<RulesButton />} />
+      <Title h={editing ? "어떤 연차로 바꿀까요?" : "어떤 연차를 신청할까요?"} p="연차 종류에 따라 차감 일수가 달라집니다." right={<RulesButton />} />
       <div className="grid columns">
         {(["annual", "half_am", "half_pm"] as AnnualKind[]).map((k) => (
           <button key={k} type="button" className="card choice" onClick={() => onPick(k)}>
@@ -514,7 +514,7 @@ export function KindView({ onPick, onBirthday, onCongrats, onSick, onWeekend, ed
               </svg>
             </span>
             <div>
-              <h2>경조 휴가</h2>
+              <h2>경조 연차</h2>
               <p className="muted">결혼·출산·사망 등 경조사에 써요.</p>
             </div>
             <div className="between">
@@ -559,7 +559,7 @@ export function DateView(p: {
   return (
     <>
       <Steps at={1} />
-      <Title h="휴가 날짜를 골라 주세요" p="종일 연차는 시작일과 종료일을, 반차는 하루를 고릅니다." />
+      <Title h="연차 날짜를 골라 주세요" p="종일 연차는 시작일과 종료일을, 반차는 하루를 고릅니다." />
       <div className="grid split">
         <section className="card stack">
           <Calendar year={p.ym[0]} month={p.ym[1]} onMonth={p.onMonth} today={data.asOf} holidays={holidayMap(data)} cellFor={cell} select />
@@ -675,10 +675,10 @@ export function ConflictView({ existing, kind, startOn, endOn, cost, before, onR
   return (
     <>
       <Steps at={1} />
-      <Title h="이미 휴가가 있는 날짜예요" p="겹친 날짜를 확인하고 다른 날짜를 골라 주세요." />
+      <Title h="이미 연차가 있는 날짜예요" p="겹친 날짜를 확인하고 다른 날짜를 골라 주세요." />
       <div className="notice warn">
         <Icon name="warn" />
-        <strong>{dateFull(overlapDay)}에 두 휴가가 겹칩니다.</strong>
+        <strong>{dateFull(overlapDay)}에 두 연차가 겹칩니다.</strong>
       </div>
       <div className="grid comparison">
         <article className="card stack">
@@ -780,7 +780,7 @@ export function ConfirmView({ data, kind, startOn, endOn, cost, span, before, ex
   return (
     <>
       <Steps at={minusDays > 0 ? 3 : 2} minus={minusDays > 0} />
-      <Title h={editing ? "수정 내용을 확인해 주세요" : "신청 내용을 확인해 주세요"} p={minusDays > 0 ? "휴가 날짜와 급여 공제 대상 일수를 확인해 주세요." : "휴가 날짜와 차감 일수를 확인하세요."} />
+      <Title h={editing ? "수정 내용을 확인해 주세요" : "신청 내용을 확인해 주세요"} p={minusDays > 0 ? "연차 날짜와 급여 공제 대상 일수를 확인해 주세요." : "연차 날짜와 차감 일수를 확인하세요."} />
       <div className="grid confirm-layout">
         <section className="card stack receipt">
           <div className="row">
@@ -793,7 +793,7 @@ export function ConfirmView({ data, kind, startOn, endOn, cost, span, before, ex
               </p>
             </div>
           </div>
-          <Facts rows={[["사용 날짜", rangeFull(startOn, kind === "annual" ? endOn : startOn)], ["휴가 종류", KIND_TEXT[kind]], ["사용 일수", fmt(cost)], ...(minusDays > 0 ? ([["마이너스 일수", <span key="m" className="warning">{fmt(minusDays)}</span>]] as [string, ReactNode][]) : [])]} />
+          <Facts rows={[["사용 날짜", rangeFull(startOn, kind === "annual" ? endOn : startOn)], ["연차 종류", KIND_TEXT[kind]], ["사용 일수", fmt(cost)], ...(minusDays > 0 ? ([["마이너스 일수", <span key="m" className="warning">{fmt(minusDays)}</span>]] as [string, ReactNode][]) : [])]} />
           <div className="rule">
             <Facts rows={minusDays > 0 ? [["신청 전 남은 연차", fmt(before)], ["이번에 사용한 연차", fmt(cost)]] : [["현재 남은 연차", fmt(before)], ["신청 뒤 남는 일수", fmt(before - cost)]]} />
           </div>
@@ -820,7 +820,7 @@ export function ConfirmView({ data, kind, startOn, endOn, cost, span, before, ex
             <li>
               <Mark name="check" />
               <div>
-                <h3>휴가 확정</h3>
+                <h3>연차 확정</h3>
                 <p className="muted">신청한 날짜와 차감 일수가 확정됩니다.</p>
               </div>
             </li>
@@ -877,8 +877,8 @@ export function DoneView({ kind, startOn, endOn, cost, before, notion, mail, edi
         <Mark name="check" tone="good" />
         <div className="title">
           <div>
-            <h1>{editing ? "휴가 수정이 확정됐어요" : kind === "annual" ? "연차 신청이 확정됐어요" : "반차 신청이 확정됐어요"}</h1>
-            <p className="muted">휴가 당일까지 내 내역에서 수정하거나 취소할 수 있습니다.</p>
+            <h1>{editing ? "연차 수정이 확정됐어요" : kind === "annual" ? "연차 신청이 확정됐어요" : "반차 신청이 확정됐어요"}</h1>
+            <p className="muted">연차 당일까지 내 내역에서 수정하거나 취소할 수 있습니다.</p>
           </div>
         </div>
       </section>
@@ -888,7 +888,7 @@ export function DoneView({ kind, startOn, endOn, cost, before, notion, mail, edi
           <li>
             <Mark name="check" tone="good" />
             <div>
-              <h3>휴가 확정</h3>
+              <h3>연차 확정</h3>
               <span className="success small">확정됨</span>
             </div>
           </li>
@@ -914,8 +914,8 @@ export function DoneView({ kind, startOn, endOn, cost, before, notion, mail, edi
       </section>
       <section className="completion-summary">
         <div className="stack">
-          <h2>확정된 휴가</h2>
-          <Facts rows={[["사용 날짜", rangeFull(startOn, kind === "annual" ? endOn : startOn)], ["휴가 종류", KIND_TEXT[kind]], ["사용 일수", fmt(cost)], ...(minusDays > 0 ? ([["마이너스 일수", <span key="m" className="warning">{fmt(minusDays)}</span>]] as [string, ReactNode][]) : [])]} />
+          <h2>확정된 연차</h2>
+          <Facts rows={[["사용 날짜", rangeFull(startOn, kind === "annual" ? endOn : startOn)], ["연차 종류", KIND_TEXT[kind]], ["사용 일수", fmt(cost)], ...(minusDays > 0 ? ([["마이너스 일수", <span key="m" className="warning">{fmt(minusDays)}</span>]] as [string, ReactNode][]) : [])]} />
         </div>
         <div className="stack">
           <h2>연차 잔여</h2>
@@ -980,19 +980,19 @@ export function MailView({ name, leave, remaining }: { name: string; leave: MyLe
             <p>
               {name}님, 안녕하세요.
               <br />
-              신청하신 휴가가 확정되어 안내드립니다.
+              신청하신 연차가 확정되어 안내드립니다.
             </p>
             <div className="details stack">
-              <Facts rows={[["사용 날짜", rangeFull(leave.startOn, leave.endOn)], ["휴가 종류", KIND_TEXT[leave.type]], ["사용 일수", fmt(leave.days)]]} />
+              <Facts rows={[["사용 날짜", rangeFull(leave.startOn, leave.endOn)], ["연차 종류", KIND_TEXT[leave.type]], ["사용 일수", fmt(leave.days)]]} />
               <div className="rule">
                 <Facts rows={[["현재 남은 연차", fmt(remaining + leave.days)], ["신청 뒤 남는 일수", fmt(remaining)]]} />
               </div>
             </div>
-            <p>휴가 일정은 노션 통합 캘린더에 등록되었습니다.</p>
+            <p>연차 일정은 노션 통합 캘린더에 등록되었습니다.</p>
             <p className="muted small rule">아폴론이머시브웍스 · 사내 허브</p>
             <div>
               <Link className="btn alt" href={"/leave/annual/history?" + new URLSearchParams({ id: leave.id })}>
-                내 휴가 내역 보기
+                내 연차 내역 보기
               </Link>
             </div>
           </div>
@@ -1005,12 +1005,12 @@ export function MailView({ name, leave, remaining }: { name: string; leave: MyLe
 /* ===== 09 미래 내역 / 11 지난 내역 / 12 요청 보냄 ===== */
 function HistoryTabs({ tab, onTab }: { tab: "future" | "past"; onTab: (t: "future" | "past") => void }) {
   return (
-    <nav className="history-tabs" aria-label="휴가 내역">
+    <nav className="history-tabs" aria-label="연차 내역">
       <a href="#future" aria-current={tab === "future" ? "page" : undefined} onClick={(e) => (e.preventDefault(), onTab("future"))}>
-        예정된 휴가
+        예정된 연차
       </a>
       <a href="#past" aria-current={tab === "past" ? "page" : undefined} onClick={(e) => (e.preventDefault(), onTab("past"))}>
-        지난 휴가
+        지난 연차
       </a>
     </nav>
   );
@@ -1075,7 +1075,7 @@ export function HistoryView({ data, showEmpty, tab, onTab, toast, onCancel, onRe
         </section>
         <section className="request-history stack">
           <div className="between">
-            <h2>지난 휴가 기록</h2>
+            <h2>지난 연차 기록</h2>
             <button className="btn alt" type="button" onClick={onSentBack}>
               지난 내역으로 돌아가기
             </button>
@@ -1091,7 +1091,7 @@ export function HistoryView({ data, showEmpty, tab, onTab, toast, onCancel, onRe
       <HistoryTabs tab={tab} onTab={onTab} />
       {tab === "future" ? (
         <>
-          <p className="muted history-help">휴가 당일까지 직접 수정하거나 취소할 수 있습니다.</p>
+          <p className="muted history-help">연차 당일까지 직접 수정하거나 취소할 수 있습니다.</p>
           {toast ? (
             <p className="toast" role="status">
               {toast}
@@ -1147,15 +1147,15 @@ export function HistoryView({ data, showEmpty, tab, onTab, toast, onCancel, onRe
                 </li>
               ))}
             </ol>
-          ) : showEmpty && data.pending.length === 0 ? <p className="card muted">예정된 휴가가 없습니다.</p> : null}
+          ) : showEmpty && data.pending.length === 0 ? <p className="card muted">예정된 연차가 없습니다.</p> : null}
         </>
       ) : (
         <>
           <div className="notice warn">
             <Icon name="lock" />
-            <p>지난 휴가 기록은 대표만 수정할 수 있습니다. 수정이 필요하면 해당 기록에서 대표에게 요청해 주세요.</p>
+            <p>지난 연차 기록은 대표만 수정할 수 있습니다. 수정이 필요하면 해당 기록에서 대표에게 요청해 주세요.</p>
           </div>
-          {past.length > 0 ? <PastList items={past} onRequest={onRequest} /> : showEmpty ? <p className="card muted" style={{ marginTop: 16 }}>지난 휴가가 없습니다.</p> : null}
+          {past.length > 0 ? <PastList items={past} onRequest={onRequest} /> : showEmpty ? <p className="card muted" style={{ marginTop: 16 }}>지난 연차가 없습니다.</p> : null}
         </>
       )}
     </>
@@ -1176,7 +1176,7 @@ export function CancelDialog({ target, busy, onKeep, onConfirm }: { target: MyLe
       {target ? (
         <div className="stack">
           <Mark name="warn" tone="warn" />
-          <h2 id="cancel-title">휴가를 취소할까요?</h2>
+          <h2 id="cancel-title">연차를 취소할까요?</h2>
           <div className="details">
             <strong>
               {KIND_TEXT[target.type]} · {fmt(target.days)}

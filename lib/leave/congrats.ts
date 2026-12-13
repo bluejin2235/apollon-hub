@@ -78,6 +78,6 @@ export function congratsPlan(opts: {
   }
 
   const start = opts.eventOn; // 해당 경조사일에 바로 사용
-  if (row.days === 1 && off(start)) return { ok: false, error: "1일 경조휴가는 경조사일이 평일일 때만 쓸 수 있습니다." };
+  if (row.days === 1 && off(start)) return { ok: false, error: "1일 경조 연차는 경조사일이 평일일 때만 쓸 수 있습니다." };
   return { ok: true, startOn: start, endOn: addDays(start, row.days - 1), days: row.days };
 }

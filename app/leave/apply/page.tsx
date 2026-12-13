@@ -76,7 +76,7 @@ export default function ApplyPage() {
     if (r.ok) void load();
   };
   async function submitCongrats() {
-    done(await post("/api/leave/requests", { leaveType: "congrats", congratsKind: cKind, eventOn: cEvent, startOn: cStart, wantDays: cDays ? Number(cDays) : undefined, forUserId: forUser || undefined }), "경조휴가 신청");
+    done(await post("/api/leave/requests", { leaveType: "congrats", congratsKind: cKind, eventOn: cEvent, startOn: cStart, wantDays: cDays ? Number(cDays) : undefined, forUserId: forUser || undefined }), "경조 연차 신청");
   }
   async function submitSick() {
     done(await post("/api/leave/requests", { leaveType: sType, startOn: sStart, endOn: sEnd || sStart, reason: sReason, forUserId: forUser || undefined }), "병가 등록");
@@ -139,7 +139,7 @@ export default function ApplyPage() {
       </section>
 
       <section className="rounded-xl border border-slate-200 bg-white p-4">
-        <h2 className="text-sm font-bold">경조휴가 (본인 또는 동료가 대신 신청 · 승인 없이 바로 확정)</h2>
+        <h2 className="text-sm font-bold">경조 연차 (본인 또는 동료가 대신 신청 · 승인 없이 바로 확정)</h2>
         <p className="mt-1 text-xs text-slate-500">경조사일부터 바로 이어서 씁니다. 중간 휴일도 일수에 포함, 1일짜리는 평일일 때만. 배우자 출산 10일은 평일만 세고 3회까지 나누어 쓸 수 있으며 출산일로부터 120일 안에 시작해야 합니다.</p>
         <div className="mt-3 flex flex-wrap items-end gap-2">
           <select className={input} value={forUser} onChange={(e) => setForUser(e.target.value)}>

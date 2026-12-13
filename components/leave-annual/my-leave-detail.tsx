@@ -89,9 +89,9 @@ export function MyLeaveDetail({ item, today, ceo, openReport, onRefresh, onClose
       const result = await response.json().catch(() => ({})) as { code?: string; error?: string };
       if (!response.ok) {
         setNeedsConsent(result.code === "negative_consent_required");
-        throw new Error(result.error ?? "휴가를 수정하지 못했습니다.");
+        throw new Error(result.error ?? "연차를 수정하지 못했습니다.");
       }
-    }, "휴가 날짜를 수정했습니다.");
+    }, "연차 날짜를 수정했습니다.");
   }
 
   function upload(id: string, file?: File) {
@@ -140,8 +140,8 @@ export function MyLeaveDetail({ item, today, ceo, openReport, onRefresh, onClose
       {message ? <p role="status" className="toast">{message}</p> : null}
       {error ? <p role="alert" className="notice warn">{error}</p> : null}
       {changeRequested && !message ? <p className="notice">대표가 수정 요청을 확인하고 있습니다.</p> : null}
-      {canEdit ? <p className="muted small">휴가 시작일 당일까지 직접 수정하거나 취소할 수 있어요.</p> : null}
-      {canRequest ? <p className="muted small">지난 휴가의 수정 요청은 대표에게 전달됩니다.</p> : null}
+      {canEdit ? <p className="muted small">연차 시작일 당일까지 직접 수정하거나 취소할 수 있어요.</p> : null}
+      {canRequest ? <p className="muted small">지난 연차의 수정 요청은 대표에게 전달됩니다.</p> : null}
       <div className="actions">
         {canEdit ? <button type="button" className="btn alt" onClick={() => { setStart(item.startOn); setEnd(item.endOn); setNeedsConsent(false); setConsent(false); setError(null); setMode(mode === "edit" ? null : "edit"); }} aria-expanded={mode === "edit"}>수정</button> : null}
         {canCancel ? <button type="button" className="btn danger-outline" onClick={() => setMode(mode === "cancel" ? null : "cancel")} aria-expanded={mode === "cancel"}>취소</button> : null}
@@ -154,7 +154,7 @@ export function MyLeaveDetail({ item, today, ceo, openReport, onRefresh, onClose
         <button type="submit" className="btn" disabled={busy || (needsConsent && !consent)}>저장</button>
       </form> : null}
       {mode === "cancel" ? <div className="details stack">
-        <p>휴가를 취소할까요?</p>
+        <p>연차를 취소할까요?</p>
         <button type="button" className="btn danger" disabled={busy} onClick={() => void run(() => leaveResponse("/api/leave/requests?id=" + encodeURIComponent(item.id), { method: "DELETE" }), "", true)}>취소하기</button>
       </div> : null}
       {mode === "request" ? <form className="details stack" onSubmit={(event) => {

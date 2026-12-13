@@ -10,7 +10,7 @@ function History() {
   const query = useSearchParams();
   const kind = query.get("kind") ?? "";
   const item = query.get("id") ?? "";
-  useCrumb("내 휴가");
+  useCrumb("내 연차");
   return data ? <MyLeaveView key={kind + item} data={data} reload={reload} initialKind={kind} initialItem={item} /> : null;
 }
 

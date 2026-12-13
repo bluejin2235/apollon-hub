@@ -88,7 +88,7 @@ export function PromotionView({ data, mode, onMode }: { data: AnnualOverview; mo
       {planned.length > 0 ? (
         <section className="card stack completion">
           <div className="between">
-            <h2>예정 휴가</h2>
+            <h2>예정 연차</h2>
             <span className="badge good">
               <Icon name="check" />이미 신청했어요
             </span>
@@ -97,7 +97,7 @@ export function PromotionView({ data, mode, onMode }: { data: AnnualOverview; mo
             <div key={m.id} className="between rule">
               <div className="row">
                 <strong>{dateFull(m.startOn).replace(/^\d+년 /, "")}</strong>
-                <span className="muted">{KIND_TEXT[m.type] ?? "휴가"}</span>
+                <span className="muted">{KIND_TEXT[m.type] ?? "연차"}</span>
               </div>
               <span className="num">{fmt(m.days)}</span>
             </div>

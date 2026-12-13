@@ -174,7 +174,7 @@ export function BirthdayDoneView({ id, date, reason, pending, mail }: { id: stri
           <div>
             <span className="badge tint">{pending ? "대표 승인 대기" : "확정됨"}</span>
             <h1>{pending ? "대표 승인을 기다리고 있어요" : "생일 반차가 확정됐어요"}</h1>
-            <p className="muted">{pending ? "이택진 대표에게 승인·반려 요청 메일을 보냈습니다." : "휴가 일정이 노션 통합 캘린더에 등록되었습니다."}</p>
+            <p className="muted">{pending ? "이택진 대표에게 승인·반려 요청 메일을 보냈습니다." : "연차 일정이 노션 통합 캘린더에 등록되었습니다."}</p>
           </div>
         </div>
       </section>
@@ -215,7 +215,7 @@ export function BirthdayDoneView({ id, date, reason, pending, mail }: { id: stri
               <dd>{dateFull(date)}</dd>
             </div>
             <div>
-              <dt>휴가 종류</dt>
+              <dt>연차 종류</dt>
               <dd>생일 반차 · 오후</dd>
             </div>
             <div>

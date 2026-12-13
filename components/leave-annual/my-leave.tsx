@@ -26,7 +26,7 @@ export type TimelineItem = Omit<PublicLeave, "days"> & {
 };
 
 const FILTERS = [
-  ["annual", "연차"], ["half", "반차"], ["birthday_half", "생일 반차"], ["congrats", "경조 휴가"],
+  ["annual", "연차"], ["half", "반차"], ["birthday_half", "생일 반차"], ["congrats", "경조 연차"],
   ["sick", "병가"], ["refresh", "리프레시"], ["weekend", "휴일 근무"]
 ] as const;
 
@@ -51,7 +51,7 @@ function Balance({ data, year, current, legacy, items, weekend }: { data: Annual
   const sum = (type: string) => items.filter((item) => item.kind === type && (!item.status || item.status === "confirmed") && item.startOn <= data.asOf).reduce((total, item) => total + Number(item.days ?? 0), 0);
   return (
     <section className="card stack own-balance">
-      <div className="row"><Mark name="calendar" /><h2>내 연차 <span className="badge tint" aria-live="polite">{year}년</span></h2></div>
+      <div className="row"><Mark name="calendar" /><h2>연차 현황 <span className="badge tint" aria-live="polite">{year}년</span></h2></div>
       <dl className="facts">
         <div><dt>전년 이월</dt><dd>{displayDays(carry)}{live ? <LotBalanceDetail used={balance.carryUsed} remaining={balance.carryRemain} expired={balance.carryExpired} expiry={carry ? "6/30" : undefined} /> : carry ? <><br /><small className="muted">{year}년 6월 30일까지</small></> : null}</dd></div>
         <div><dt>해당 연도 부여</dt><dd>{displayDays(live ? balance.grant : legacy?.grant)}{live ? <LotBalanceDetail used={balance.grantUsed} remaining={balance.grantRemain} /> : null}</dd></div>
@@ -69,7 +69,7 @@ function Balance({ data, year, current, legacy, items, weekend }: { data: Annual
         </dl>
       </details>
       <div className="rule"><dl className="facts">
-        <div><dt>경조 휴가</dt><dd>{fmt(sum("congrats"))} 사용</dd></div>
+        <div><dt>경조 연차</dt><dd>{fmt(sum("congrats"))} 사용</dd></div>
         <div><dt>생일 반차</dt><dd>{fmt(sum("birthday_half"))} 사용</dd></div>
       </dl></div>
       <div><RulesButton /></div>
@@ -119,7 +119,7 @@ export function MyLeaveView({ data, reload, initialKind, initialItem }: { data: 
       year, linkedYear: linkedDate ? Number(linkedDate.slice(0, 4)) : previous?.linkedYear,
       requests: merge(requests.status === "fulfilled" ? requests.value : [], directRequests),
       weekend: merge(weekend.status === "fulfilled" ? weekend.value : [], directWeekend),
-      failures: [...(requests.status === "rejected" ? ["휴가"] : []), ...(weekend.status === "rejected" ? ["휴일 근무"] : []),
+      failures: [...(requests.status === "rejected" ? ["연차"] : []), ...(weekend.status === "rejected" ? ["휴일 근무"] : []),
         ...(linkedRequest.status === "rejected" || linkedWeekend.status === "rejected" ? ["메일로 연결된"] : [])]
     }));
   }, [initialItem, year]);
@@ -219,30 +219,30 @@ export function MyLeaveView({ data, reload, initialKind, initialItem }: { data: 
   };
   return (
     <>
-      <Title h="내 휴가" p={[data.me.name, [data.me.dept, data.me.position].filter(Boolean).join(" ")].filter(Boolean).join(" · ")} right={<Link className="btn" href="/leave/annual/new"><Icon name="plus" />휴가 신청</Link>} />
+      <Title h="내 연차" p={[data.me.name, [data.me.dept, data.me.position].filter(Boolean).join(" ")].filter(Boolean).join(" · ")} right={<Link className="btn" href="/leave/annual/new"><Icon name="plus" />연차 신청</Link>} />
       <div className="grid overview-layout ledger-personal">
         <Balance data={data} year={year} current={current} legacy={legacy} items={annualItems} weekend={source?.weekend ?? []} />
         <section className="stack overview-team ledger-timeline">
           <div className="between ledger-controls">
-            <h2>휴가 타임라인</h2>
+            <h2>연차 타임라인</h2>
             <div className="row ledger-controls">
               <YearSelect year={year} current={current} onChange={(value) => { setYear(value); setSelected(""); }} />
-              <select className="field ledger-select" aria-label="휴가 종류 거르기" value={kind} onChange={(event) => setKind(event.target.value)}>
+              <select className="field ledger-select" aria-label="연차 종류 거르기" value={kind} onChange={(event) => setKind(event.target.value)}>
                 <option value="">모든 종류</option>
                 {FILTERS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
               </select>
             </div>
           </div>
-          {!source || source.year !== year || (year !== current && record === undefined) ? <p role="status">휴가 기록을 불러오는 중입니다.</p> : null}
+          {!source || source.year !== year || (year !== current && record === undefined) ? <p role="status">연차 기록을 불러오는 중입니다.</p> : null}
           {source?.failures.length ? <p role="status">{source.failures.join("·")} 기록을 불러오지 못했습니다. <button className="text-link" type="button" onClick={() => void load()}>다시 불러오기</button></p> : null}
           {year !== current && record === null ? <p role="status">지난 연도 자료를 불러오지 못했습니다.</p> : null}
-          {selected === initialItem && initialItem && source && !active ? <p role="status">해당 휴가 기록을 찾지 못했습니다.</p> : null}
+          {selected === initialItem && initialItem && source && !active ? <p role="status">해당 연차 기록을 찾지 못했습니다.</p> : null}
           <ul className="history-list stack">
             {upcoming.map(renderItem)}
             {year === current ? <li className="rule ledger-today"><span className="badge tint">오늘 · {dateShort(data.asOf)}</span></li> : null}
             {past.map(renderItem)}
           </ul>
-          {!visible.length && source && (year === current || record) ? <p className="muted">선택한 조건의 휴가 기록이 없습니다.</p> : null}
+          {!visible.length && source && (year === current || record) ? <p className="muted">선택한 조건의 연차 기록이 없습니다.</p> : null}
         </section>
       </div>
       {detail ? <MyLeaveDetail key={detail.id} item={detail} today={data.asOf} ceo={data.me.position === "대표"} openReport={initialItem === detail.id} onRefresh={refresh} onClose={() => setSelected("")} /> : null}

@@ -207,8 +207,8 @@ function Inner({ linkedId, linkedTab }: { linkedId: string; linkedTab: string })
           }
           const c = await call("/api/leave/admin/change", { method: "POST", body: JSON.stringify({ id: item.id, result: method === "change" ? "changed" : method === "cancel" ? "cancelled" : "rejected", note, newStartOn: newStart }) });
           if (!c.ok) return String(c.d.error ?? "요청을 닫지 못했습니다");
-          const t = method === "change" ? "휴가 날짜를 바꿨어요" : method === "cancel" ? "휴가를 취소했어요" : "수정 요청을 거절했어요";
-          return { rejected: method === "reject", title: t, sub: `${item.name} 님의 지난 휴가 수정 요청을 처리했습니다.`, steps: [{ h: method === "change" ? "날짜 변경" : method === "cancel" ? "취소 처리" : "거절 처리", s: "처리됨", ok: true }, mailStep] };
+          const t = method === "change" ? "연차 날짜를 바꿨어요" : method === "cancel" ? "연차를 취소했어요" : "수정 요청을 거절했어요";
+          return { rejected: method === "reject", title: t, sub: `${item.name} 님의 지난 연차 수정 요청을 처리했습니다.`, steps: [{ h: method === "change" ? "날짜 변경" : method === "cancel" ? "취소 처리" : "거절 처리", s: "처리됨", ok: true }, mailStep] };
         });
       return <ChangeReviewView item={item} data={data} method={method} onMethod={setMethod} ym={cur as [number, number]} onMonth={(y, m) => setYm([y, m])} newDate={newDate} onPick={setNewDate} note={note} onNote={setNote} busy={busy} error={error} onSubmit={submit} onBack={back} />;
     }

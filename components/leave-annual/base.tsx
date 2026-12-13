@@ -152,8 +152,8 @@ export function Shell({ active, data, crumb, children }: { active: NavKey | null
       <MobileSubNav
         items={[
           { href: "/leave/annual", label: "전사 연차대장", icon: <Icon name="overview" /> },
-          { href: "/leave/annual/new", label: "휴가 신청", icon: <Icon name="plus" /> },
-          { href: "/leave/annual/history", label: "내 휴가", icon: <Icon name="list" /> },
+          { href: "/leave/annual/new", label: "연차 신청", icon: <Icon name="plus" /> },
+          { href: "/leave/annual/history", label: "내 연차", icon: <Icon name="list" /> },
           ...(isCeo ? [{ href: "/leave/annual/inbox", label: inboxCount > 0 ? `승인함 ${inboxCount}` : "승인함", icon: <Icon name="inbox" /> }] : [])
         ]}
       />
@@ -169,10 +169,10 @@ export function Shell({ active, data, crumb, children }: { active: NavKey | null
           </Link>
           <Link href="/leave/annual/new" className={active === "new" ? "active" : ""}>
             <Icon name="plus" />
-            휴가 신청
+            연차 신청
           </Link>
           <Link href="/leave/annual/history" className={active === "history" ? "active" : ""}>
-            <Icon name="list" />내 휴가
+            <Icon name="list" />내 연차
           </Link>
           {me.position === "대표" ? (
             <Link href="/leave/annual/inbox" className={active === "inbox" ? "active" : ""}>

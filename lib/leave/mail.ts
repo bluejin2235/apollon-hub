@@ -51,11 +51,11 @@ export async function sendLeaveConfirmedMail(
   const word = p.edited ? "수정" : "신청";
   const period = p.startOn === p.endOn ? fmtMailDate(p.startOn) : `${fmtMailDate(p.startOn)} ~ ${fmtMailDate(p.endOn)}`;
   const body =
-    `<p style="font-size:14px;line-height:1.7;margin:0 0 12px;">${escapeHtml(name)}님, 안녕하세요.<br>${p.edited ? "수정하신" : "신청하신"} 휴가가 확정되어 안내드립니다.</p>` +
-    `<table style="width:100%;border-collapse:collapse;">${mailRow("사용 날짜", period)}${mailRow("휴가 종류", KIND_MAIL[p.type] ?? p.type)}${mailRow("사용 일수", `${p.days.toFixed(2)}일`)}${mailRow("현재 남은 연차", `${(p.remainingAfter + p.days).toFixed(2)}일`)}${mailRow("신청 뒤 남는 일수", `${p.remainingAfter.toFixed(2)}일`)}${p.minusDays && p.minusDays > 0 ? mailRow("마이너스 일수", `${p.minusDays.toFixed(2)}일`) : ""}</table>` +
+    `<p style="font-size:14px;line-height:1.7;margin:0 0 12px;">${escapeHtml(name)}님, 안녕하세요.<br>${p.edited ? "수정하신" : "신청하신"} 연차가 확정되어 안내드립니다.</p>` +
+    `<table style="width:100%;border-collapse:collapse;">${mailRow("사용 날짜", period)}${mailRow("연차 종류", KIND_MAIL[p.type] ?? p.type)}${mailRow("사용 일수", `${p.days.toFixed(2)}일`)}${mailRow("현재 남은 연차", `${(p.remainingAfter + p.days).toFixed(2)}일`)}${mailRow("신청 뒤 남는 일수", `${p.remainingAfter.toFixed(2)}일`)}${p.minusDays && p.minusDays > 0 ? mailRow("마이너스 일수", `${p.minusDays.toFixed(2)}일`) : ""}</table>` +
     (p.minusDays && p.minusDays > 0 ? `<p style="font-size:14px;line-height:1.7;margin:12px 0 0;color:#9A421F;">마이너스 ${p.minusDays.toFixed(2)}일은 급여에서 공제될 수 있습니다.</p>` : "") +
-    `<p style="font-size:14px;line-height:1.7;margin:12px 0 0;">휴가 일정은 노션 통합 캘린더에 등록되었습니다.</p>`;
-  await sendLeaveMail(to, `[연차대장] 연차 ${word}이 확정되었습니다`, `연차 ${word}이 확정되었습니다`, period, body, historyPath(p.id), "내 휴가 내역 보기");
+    `<p style="font-size:14px;line-height:1.7;margin:12px 0 0;">연차 일정은 노션 통합 캘린더에 등록되었습니다.</p>`;
+  await sendLeaveMail(to, `[연차대장] 연차 ${word}이 확정되었습니다`, `연차 ${word}이 확정되었습니다`, period, body, historyPath(p.id), "내 연차 내역 보기");
   if (p.minusDays && p.minusDays > 0) await notifyCeoMinus(admin, name, p.id, period, p.minusDays);
 }
 
@@ -87,8 +87,8 @@ export async function sendBirthdayDecisionMail(admin: SupabaseClient, userId: st
   const day = fmtMailDate(startOn);
   const body =
     `<p style="font-size:14px;line-height:1.7;margin:0 0 12px;">${escapeHtml(String(prof?.name ?? ""))}님, 안녕하세요.<br>${escapeHtml(day)} 오후 생일 반차 신청이 ${approved ? "승인되어 확정되었습니다." : "반려되었습니다."}</p>` +
-    (approved ? `<p style="font-size:14px;line-height:1.7;margin:0;">휴가 일정은 노션 통합 캘린더에 등록되었습니다.</p>` : note ? `<p style="font-size:14px;line-height:1.7;margin:0;">사유: ${escapeHtml(note)}</p>` : "");
-  await sendLeaveMail(to, approved ? "[연차대장] 생일 반차가 승인되었습니다" : "[연차대장] 생일 반차가 반려되었습니다", approved ? "생일 반차 승인" : "생일 반차 반려", day, body, historyPath(id), "내 휴가 내역 보기");
+    (approved ? `<p style="font-size:14px;line-height:1.7;margin:0;">연차 일정은 노션 통합 캘린더에 등록되었습니다.</p>` : note ? `<p style="font-size:14px;line-height:1.7;margin:0;">사유: ${escapeHtml(note)}</p>` : "");
+  await sendLeaveMail(to, approved ? "[연차대장] 생일 반차가 승인되었습니다" : "[연차대장] 생일 반차가 반려되었습니다", approved ? "생일 반차 승인" : "생일 반차 반려", day, body, historyPath(id), "내 연차 내역 보기");
 }
 
 /** 마이너스 연차 신청이 확정되면 대표에게 알린다 (순서도 2). */
@@ -111,10 +111,10 @@ export async function sendChangeResultMail(admin: SupabaseClient, userId: string
   const { data: prof } = await admin.from("profiles").select("name, email").eq("id", userId).maybeSingle();
   const to = String(prof?.email ?? "");
   const day = startOn ? fmtMailDate(startOn) : "";
-  const text = result === "changed" ? `${day} 휴가의 날짜가 ${newStartOn ? fmtMailDate(newStartOn) : "새 날짜"}로 바뀌었습니다.` : result === "cancelled" ? `${day} 휴가가 취소되었고 차감된 연차 일수가 돌아왔습니다.` : `${day} 휴가 수정 요청이 거절되었습니다.`;
+  const text = result === "changed" ? `${day} 연차의 날짜가 ${newStartOn ? fmtMailDate(newStartOn) : "새 날짜"}로 바뀌었습니다.` : result === "cancelled" ? `${day} 연차가 취소되었고 차감된 연차 일수가 돌아왔습니다.` : `${day} 연차 수정 요청이 거절되었습니다.`;
   const body = `<p style="font-size:14px;line-height:1.7;margin:0 0 12px;">${escapeHtml(String(prof?.name ?? ""))}님, 안녕하세요.<br>${escapeHtml(text)}</p>` + (note ? `<p style="font-size:14px;line-height:1.7;margin:0;">사유: ${escapeHtml(note)}</p>` : "");
-  const title = result === "changed" ? "휴가 날짜 변경 완료" : result === "cancelled" ? "휴가 취소 완료" : "수정 요청 거절";
-  await sendLeaveMail(to, `[연차대장] ${title}`, title, day, body, historyPath(id), "내 휴가 내역 보기");
+  const title = result === "changed" ? "연차 날짜 변경 완료" : result === "cancelled" ? "연차 취소 완료" : "수정 요청 거절";
+  await sendLeaveMail(to, `[연차대장] ${title}`, title, day, body, historyPath(id), "내 연차 내역 보기");
 }
 
 /** 지난 휴가를 고쳐 달라는 요청이 오면 대표에게 알린다 (시안 12). */
@@ -124,9 +124,9 @@ export async function notifyCeoChangeRequest(admin: SupabaseClient, ownerName: s
   const period = startOn === endOn ? fmtMailDate(startOn) : `${fmtMailDate(startOn)} ~ ${fmtMailDate(endOn)}`;
   await sendLeaveMail(
     to,
-    "[연차대장] 지난 휴가 수정 요청이 왔습니다",
-    "지난 휴가 수정 요청",
-    `${escapeHtml(ownerName)} 님이 지난 휴가의 수정을 요청했습니다`,
+    "[연차대장] 지난 연차 수정 요청이 왔습니다",
+    "지난 연차 수정 요청",
+    `${escapeHtml(ownerName)} 님이 지난 연차의 수정을 요청했습니다`,
     `<p style="font-size:14px;line-height:1.7;color:#5A5353;margin:0;">${escapeHtml(KIND_MAIL[type] ?? type)} · ${escapeHtml(period)}</p>`,
     inboxPath("changes", changeId),
     "대표 관리 열기"

@@ -19,7 +19,7 @@ export type WeekendRepItem = Person & { id: string; workOn: string; project: str
 export type ChangeItem = Person & { id: string; requestId: string; reason: string; requestedAt: string; leaveType: string; startOn: string; endOn: string; days: number };
 export type InboxData = { birthday: BirthdayItem[]; sick: SickItem[]; congrats: CongratsItem[]; weekendRequest: WeekendReqItem[]; weekendReport: WeekendRepItem[]; changes: ChangeItem[] };
 export type InboxTab = Exclude<keyof InboxData, "congrats">;
-export const TAB_NAMES: Record<InboxTab, string> = { birthday: "생일 반차", sick: "병가", weekendRequest: "휴일 근무 사전", weekendReport: "휴일 근무 보고", changes: "지난 휴가 수정 요청" };
+export const TAB_NAMES: Record<InboxTab, string> = { birthday: "생일 반차", sick: "병가", weekendRequest: "휴일 근무 사전", weekendReport: "휴일 근무 보고", changes: "지난 연차 수정 요청" };
 export const TAB_ORDER: InboxTab[] = ["birthday", "sick", "weekendRequest", "weekendReport", "changes"];
 export const countOf = (d: InboxData, t: InboxTab): number => d[t].length;
 
@@ -67,7 +67,7 @@ export function InboxListView({ data, loadFailed, tab, onTab, onOpen }: { data: 
           ? data.weekendRequest.map((r) => ({ id: r.id, p: r, date: mdw(r.workOn), core: r.project || "프로젝트 없음", badge: "대표 승인 대기" }))
           : tab === "weekendReport"
             ? data.weekendReport.map((r) => ({ id: r.id, p: r, date: mdw(r.workOn), core: `${r.project} · ${r.hours ?? 0}시간 · 리프레시 ${fmt(Number(r.refreshDays ?? 0))}`, badge: "보고 승인 대기" }))
-            : data.changes.map((r) => ({ id: r.id, p: r, date: r.startOn ? mdw(r.startOn) : "", core: `${KIND[r.leaveType] ?? "휴가"} · ${fmt(r.days)}`, badge: "대표 승인 대기" }));
+            : data.changes.map((r) => ({ id: r.id, p: r, date: r.startOn ? mdw(r.startOn) : "", core: `${KIND[r.leaveType] ?? "연차"} · ${fmt(r.days)}`, badge: "대표 승인 대기" }));
   return (
     <>
       <Head h="대표 승인함" p="연차대장에 들어온 승인 요청을 확인하고 처리하세요." />
@@ -162,7 +162,7 @@ export function BirthdayReviewView(p: { item: BirthdayItem; note: string; onNote
           <dl className="facts">
             <Row k="신청자" v={who(i)} />
             <Row k="신청 날짜" v={dateFull(i.startOn)} />
-            <Row k="휴가 종류" v="생일 반차 · 오후" />
+            <Row k="연차 종류" v="생일 반차 · 오후" />
             <Row k="사용 일수" v={fmt(i.days)} />
             <Row k="신청 사유" v={i.reason || "-"} />
           </dl>
@@ -242,7 +242,7 @@ export function SickReviewView(p: { item: SickItem; sickDays: string; onSick: (v
             <Icon name="info" />
             <div>
               <strong>취업규칙 제52조 (병가)</strong>
-              <p>연차휴가를 먼저 소진한 후 병가를 사용하는 것이 원칙입니다.</p>
+              <p>연차를 먼저 소진한 후 병가를 사용하는 것이 원칙입니다.</p>
             </div>
           </div>
           <section className="card stack">
@@ -302,7 +302,7 @@ export function ChangeReviewView(p: { item: ChangeItem; data: AnnualOverview; me
   const ready = p.method === "change" ? !!p.newDate : p.method === "reject" ? !!p.note.trim() : true;
   return (
     <>
-      <Head h="지난 휴가 수정 처리" p="원래 휴가와 요청 사유를 확인한 뒤 처리 방법을 선택하세요." onBack={p.onBack} />
+      <Head h="지난 연차 수정 처리" p="원래 연차와 요청 사유를 확인한 뒤 처리 방법을 선택하세요." onBack={p.onBack} />
       <div className="grid split review">
         <div className="stack">
           <section className="card stack">
@@ -313,7 +313,7 @@ export function ChangeReviewView(p: { item: ChangeItem; data: AnnualOverview; me
             <dl className="facts">
               <Row k="신청자" v={who(i)} />
               <Row k="원래 날짜" v={i.startOn ? dateFull(i.startOn) : "-"} />
-              <Row k="휴가 종류" v={KIND[i.leaveType] ?? "휴가"} />
+              <Row k="연차 종류" v={KIND[i.leaveType] ?? "연차"} />
               <Row k="사용 일수" v={fmt(i.days)} />
               <Row k="요청일" v={dateFull(i.requestedAt.slice(0, 10))} />
             </dl>
