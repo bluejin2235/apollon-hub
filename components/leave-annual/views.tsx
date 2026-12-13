@@ -374,6 +374,21 @@ export function OverviewView({ data, team, teamError, onRetryTeam, ym, onMonth, 
   );
 }
 
+/** 기간 문자열을 「~」 앞뒤에서만 줄이 바뀌도록 날짜 단위로 끊기지 않게 표시한다. */
+function NoBreakRange({ text }: { text: string }) {
+  const parts = text.split(" ~ ");
+  return (
+    <>
+      {parts.map((part, index) => (
+        <span key={index}>
+          {index > 0 ? " ~ " : null}
+          <span style={{ whiteSpace: "nowrap" }}>{part}</span>
+        </span>
+      ))}
+    </>
+  );
+}
+
 function CalendarDetail({ detail, onClose }: { detail: CalItem; onClose: () => void }) {
   const [reason, setReason] = useState<string | null>();
   const [failed, setFailed] = useState(false);
@@ -386,7 +401,7 @@ function CalendarDetail({ detail, onClose }: { detail: CalItem; onClose: () => v
       .catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => controller.abort();
   }, [requestId]);
-  const rows: [string, ReactNode][] = [["이름", detail.fullName], [detail.cls === "off" ? "상태" : "종류", EVENT_LABEL[detail.cls]], ["기간", rangeFull(detail.start, detail.end)]];
+  const rows: [string, ReactNode][] = [["이름", detail.fullName], [detail.cls === "off" ? "상태" : "종류", EVENT_LABEL[detail.cls]], ["기간", <NoBreakRange key="range" text={rangeFull(detail.start, detail.end)} />]];
   if (detail.cls !== "off") rows.push(["일수", detail.days == null ? "해당 없음" : fmt(detail.days)]);
   if (reason) rows.push(["사유", reason]);
   return (
