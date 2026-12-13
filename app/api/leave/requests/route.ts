@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { leaveMailLive, notifyCeoBirthdayRequest, notifyCeoMenstrualConfirmed, sendLeaveConfirmedMail } from "@/lib/leave/mail";
-import { isMenstrualDate, isMenstrualPortion, MENSTRUAL_LIMIT, MENSTRUAL_PAST_DATE } from "@/lib/leave/menstrual";
+import { isMenstrualDateAllowed, isMenstrualPortion, MENSTRUAL_DATE_RANGE, MENSTRUAL_LIMIT } from "@/lib/leave/menstrual";
 import { LEAVE_PAGE_SIZE, LIST_TYPES, leaveYearPage } from "@/lib/leave/annual";
 import { birthdayRuleDate } from "@/lib/leave/birthday";
 import { isLeaveCeo, requireLeaveUser } from "@/lib/leave/access";
@@ -55,14 +55,24 @@ async function menstrualUsed(admin: SupabaseClient, userId: string, date: string
   return requests.data.length > 0 || imported.data.length > 0;
 }
 
+async function menstrualEligible(admin: SupabaseClient, userId: string) {
+  const { data, error } = await admin.from("leave_staff").select("gender").eq("user_id", userId).maybeSingle();
+  return !error && data?.gender === "F";
+}
+
+function menstrualForbidden() {
+  return NextResponse.json({ error: "생리 휴가 신청 대상이 아닙니다." }, { status: 403 });
+}
+
 async function confirmMenstrual(admin: SupabaseClient, userId: string, body: Record<string, unknown>) {
   const date = String(body.startOn ?? "");
   const portion = body.portion;
   if (body.forUserId && body.forUserId !== userId) return NextResponse.json({ error: "생리 휴가는 본인만 신청할 수 있습니다." }, { status: 403 });
-  if (!isMenstrualDate(date) || (body.endOn !== undefined && body.endOn !== date) || !isMenstrualPortion(portion)) {
+  if (!(await menstrualEligible(admin, userId))) return menstrualForbidden();
+  if (!isMenstrualDateAllowed(date, kstToday())) return NextResponse.json({ error: MENSTRUAL_DATE_RANGE }, { status: 400 });
+  if ((body.endOn !== undefined && body.endOn !== date) || !isMenstrualPortion(portion)) {
     return NextResponse.json({ error: "날짜와 종일·오전·오후 중 하나를 선택해 주세요." }, { status: 400 });
   }
-  if (date < kstToday()) return NextResponse.json({ error: MENSTRUAL_PAST_DATE }, { status: 400 });
   const used = await menstrualUsed(admin, userId, date);
   if (used === null) return NextResponse.json({ error: "생리 휴가 사용 내역을 확인하지 못했습니다." }, { status: 500 });
   if (used) return NextResponse.json({ error: MENSTRUAL_LIMIT, code: "menstrual_limit" }, { status: 409 });
@@ -80,9 +90,6 @@ async function confirmMenstrual(admin: SupabaseClient, userId: string, body: Rec
     const monthly = error.message.includes("leave_requests_menstrual_month_uq") || await menstrualUsed(admin, userId, date);
     return NextResponse.json(monthly ? { error: MENSTRUAL_LIMIT, code: "menstrual_limit" } : { error: "같은 날짜에 이미 신청한 일정이 있습니다." }, { status: 409 });
   }
-  if (error?.code === "PGRST204" || error?.code === "42703" || error?.message.includes("leave_requests_leave_type_check")) {
-    return NextResponse.json({ error: "생리 휴가 신청을 준비 중입니다. 신청이 열리면 다시 시도해 주세요." }, { status: 503 });
-  }
   if (error || !data) return NextResponse.json({ error: "신청을 저장하지 못했습니다." }, { status: 500 });
   const mail = await notifyCeoMenstrualConfirmed(admin, userId, date, portion).catch(() => false);
   return NextResponse.json({ id: data.id, status: "confirmed", days, mail: mail ? "sent" : leaveMailLive() ? "failed" : "off" });
@@ -92,9 +99,15 @@ async function confirmMenstrual(admin: SupabaseClient, userId: string, body: Rec
 export async function GET(request: NextRequest) {
   const gate = await requireLeaveUser(request);
   if ("error" in gate) return gate.error;
+  if (request.nextUrl.searchParams.has("menstrualEligibility")) {
+    return NextResponse.json({ eligible: await menstrualEligible(gate.admin, gate.user.id), today: kstToday() }, {
+      headers: { "Cache-Control": "private, no-store" }
+    });
+  }
   const menstrualDate = request.nextUrl.searchParams.get("menstrualDate");
   if (menstrualDate !== null) {
-    if (!isMenstrualDate(menstrualDate)) return NextResponse.json({ error: "날짜를 다시 선택해 주세요." }, { status: 400 });
+    if (!(await menstrualEligible(gate.admin, gate.user.id))) return menstrualForbidden();
+    if (!isMenstrualDateAllowed(menstrualDate, kstToday())) return NextResponse.json({ error: MENSTRUAL_DATE_RANGE }, { status: 400 });
     const used = await menstrualUsed(gate.admin, gate.user.id, menstrualDate);
     if (used === null) return NextResponse.json({ error: "생리 휴가 사용 내역을 확인하지 못했습니다." }, { status: 500 });
     return NextResponse.json({ remaining: used ? 0 : 1 }, { headers: { "Cache-Control": "private, no-store" } });

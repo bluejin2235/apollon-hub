@@ -52,7 +52,7 @@ export async function GET(request: NextRequest) {
           : row.leader_approved_at || ["reported", "done"].includes(row.status) ? "approved" : row.status,
         note: report ? row.status === "approved" ? row.report_reject_note : null : row.reject_note,
         previousReportRejectNote: report && row.status !== "approved" ? row.report_reject_note : null,
-        workNote: report ? row.work_note : null, hours: report ? row.hours : null,
+        workNote: report ? row.work_note : null, workPlace: report ? row.work_place ?? null : null, hours: report ? row.hours : null,
         recognizedHours: report && row.status === "done" ? row.recognized_hours ?? row.hours : null,
         days: report ? row.refresh_days : null, expiresOn: report ? row.expires_on : null
       });
@@ -97,7 +97,7 @@ export async function GET(request: NextRequest) {
     sick: (sick.data ?? []).map((r) => ({ id: r.id, ...person(r.user_id), leaveType: r.leave_type, startOn: r.start_on, endOn: r.end_on, days: r.days, reason: r.reason ?? "", hasCert: !!r.cert_path })),
     congrats: (congrats.data ?? []).map((r) => ({ id: r.id, ...person(r.user_id), startOn: r.start_on, endOn: r.end_on, days: r.days, reason: congratsReason(r.congrats_kind, r.reason) })),
     weekendRequest: (wk.data ?? []).filter((r) => r.status === "requested").map((r) => ({ id: r.id, ...person(r.user_id), workOn: r.work_on, project: projectFor(r) ?? "", reason: r.reason ?? "" })),
-    weekendReport: (wk.data ?? []).filter((r) => r.status === "reported").map((r) => ({ id: r.id, ...person(r.user_id), workOn: r.work_on, project: projectFor(r) ?? "", hours: r.hours, note: r.work_note ?? "", refreshDays: r.refresh_days, expiresOn: r.expires_on })),
+    weekendReport: (wk.data ?? []).filter((r) => r.status === "reported").map((r) => ({ id: r.id, ...person(r.user_id), workOn: r.work_on, project: projectFor(r) ?? "", hours: r.hours, note: r.work_note ?? "", workPlace: r.work_place ?? null, refreshDays: r.refresh_days, expiresOn: r.expires_on })),
     changes: (ch.data ?? []).map((c) => {
       const o = origMap.get(String(c.request_id));
       return { id: c.id, requestId: c.request_id, ...person(c.user_id), reason: c.reason ?? "", requestedAt: c.created_at, leaveType: o?.leave_type ?? "annual", startOn: o?.start_on ?? "", endOn: o?.end_on ?? "", days: o?.days ?? 0 };

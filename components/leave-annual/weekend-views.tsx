@@ -321,7 +321,7 @@ export function WeekendReportView(p: {
 }
 
 /* ===== 06 내 내역의 휴일 근무: 진행 단계 ===== */
-export type MyWeekend = { id: string; work_on: string; reason: string; project: string | null; status: string; hours: number | null; recognized_hours?: number | null; work_note: string | null; refresh_days: number | null; expires_on: string | null; reject_note?: string | null; report_reject_note?: string | null };
+export type MyWeekend = { id: string; work_on: string; reason: string; project: string | null; status: string; hours: number | null; recognized_hours?: number | null; work_note: string | null; work_place?: string | null; refresh_days: number | null; expires_on: string | null; reject_note?: string | null; report_reject_note?: string | null };
 const WSTEPS = ["사전 신청", "대표 승인", "근무", "근무 보고", "대표 확인", "리프레시 부여"];
 const wStage = (w: MyWeekend, today: string): number => (w.status === "done" ? 6 : w.status === "reported" ? 4 : w.status === "approved" ? (w.work_on <= today ? 3 : 2) : w.status === "requested" ? 1 : 0);
 
@@ -359,6 +359,7 @@ export function WeekendHistory({ items, today, ceo = false, onCancel, onReport, 
             {embedded && w.reason ? <p className="private-reason">{w.reason}</p> : null}
             {embedded && rejection ? <p className="notice warn">{rejection}</p> : null}
             {embedded && w.work_note ? <p className="private-reason">{w.work_note}</p> : null}
+            {w.work_place ? <p className="small">근무 장소 · {w.work_place}</p> : null}
             {embedded ? <FlowSteps names={["사전 신청", "승인(반려 시 재신청)", "근무", "보고", "확인(반려 시 재보고)"]} at={rejected ? 1 : at} /> : rejected ? null : (
               <ol className="flow complete stage-list">
                 {WSTEPS.map((n, i) => (

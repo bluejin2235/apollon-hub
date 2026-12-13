@@ -9,7 +9,11 @@ export const runtime = "nodejs";
 const STATUS = ["상시", "진행중", "종료", "예정"];
 const TYPES: readonly string[] = Object.values(PROJECT_TYPES);
 const isUuid = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v);
-const isMissingFunction = (code: string) => code === "PGRST202" || code === "42883";
+function isMissingFunction(error: { code: string; message: string }, name: string) {
+  if (error.code === "PGRST202") return true;
+  return error.code === "42883" &&
+    (error.message.startsWith(`function public.${name}(`) || error.message.startsWith(`function ${name}(`));
+}
 
 export async function HEAD(request: NextRequest) {
   const gate = await requireLeaveCeo(request);
@@ -76,7 +80,7 @@ export async function POST(request: NextRequest) {
       const result = await gate.admin.rpc("create_leave_project", args);
       if (!result.error) return NextResponse.json({ ok: true, code: result.data }, { status: 201 });
       const { code: errorCode } = result.error;
-      useRpc = !isMissingFunction(errorCode);
+      useRpc = !isMissingFunction(result.error, "create_leave_project");
       if (useRpc) {
         if (errorCode === "23505" || errorCode === "40001" || errorCode === "40P01") continue;
         if (errorCode === "22003") return NextResponse.json({ error: "이 연도와 유형의 프로젝트 번호를 모두 사용했습니다." }, { status: 409 });
@@ -114,7 +118,7 @@ export async function DELETE(request: NextRequest) {
   const { data, error } = await admin.rpc("delete_leave_project", { p_id: id });
   if (!error) return data ? NextResponse.json({ ok: true }) : missing();
   if (error.code === "23503") return linked();
-  if (!isMissingFunction(error.code)) return failed();
+  if (!isMissingFunction(error, "delete_leave_project")) return failed();
 
   const target = await admin.from("hub_projects").select("code, name").eq("id", id).maybeSingle();
   if (target.error) return failed();
@@ -125,8 +129,6 @@ export async function DELETE(request: NextRequest) {
     const noProjectId = isMissingLeaveColumn(ref.error, "project_id");
     if (ref.error && !noProjectId) return failed();
     if (ref.data) return linked();
-    if (!noProjectId) continue;
-
     for (const label of labels) {
       const legacy = await admin.from(table).select("id").eq("project", label).limit(1).maybeSingle();
       if (legacy.error) return failed();

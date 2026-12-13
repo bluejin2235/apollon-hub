@@ -9,7 +9,7 @@ type Sick = {
   id: string; user_id: string; name: string; leave_type: string; start_on: string; end_on: string; days: number;
   annual_days: number | null; sick_days: number | null; sick_pay_ratio: number | null; reason: string | null; yearSickDays: number; hasCert: boolean; sick_approved_at: string | null; id2?: string;
 };
-type Staff = { id: string; name: string; dept: string | null; position: string | null };
+type Staff = { id: string; name: string; dept: string | null; position: string | null; gender: "M" | "F" | null };
 type Settle = {
   name: string; hireDate: string; leaveDate: string | null; asOf: string; annualRemaining: number; carryoverRemaining: number;
   refreshRemaining: number; totalRemaining: number; debt: number; result: string;
@@ -34,6 +34,12 @@ export default function LeaveAdminPage() {
   const [limit, setLimit] = useState(60);
   const [split, setSplit] = useState<Record<string, { a: string; s: string; r: string }>>({});
   const [staff, setStaff] = useState<Staff[]>([]);
+  const [staffError, setStaffError] = useState("");
+  const [staffId, setStaffId] = useState("");
+  const [genderDraft, setGenderDraft] = useState<"M" | "F" | "">("");
+  const [savingGender, setSavingGender] = useState(false);
+  const selectedStaff = staff.find((person) => person.id === staffId);
+  const gender = genderDraft || selectedStaff?.gender || "";
   const [who, setWho] = useState("");
   const [asOf, setAsOf] = useState("");
   const [settle, setSettle] = useState<Settle | null>(null);
@@ -46,13 +52,14 @@ export default function LeaveAdminPage() {
     const [h, s, st] = await Promise.all([
       api<{ holidays: Holiday[] }>("/api/leave/admin/holidays"),
       api<{ sick: Sick[]; limit: number }>("/api/leave/admin/sick"),
-      api<{ staff: Staff[] }>("/api/leave/staff")
+      api<{ staff?: Staff[]; error?: string }>("/api/leave/admin/staff")
     ]);
     if (h.status === 403 || h.status === 401) setDenied(true);
     setHolidays(h.data.holidays ?? []);
     setSick(s.data.sick ?? []);
     setLimit(s.data.limit ?? 60);
     setStaff(st.data.staff ?? []);
+    setStaffError(st.ok ? "" : st.data.error ?? "직원 목록을 불러오지 못했습니다.");
   }, []);
   useEffect(() => { void load(); }, [load]);
 
@@ -98,6 +105,23 @@ export default function LeaveAdminPage() {
     setMsg(r.ok ? `${year}년 올해 할당을 ${manDays}일로 저장했습니다 (직접 입력).` : String(r.data.error ?? "실패"));
   }
 
+  async function saveGender() {
+    if (!selectedStaff || !gender || savingGender) return;
+    setSavingGender(true);
+    try {
+      const r = await send("/api/leave/admin/staff", "PATCH", { userId: selectedStaff.id, gender });
+      setMsg(r.ok ? "성별을 저장했습니다." : String(r.data.error ?? "성별을 저장하지 못했습니다."));
+      if (r.ok) {
+        setStaff((people) => people.map((person) => person.id === selectedStaff.id ? { ...person, gender } : person));
+        setGenderDraft("");
+      }
+    } catch {
+      setMsg("성별 저장 결과를 확인하지 못했습니다.");
+    } finally {
+      setSavingGender(false);
+    }
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex items-baseline gap-3">
@@ -105,6 +129,28 @@ export default function LeaveAdminPage() {
         <Link href="/leave" className="text-xs text-blue-600 underline">← 연차대장</Link>
       </div>
       {msg ? <p className="whitespace-pre-line rounded-lg bg-slate-100 px-3 py-2 text-sm text-slate-700">{msg}</p> : null}
+
+      <section className="rounded-xl border border-slate-200 bg-white p-4">
+        <h2 className="text-sm font-bold">직원 관리</h2>
+        {staffError ? <p role="alert">{staffError}</p> : null}
+        <div className="mt-3 flex flex-wrap items-end gap-2">
+          <label className="grid gap-1 text-sm">직원
+            <select className={input} value={staffId} disabled={savingGender} onChange={(event) => { setStaffId(event.target.value); setGenderDraft(""); }}>
+              <option value="">직원 선택</option>
+              {staff.map((person) => <option key={person.id} value={person.id}>{[person.name, person.dept, person.position].filter(Boolean).join(" · ")}</option>)}
+            </select>
+          </label>
+          <label className="grid gap-1 text-sm">성별
+            <select className={input} value={gender} disabled={!selectedStaff || savingGender} onChange={(event) => setGenderDraft(event.target.value === "M" ? "M" : "F")}>
+              <option value="" disabled>미지정</option>
+              <option value="M">남</option>
+              <option value="F">여</option>
+            </select>
+          </label>
+          <button type="button" onClick={() => void saveGender()} disabled={!selectedStaff || !gender || gender === selectedStaff.gender || savingGender}
+            className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:bg-slate-300">저장</button>
+        </div>
+      </section>
 
       <section className="rounded-xl border border-slate-200 bg-white p-4">
         <h2 className="text-sm font-bold">병가 최종 승인 (병가가 끝난 뒤 본인이 증명서를 올림 → 대표가 증명서 확인 · 대면 상담 → 연차 + 병가로 나눠 승인)</h2>

@@ -25,7 +25,7 @@ const diffDays = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00
 
 type LinkedItem = {
   name: string; startOn?: string; endOn?: string; status: string; project?: string | null; days?: number | null;
-  reason?: string | null; note?: string | null; workNote?: string | null; hours?: number | null;
+  reason?: string | null; note?: string | null; workNote?: string | null; workPlace?: string | null; hours?: number | null;
   previousReportRejectNote?: string | null;
   recognizedHours?: number | null;
   expiresOn?: string | null; annualDays?: number | null; sickDays?: number | null;
@@ -228,6 +228,7 @@ function Inner({ linkedId, linkedTab }: { linkedId: string; linkedTab: string })
         {linkedItem.note ? <div><dt>처리 메모</dt><dd>{linkedItem.note}</dd></div> : null}
         {linkedItem.previousReportRejectNote != null ? <div><dt>이전 보고 반려</dt><dd>{linkedItem.previousReportRejectNote || "반려됨"}</dd></div> : null}
         {linkedItem.workNote ? <div><dt>근무 내용</dt><dd>{linkedItem.workNote}</dd></div> : null}
+        {linkedItem.workPlace ? <div><dt>근무 장소</dt><dd>{linkedItem.workPlace}</dd></div> : null}
         {linkedItem.hours != null ? <div><dt>근무 시간</dt><dd>{linkedItem.recognizedHours == null
           ? `보고 ${linkedItem.hours}시간`
           : linkedItem.hours === linkedItem.recognizedHours ? `인정 ${linkedItem.recognizedHours}시간`

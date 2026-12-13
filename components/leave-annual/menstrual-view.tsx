@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useId, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { addDays } from "@/lib/leave/calc";
-import { isMenstrualDate, MENSTRUAL_LIMIT, MENSTRUAL_PAST_DATE, MENSTRUAL_PORTIONS, type MenstrualPortion } from "@/lib/leave/menstrual";
+import { MENSTRUAL_LIMIT, MENSTRUAL_PORTIONS, type MenstrualPortion } from "@/lib/leave/menstrual";
 import "./menstrual-view.css";
 
 const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
@@ -12,14 +12,12 @@ const PORTIONS = Object.entries(MENSTRUAL_PORTIONS) as [MenstrualPortion, string
 export function MenstrualView({ today, annualRemaining, onBack }: { today: string; annualRemaining: number; onBack: () => void }) {
   const tomorrow = addDays(today, 1);
   const [date, setDate] = useState(today);
-  const [otherDate, setOtherDate] = useState(false);
   const [portion, setPortion] = useState<MenstrualPortion>("full");
   const [usage, setUsage] = useState<{ month: string; remaining: number | null }>();
   const [attempt, setAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<{ id: string; mail: "sent" | "off" | "failed" }>();
-  const dateId = useId();
   const month = date.slice(0, 7);
   const remaining = usage?.month === month ? usage.remaining : undefined;
   const isCurrentMonth = month === today.slice(0, 7);
@@ -28,7 +26,7 @@ export function MenstrualView({ today, annualRemaining, onBack }: { today: strin
     const controller = new AbortController();
     async function load() {
       try {
-        const response = await fetch("/api/leave/requests?" + new URLSearchParams({ menstrualDate: month + "-01" }), { signal: controller.signal });
+        const response = await fetch("/api/leave/requests?" + new URLSearchParams({ menstrualDate: date }), { signal: controller.signal });
         if (!response.ok) throw new Error();
         const data = await response.json() as { remaining: number };
         if (!controller.signal.aborted) setUsage({ month, remaining: data.remaining });
@@ -38,24 +36,15 @@ export function MenstrualView({ today, annualRemaining, onBack }: { today: strin
     }
     void load();
     return () => controller.abort();
-  }, [month, attempt]);
+  }, [date, month, attempt]);
 
   function pickDate(value: string) {
-    if (!isMenstrualDate(value)) return;
-    if (value < today) {
-      setError(MENSTRUAL_PAST_DATE);
-      return;
-    }
     setDate(value);
     setError("");
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (date < today) {
-      setError(MENSTRUAL_PAST_DATE);
-      return;
-    }
     if (saving || remaining !== 1) return;
     setSaving(true);
     setError("");
@@ -109,10 +98,6 @@ export function MenstrualView({ today, annualRemaining, onBack }: { today: strin
               <button className="btn alt" type="button" aria-pressed={date === today} onClick={() => pickDate(today)}>오늘</button>
               <button className="btn alt" type="button" aria-pressed={date === tomorrow} onClick={() => pickDate(tomorrow)}>내일</button>
             </div>
-            <button className="text-link menstrual-date-link" type="button" aria-expanded={otherDate} aria-controls={dateId} onClick={() => setOtherDate(!otherDate)}>다른 날짜 고르기</button>
-            <div id={dateId} hidden={!otherDate}>
-              <input className="field" type="date" aria-label="신청 날짜" min={today} value={date} onChange={(event) => pickDate(event.target.value)} />
-            </div>
           </fieldset>
           <fieldset className="menstrual-field" disabled={saving}>
             <legend className="input-label">시간</legend>
@@ -120,7 +105,7 @@ export function MenstrualView({ today, annualRemaining, onBack }: { today: strin
               {PORTIONS.map(([value, label]) => <button className="btn alt" type="button" key={value} aria-pressed={portion === value} onClick={() => setPortion(value)}>{label}</button>)}
             </div>
           </fieldset>
-          <p className="menstrual-note muted small">한 달에 한 번, 종일 또는 반일로 쓸 수 있습니다. 무급이며 다음 달로 넘어가지 않습니다. 당일에도 신청할 수 있고 증빙은 받지 않습니다.</p>
+          <p className="menstrual-note muted small">오늘 또는 내일에 한해 한 달에 한 번, 종일 또는 반일로 쓸 수 있습니다. 무급이며 다음 달로 넘어가지 않습니다. 증빙은 받지 않습니다.</p>
           {remaining === null ? <button className="text-link menstrual-date-link" type="button" onClick={() => { setUsage(undefined); setAttempt(attempt + 1); }}>잔여 다시 확인</button> : null}
           {error || remaining === 0 ? <p role="alert">{error || MENSTRUAL_LIMIT}</p> : null}
           <div className="menstrual-submit">

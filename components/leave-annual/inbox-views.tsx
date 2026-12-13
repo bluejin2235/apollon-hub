@@ -17,7 +17,7 @@ export type BirthdayItem = Person & { id: string; startOn: string; days: number;
 export type CongratsItem = Person & { id: string; startOn: string; endOn: string; days: number; reason: string };
 export type SickItem = CongratsItem & { leaveType: string; hasCert: boolean };
 export type WeekendReqItem = Person & { id: string; workOn: string; project: string; reason: string };
-export type WeekendRepItem = Person & { id: string; workOn: string; project: string; hours: number | null; note: string; refreshDays: number | null; expiresOn: string | null };
+export type WeekendRepItem = Person & { id: string; workOn: string; project: string; hours: number | null; note: string; workPlace?: string | null; refreshDays: number | null; expiresOn: string | null };
 export type ChangeItem = Person & { id: string; requestId: string; reason: string; requestedAt: string; leaveType: string; startOn: string; endOn: string; days: number };
 export type InboxData = { birthday: BirthdayItem[]; sick: SickItem[]; congrats: CongratsItem[]; weekendRequest: WeekendReqItem[]; weekendReport: WeekendRepItem[]; changes: ChangeItem[] };
 export type InboxTab = Exclude<keyof InboxData, "congrats">;
@@ -274,6 +274,7 @@ export function WeekendReviewView(p: { kind: "request" | "report"; item: Weekend
             {req ? <Row k="사유" v={req.reason} /> : null}
             {rep ? <Row k="보고 근무 시간" v={`${rep.hours ?? 0}시간`} /> : null}
             {rep ? <Row k="업무 내용" v={rep.note} /> : null}
+            {rep?.workPlace ? <Row k="근무 장소" v={rep.workPlace} /> : null}
           </dl>
           {rep ? <>
             <label className="stack input-label">

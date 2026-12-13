@@ -24,6 +24,7 @@ function Wizard() {
   const searchParams = useSearchParams();
   const editId = searchParams.get("edit");
   const [step, setStep] = useState<Step | "menstrual">(!editId && searchParams.get("kind") === "weekend" ? "wform" : "kind");
+  const [menstrualToday, setMenstrualToday] = useState<string | null>(null);
   const [kind, setKind] = useState<AnnualKind>("annual");
   const [start, setStart] = useState<string | null>(null);
   const [end, setEnd] = useState<string | null>(null);
@@ -62,6 +63,23 @@ function Wizard() {
   const editLeave: MyLeave | null = data && editId ? data.mine.find((m) => m.id === editId) ?? null : null;
 
   // 수정으로 들어오면 지금 값을 채워 날짜 화면에서 시작
+  useEffect(() => {
+    if (editId || step !== "kind") return;
+    const controller = new AbortController();
+    async function loadEligibility() {
+      try {
+        const response = await fetch("/api/leave/requests?menstrualEligibility", { signal: controller.signal });
+        if (!response.ok) throw new Error();
+        const { eligible, today } = await response.json() as { eligible: boolean; today: string };
+        if (!controller.signal.aborted) setMenstrualToday(eligible ? today : null);
+      } catch {
+        if (!controller.signal.aborted) setMenstrualToday(null);
+      }
+    }
+    void loadEligibility();
+    return () => controller.abort();
+  }, [editId, step]);
+
   useEffect(() => {
     if (!data || !editId || loadedEdit) return;
     setLoadedEdit(true);
@@ -110,7 +128,7 @@ function Wizard() {
   }, [step, cBirthEvent]);
 
   if (!data) return null;
-  if (step === "menstrual") return <MenstrualView today={data.asOf} annualRemaining={data.balance.remaining} onBack={() => setStep("kind")} />;
+  if (step === "menstrual" && menstrualToday) return <MenstrualView today={menstrualToday} annualRemaining={data.balance.remaining} onBack={() => setStep("kind")} />;
   if (editId && !editLeave && !result) {
     return (
       <p className="card">
@@ -349,7 +367,7 @@ function Wizard() {
   }
   if (step === "wdone" && wResult) return <WeekendDoneView id={wResult.id} mode="request" date={wResult.date} project={wResult.project} svcd={wResult.svcd} reason={wResult.reason} hours={wResult.hours} refresh={null} mail={wResult.mail} />;
   if (step === "short" && start && endEff) return <ShortView kind={kind} startOn={start} endOn={endEff} cost={cost} left={Math.min(before, accLeft ?? before)} onRedo={() => (setStart(null), setEnd(null), setAnchor(null), setStep("date"))} />;
-  if (step === "kind") return <KindView onWeekend={enterWeekend} onMenstrual={() => setStep("menstrual")} onSick={() => { setError(null); setSStart(null); setSEnd(null); setSReason(""); setSPhase("start"); setYm(null); setStep("sform"); }} onPick={pickKind} onBirthday={() => { setError(null); setStep("bday"); }} onCongrats={() => { setError(null); setCRow(null); setStep("cpick"); }} editing={!!editId} />;
+  if (step === "kind") return <KindView onWeekend={enterWeekend} onMenstrual={menstrualToday ? () => setStep("menstrual") : undefined} onSick={() => { setError(null); setSStart(null); setSEnd(null); setSReason(""); setSPhase("start"); setYm(null); setStep("sform"); }} onPick={pickKind} onBirthday={() => { setError(null); setStep("bday"); }} onCongrats={() => { setError(null); setCRow(null); setStep("cpick"); }} editing={!!editId} />;
   if (step === "blocked" && hire) {
     const acc = accruedAt(asOf) ?? 0;
     return <BlockedView data={data} left={Math.max(0, acc - usedAcc)} used={usedAcc} accrued={acc} blockedDate={blockedDate} ym={cur} onMonth={(y, m) => setYm([y, m])} onBack={() => setStep("kind")} />;

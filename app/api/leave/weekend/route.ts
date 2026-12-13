@@ -17,7 +17,7 @@ async function withProject(admin: SupabaseClient, rows: Record<string, unknown>[
     ...Object.fromEntries(COLS.map((column) => [column, record[column]])),
     project: label(record),
     recognized_hours: record.status === "done" ? record.recognized_hours ?? record.hours : null,
-    ...(mine ? { reject_note: record.reject_note, report_reject_note: record.report_reject_note } : {})
+    ...(mine ? { work_place: record.work_place ?? null, reject_note: record.reject_note, report_reject_note: record.report_reject_note } : {})
   }));
 }
 
