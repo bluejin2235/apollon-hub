@@ -2,7 +2,7 @@
 
 // 연차 사용 촉진 화면 (시안: Z:\13 Working\연차대장\UI설계\07_연차촉진). 취업규칙 48조 1항 ①.
 import Link from "next/link";
-import { Icon } from "./base";
+import { Icon, LeaveApplyButton } from "./base";
 import { dateFull, dateShort, fmt, type AnnualOverview } from "@/lib/leave/annual";
 
 export type PromoMode = "jul" | "jan";
@@ -39,7 +39,6 @@ export function PromotionView({ data, mode, onMode }: { data: AnnualOverview; mo
         <Icon name={overdue ? "info" : "calendar"} />
         <div>
           <h2>{overdue ? "기한이 지났어요. 지금 날짜를 골라 신청해 주세요" : `사용 시기를 ${dateShort(deadline)}까지 알려 주세요`}</h2>
-          <p>{mode === "jan" ? "이월 연차는 6월 30일에 소멸해요." : `남은 ${what(mode)}를 쓸 날짜를 정해 주세요.`}</p>
         </div>
       </div>
       <div className="completion-summary">
@@ -79,9 +78,7 @@ export function PromotionView({ data, mode, onMode }: { data: AnnualOverview; mo
             ) : null}
           </dl>
           <div className="rule">
-            <Link className="btn" href="/leave/annual/new">
-              날짜 골라 신청하기
-            </Link>
+            <LeaveApplyButton remaining={data.balance.remaining} />
           </div>
         </div>
       </div>

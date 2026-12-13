@@ -17,17 +17,6 @@ const Title =({ h, p }: { h: string; p?: string }) => (
     </div>
   </div>
 );
-const Rule = ({ icon, h, p }: { icon: "calendar" | "mail"; h: string; p: string }) => (
-  <div className="row" style={{ alignItems: "flex-start", gap: 12 }}>
-    <span className="mark">
-      <Icon name={icon} />
-    </span>
-    <div>
-      <strong>{h}</strong>
-      <p className="muted small">{p}</p>
-    </div>
-  </div>
-);
 
 /* ===== 01 규칙 안내 ===== */
 export function BirthdayRuleView({ data, ruleDate, saving, error, onConfirm, onOther, onBack }: { data: AnnualOverview; ruleDate: string | null; saving: boolean; error: string | null; onConfirm: () => void; onOther: () => void; onBack: () => void }) {
@@ -35,8 +24,8 @@ export function BirthdayRuleView({ data, ruleDate, saving, error, onConfirm, onO
   return (
     <>
       <Steps at={1} names={STEPS} />
-      <Title h="생일 반차를 신청하세요" p={bday ? `등록된 생일은 ${birthdayLabel(bday)}입니다. 올해 바로 확정할 수 있는 날짜를 안내합니다.` : "생일이 등록되지 않았습니다. 관리자에게 알려 주세요."} />
-      <div className="grid split">
+      <Title h="생일 반차를 신청하세요" p={bday ? `등록된 생일은 ${birthdayLabel(bday)}입니다.` : "생일이 등록되지 않았습니다. 관리자에게 알려 주세요."} />
+      <div className="grid">
         <section className="card stack">
           <div className="between">
             <h2>올해 생일 반차</h2>
@@ -51,10 +40,6 @@ export function BirthdayRuleView({ data, ruleDate, saving, error, onConfirm, onO
                   <strong className="accent">0.50일</strong>
                 </div>
               </div>
-              <p className="notice">
-                <Icon name="info" />
-                연차 잔여에서 차감되지 않습니다.
-              </p>
               {error ? <p className="warning small">{error}</p> : null}
               <div className="row">
                 <button className="btn" type="button" disabled={saving} onClick={onConfirm}>
@@ -72,12 +57,6 @@ export function BirthdayRuleView({ data, ruleDate, saving, error, onConfirm, onO
             종류 다시 고르기
           </button>
         </section>
-        <aside className="card stack">
-          <h2>생일 반차 사용 규칙</h2>
-          <Rule icon="calendar" h="생일 당일 오후" p="생일이 근무일이면 당일 오후로 바로 확정됩니다." />
-          <Rule icon="calendar" h="휴무일이면 직전 근무일 오후" p="주말, 공휴일, 전사연휴에 적용됩니다." />
-          <Rule icon="mail" h="다른 날짜는 대표 승인" p="예외 신청은 대표가 승인하면 확정됩니다." />
-        </aside>
       </div>
     </>
   );
@@ -132,7 +111,7 @@ export function BirthdayExceptionView({
       <div className="grid split">
         <section className="card stack">
           <Calendar year={ym[0]} month={ym[1]} onMonth={onMonth} today={data.asOf} holidays={holidayMap(data)} cellFor={cell} select />
-          {ruleDate ? <p className="small muted">{dateFull(ruleDate)} 오후는 규칙 안내 화면에서 바로 신청할 수 있습니다.</p> : null}
+          {ruleDate ? <p className="small muted">{dateFull(ruleDate)} 오후는 이전 화면에서 선택할 수 있습니다.</p> : null}
         </section>
         <aside className="card stack pick-summary">
           <div className="notice">
@@ -233,7 +212,6 @@ export function BirthdayDoneView({ id, date, reason, pending, mail }: { id: stri
         <div className="stack">
           <h2>연차 잔여</h2>
           <div className="rule">
-            <p className="muted small">생일 반차는 별도 혜택으로, 연차 잔여에서 차감되지 않습니다.</p>
             <dl className="facts">
               <div>
                 <dt>연차 차감</dt>

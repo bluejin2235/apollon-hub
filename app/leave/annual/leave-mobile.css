@@ -54,7 +54,7 @@
 .lv .timeline{grid-template-columns:minmax(0,1fr)}
 }
 @media (max-width:768px){
-.lv .staff-balances-table{display:none}
+.lv .ledger-staff .staff-balances-table{display:none}
 .lv .staff-balances-cards{display:grid;gap:0}
 .lv .staff-balances-cards > li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;column-gap:8px;padding:10px 0;border:0;border-bottom:1px solid var(--line);border-radius:0}
 .lv .staff-balances-cards > li:last-child{border-bottom:0}

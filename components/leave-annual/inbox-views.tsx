@@ -237,19 +237,6 @@ export function SickReviewView(p: { item: SickItem; sickDays: string; onSick: (v
             </div>
           </section>
         </div>
-        <aside className="stack">
-          <div className="notice">
-            <Icon name="info" />
-            <div>
-              <strong>취업규칙 제52조 (병가)</strong>
-              <p>연차를 먼저 소진한 후 병가를 사용하는 것이 원칙입니다.</p>
-            </div>
-          </div>
-          <section className="card stack">
-            <h2>최종 승인 후</h2>
-            <p className="muted small">확정된 병가와 연차 일수를 연차대장에 반영하고 본인에게 결과 메일을 보냅니다.</p>
-          </section>
-        </aside>
       </div>
     </>
   );
@@ -282,7 +269,6 @@ export function WeekendReviewView(p: { kind: "request" | "report"; item: Weekend
             {rep ? <Row k="업무 내용" v={rep.note} /> : null}
             {rep ? <Row k="리프레시(자동 계산)" v={fmt(Number(rep.refreshDays ?? 0))} /> : null}
           </dl>
-          {rep ? <p className="small muted">리프레시 일수는 취업규칙 제35조 2항으로 자동 계산된 값이며 대표가 정하지 않습니다.</p> : null}
         </section>
         <DecideBox mail={rep ? "승인하면 리프레시가 부여되고 결과 메일을 보냅니다." : "신청자, 에스브이, 시디, 조직장에게 승인 또는 반려 결과를 보냅니다."} note={p.note} onNote={p.onNote} busy={p.busy} error={p.error} onApprove={p.onApprove} onReject={p.onReject} />
       </div>

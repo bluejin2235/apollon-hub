@@ -3,26 +3,12 @@
 // 병가 화면 (시안: Z:\13 Working\연차대장\UI설계\05_병가). 화면은 자료를 받아 그리기만 한다.
 import Link from "next/link";
 import { useState } from "react";
-import { Calendar, Icon, Mark, type CellView } from "./base";
+import { Calendar, Icon, Mark, Title, type CellView } from "./base";
 import { dateFull, fmt, type AnnualOverview } from "@/lib/leave/annual";
 
 const md = (d: string) => `${+d.slice(5, 7)}월 ${+d.slice(8, 10)}일`;
 const holidayMap = (d: AnnualOverview): Map<string, string | null> => new Map(d.holidays.map((h) => [h.date, h.label]));
 const SICK_KIND: Record<string, string> = { sick_work: "업무 관련", sick_other: "그 외" };
-const POLICY = [
-  "1. 회사는 사원이 업무 외 질병/부상 등으로 병가를 신청하는 경우에는 연간 60일을 초과하지 않는 범위 내에서 병가를 허가할 수 있다. 이 경우 병가기간은 무급이 원칙이나 근로자의 복리후생 증진 차원에서 업무외 질병 혹은 부상이라 하더라도 “수술”(단순미용목적의 수술은 제외) 혹은 1 주일 이상의 장기입원이 필요한 경우에는 근로자가 해당 진단서를 첨부하여 제출하는 경우 회사가 판단하여 병가휴가로 처리할 수 있다.",
-  "2. 질병 혹은 부상의 업무연관성은 사회관념상 통용되는 상식적인 수준에서 판단하며 이와 관련하여 근로자와 회사간의 이견이 있을 경우 질병 혹은 부상의 업무관련성에 대하여 근로자가 적극적으로 입증하여야 한다.",
-  "3. 상해나 질병 등으로 1주 이상 계속 결근 시에는 검진의사의 진단서를 첨부하여야 한다.",
-  "4. 사원이 병가를 신청하는 경우 연차휴가를 먼저 소진한 후 사용하는 것을 원칙으로 한다."
-];
-const Title = ({ h, p }: { h: string; p?: string }) => (
-  <div className="title">
-    <div>
-      <h1>{h}</h1>
-      {p ? <p className="muted">{p}</p> : null}
-    </div>
-  </div>
-);
 const FlowSteps = ({ names, at }: { names: string[]; at: number }) => (
   <div className="steps" aria-label="진행 단계">
     {names.map((n, i) => (
@@ -62,9 +48,9 @@ export function SickFormView(p: {
   };
   return (
     <>
-      <Title h="병가 신청" p="대표에게 먼저 병가가 필요하다고 알린 뒤 신청해 주세요." />
+      <Title h="병가 신청" />
       <FlowSteps names={["종류", "기간", "확인"]} at={0} />
-      <div className="grid split">
+      <div className="grid">
         <form
           className="card stack"
           onSubmit={(e) => {
@@ -117,21 +103,6 @@ export function SickFormView(p: {
             </button>
           </div>
         </form>
-        <aside className="stack">
-          <section className="card stack policy">
-            <h2>취업규칙 제52조 (병가)</h2>
-            {POLICY.map((t) => (
-              <p key={t}>{t}</p>
-            ))}
-          </section>
-          <div className="notice">
-            <Icon name="calendar" />
-            <div>
-              <strong>증명서는 병가가 끝난 뒤 올립니다</strong>
-              <p>병가가 끝난 다음 날 본인에게 증명서 올리기 메일을 보냅니다.</p>
-            </div>
-          </div>
-        </aside>
       </div>
     </>
   );
@@ -139,11 +110,6 @@ export function SickFormView(p: {
 
 /* ===== 02 병가 신청 완료 ===== */
 export function SickDoneView({ id, kind, startOn, endOn, days, reason, mail }: { id: string; kind: string; startOn: string; endOn: string; days: number; reason: string; mail: "sent" | "off" }) {
-  const after = (() => {
-    const d = new Date(`${endOn}T00:00:00Z`);
-    d.setUTCDate(d.getUTCDate() + 1);
-    return md(d.toISOString().slice(0, 10));
-  })();
   const sent = mail === "sent";
   const step = (icon: "check" | "mail", h: string, s: string, ok: boolean, href?: string) => (
     <li key={h}>
@@ -172,6 +138,7 @@ export function SickDoneView({ id, kind, startOn, endOn, days, reason, mail }: {
           {step("mail", "대표에게 신청 확인 메일", sent ? "발송됨" : "연차대장 오픈 뒤 발송 · 미리보기 단계", sent)}
           {step("mail", "본인에게 증명서 요청·결과 메일", sent ? "발송됨 · 메일 보기" : "연차대장 오픈 뒤 발송 · 메일 미리보기", sent, "/leave/annual/mail-preview?" + new URLSearchParams({ kind: "sick", id }))}
         </ol>
+        <p className="small muted">병가가 끝나면 <Link className="text-link" href="/leave/annual/history">내 연차</Link>에서 진단서를 올려 주세요</p>
       </section>
       <section className="completion-summary">
         <div className="stack">
@@ -198,16 +165,6 @@ export function SickDoneView({ id, kind, startOn, endOn, days, reason, mail }: {
             </div>
           </dl>
           <p className="small muted">사유는 본인과 대표만 볼 수 있어요.</p>
-        </div>
-        <div className="stack">
-          <h2>다음 할 일</h2>
-          <div className="notice">
-            <Icon name="calendar" />
-            <div>
-              <strong>병가가 끝나면 증명서를 올려 주세요</strong>
-              <p>병가가 끝난 다음 날인 {after}에 증명서 올리기 메일이 옵니다. 내 내역에서 지난 병가의 증명서도 올릴 수 있어요.</p>
-            </div>
-          </div>
         </div>
       </section>
       <div className="actions">
@@ -290,9 +247,7 @@ export function SickHistory({ items, today, onUpload, uploading, message, embedd
                       <input type="file" hidden accept=".pdf,.jpg,.jpeg,.png" disabled={uploading === s.id} onChange={(e) => onUpload(s.id, e.target.files?.[0])} />
                     </label>
                   </div>
-                ) : (
-                  <p className="muted small">병가가 끝났습니다. 지난 날짜여도 증명서를 올릴 수 있어요.</p>
-                )}
+                ) : null}
                 <div className="actions">
                   <button className={embedded ? "btn full" : "btn"} type="button" aria-expanded={pick === s.id} disabled={uploading === s.id} onClick={() => setPick(pick === s.id ? null : s.id)}>
                     {s.cert_path ? "증명서 다시 올리기" : "증명서 올리기"}

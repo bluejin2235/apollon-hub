@@ -1,6 +1,5 @@
 .lv .ledger-select { width: auto; max-width: 100%; }
 .lv .ledger-controls { flex-wrap: wrap; }
-.lv .ledger-balance-link { color: var(--accent); font-weight: 750; }
 .lv .ledger-staff .staff-balances-table :is(th, td):last-child { background: var(--tint); color: var(--accent); font-weight: 750; }
 .lv .ledger-staff .staff-balance-remaining strong { color: var(--accent); }
 .lv .ledger-staff h2 { scroll-margin-top: 72px; }
@@ -55,3 +54,12 @@
     bottom: -1px;
   }
 }
+
+.lv .leave-rules h2[id] { scroll-margin-top: 72px; }
+.lv .leave-rules .card { min-width: 0; }
+.lv .leave-rules .tablebox { overflow-x: auto; }
+.lv .leave-rules .tablebox table { min-width: 420px; }
+.lv .leave-rules .tablebox :is(th, td) { white-space: normal; vertical-align: top; }
+.lv .leave-rules .tablebox th[scope="row"] { text-align: left; }
+.lv .leave-rules .rules-toc { display: grid; gap: 8px 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); }
+.lv .leave-rules .rules-flow { list-style: decimal; padding-inline-start: 1.5rem; }

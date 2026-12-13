@@ -85,7 +85,7 @@ export type AnnualTeam = {
 
 /* ---------- 표시 ---------- */
 export const fmt = (n: number): string => `${(Number.isFinite(n) ? n : 0).toFixed(2)}일`;
-const WEEK = ["일", "월", "화", "수", "목", "금", "토"];
+export const WEEK = ["일", "월", "화", "수", "목", "금", "토"] as const;
 export const dowOf = (d: string): number => new Date(`${d}T00:00:00Z`).getUTCDay();
 export const dateFull = (d: string): string => `${+d.slice(0, 4)}년 ${+d.slice(5, 7)}월 ${+d.slice(8, 10)}일 ${WEEK[dowOf(d)]}요일`;
 export const dateShort = (d: string): string => `${+d.slice(5, 7)}월 ${+d.slice(8, 10)}일`;
@@ -95,10 +95,10 @@ export const givenName = (full: string): string => (full.length >= 3 ? full.slic
 
 /* ---------- 달력 ---------- */
 export type CalCell = { date: string; day: number; out: boolean; weekend: boolean };
-/** 월요일 시작 달력 칸. month 는 1~12 */
+/** 일요일 시작 달력 칸. month 는 1~12 */
 export function monthGrid(year: number, month: number): CalCell[] {
   const first = `${year}-${String(month).padStart(2, "0")}-01`;
-  const lead = (dowOf(first) + 6) % 7;
+  const lead = dowOf(first);
   const daysIn = new Date(Date.UTC(year, month, 0)).getUTCDate();
   const total = Math.ceil((lead + daysIn) / 7) * 7;
   const cells: CalCell[] = [];
@@ -107,6 +107,12 @@ export function monthGrid(year: number, month: number): CalCell[] {
     cells.push({ date, day: +date.slice(8, 10), out: +date.slice(5, 7) !== month, weekend: isWeekend(date) });
   }
   return cells;
+}
+
+/** 여러 날 이어지는 일정 막대의 각 주 시작 칸과 끝 칸 */
+export function weekBarEdges(date: string, start: string, end: string) {
+  const day = dowOf(date);
+  return { first: date === start || day === 0, last: date === end || day === 6 };
 }
 
 /** 쉴 수 없는 날(주말·공휴일·전사연휴)인가 */

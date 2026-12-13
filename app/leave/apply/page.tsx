@@ -139,8 +139,7 @@ export default function ApplyPage() {
       </section>
 
       <section className="rounded-xl border border-slate-200 bg-white p-4">
-        <h2 className="text-sm font-bold">경조 연차 (본인 또는 동료가 대신 신청 · 승인 없이 바로 확정)</h2>
-        <p className="mt-1 text-xs text-slate-500">경조사일부터 바로 이어서 씁니다. 중간 휴일도 일수에 포함, 1일짜리는 평일일 때만. 배우자 출산 10일은 평일만 세고 3회까지 나누어 쓸 수 있으며 출산일로부터 120일 안에 시작해야 합니다.</p>
+        <h2 className="text-sm font-bold">경조 연차</h2>
         <div className="mt-3 flex flex-wrap items-end gap-2">
           <select className={input} value={forUser} onChange={(e) => setForUser(e.target.value)}>
             <option value="">본인</option>
@@ -161,14 +160,7 @@ export default function ApplyPage() {
       </section>
 
       <section className="rounded-xl border border-slate-200 bg-white p-4">
-        <h2 className="text-sm font-bold">병가 등록 (사유는 본인과 대표만 봅니다 · 연차/병가 나눔은 대표가 정합니다)</h2>
-        <div className="mt-2 rounded-lg bg-slate-50 p-3 text-xs leading-relaxed text-slate-700">
-          <p className="font-semibold">취업규칙 제52조 (병가)</p>
-          <p>1. 회사는 사원이 업무 외 질병/부상 등으로 병가를 신청하는 경우에는 연간 60일을 초과하지 않는 범위 내에서 병가를 허가할 수 있다. 이 경우 병가기간은 무급이 원칙이나 근로자의 복리후생 증진 차원에서 업무외 질병 혹은 부상이라 하더라도 “수술”(단순미용목적의 수술은 제외) 혹은 1 주일 이상의 장기입원이 필요한 경우에는 근로자가 해당 진단서를 첨부하여 제출하는 경우 회사가 판단하여 병가휴가로 처리할 수 있다.</p>
-          <p>2. 질병 혹은 부상의 업무연관성은 사회관념상 통용되는 상식적인 수준에서 판단하며 이와 관련하여 근로자와 회사간의 이견이 있을 경우 질병 혹은 부상의 업무관련성에 대하여 근로자가 적극적으로 입증하여야 한다.</p>
-          <p>3. 상해나 질병 등으로 1주 이상 계속 결근 시에는 검진의사의 진단서를 첨부하여야 한다.</p>
-          <p>4. 사원이 병가를 신청하는 경우 연차휴가를 먼저 소진한 후 사용하는 것을 원칙으로 한다.</p>
-        </div>
+        <h2 className="text-sm font-bold">병가 등록</h2>
         <div className="mt-3 flex flex-wrap items-end gap-2">
           <select className={input} value={sType} onChange={(e) => setSType(e.target.value as LeaveType)}>
             <option value="sick_other">{LEAVE_TYPE_LABEL.sick_other}</option>
@@ -185,7 +177,7 @@ export default function ApplyPage() {
 
       <section className="rounded-xl border border-slate-200 bg-white p-4">
         <h2 className="text-sm font-bold">휴일 근무 (사전 신청 → 대표 승인 → 근무 → 보고 등록 → 대표 승인 → 리프레시 지급)</h2>
-        <p className="mt-1 text-xs leading-relaxed text-slate-600">취업규칙 제35조 2항: 휴일근무는 인정된 근무시간의 1.5배를 리프레시 휴가로 부여한다. 즉, 주말/휴일 근무시간은 휴식시간(식사시간 포함)을 제외하고 4시간이상 근무 시 0.75일, 8시간이상 근무 시 1.5일의 휴가와 그에 준한 임금으로 지급한다.</p>
+        <p className="mt-1 text-xs"><Link className="text-blue-700 underline" href="/leave/annual/rules#refresh">리프레시 규정 보기</Link></p>
         <div className="mt-3 flex flex-wrap items-end gap-2">
           <input type="date" className={input} value={wOn} onChange={(e) => setWOn(e.target.value)} />
           <input className={`${input} w-40`} placeholder="프로젝트" value={wProject} onChange={(e) => setWProject(e.target.value)} />

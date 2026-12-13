@@ -1,13 +1,12 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { dateShort, fmt, LIST_TYPES, type AnnualOverview, type MyLeave, type PublicLeave } from "@/lib/leave/annual";
 import type { LeaveType } from "@/lib/leave/rules";
 import { congratsReason } from "@/lib/leave/congrats";
 import type { LegacyYear } from "@/lib/leave/legacy";
-import { Icon, Mark, Title } from "./base";
-import { displayDays, leaveLabel, leaveResponse, LotBalanceDetail, RulesButton, shortPeriod, TimelineDate, YearSelect } from "./ledger-ui";
+import { LeaveApplyButton, Mark, Title } from "./base";
+import { displayDays, leaveLabel, leaveResponse, LotBalanceDetail, RulesLink, shortPeriod, TimelineDate, YearSelect } from "./ledger-ui";
 import { useLegacyRecords } from "./legacy-views";
 import { MyLeaveDetail } from "./my-leave-detail";
 import type { MySick } from "./sick-views";
@@ -72,7 +71,7 @@ function Balance({ data, year, current, legacy, items, weekend }: { data: Annual
         <div><dt>경조 연차</dt><dd>{fmt(sum("congrats"))} 사용</dd></div>
         <div><dt>생일 반차</dt><dd>{fmt(sum("birthday_half"))} 사용</dd></div>
       </dl></div>
-      <div><RulesButton /></div>
+      <div><RulesLink /></div>
     </section>
   );
 }
@@ -219,7 +218,7 @@ export function MyLeaveView({ data, reload, initialKind, initialItem }: { data: 
   };
   return (
     <>
-      <Title h="내 연차" p={[data.me.name, [data.me.dept, data.me.position].filter(Boolean).join(" ")].filter(Boolean).join(" · ")} right={<Link className="btn" href="/leave/annual/new"><Icon name="plus" />연차 신청</Link>} />
+      <Title h="내 연차" p={[data.me.name, [data.me.dept, data.me.position].filter(Boolean).join(" ")].filter(Boolean).join(" · ")} right={<LeaveApplyButton remaining={data.balance.remaining} />} />
       <div className="grid overview-layout ledger-personal">
         <Balance data={data} year={year} current={current} legacy={legacy} items={annualItems} weekend={source?.weekend ?? []} />
         <section className="stack overview-team ledger-timeline">

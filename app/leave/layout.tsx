@@ -2,6 +2,7 @@
 
 import { ReactNode } from "react";
 import { usePathname } from "next/navigation";
+import Link from "next/link";
 import { PortalAuthChecking } from "@/components/portal/portal-auth-checking";
 import { PortalHeader } from "@/components/portal/portal-header";
 import { signOutAndRedirectToLogin } from "@/lib/auth/logout";
@@ -21,8 +22,11 @@ export default function LeaveLayout({ children }: { children: ReactNode }) {
       <PortalHeader userInfoLine={userInfoLine} onLogout={() => void signOutAndRedirectToLogin()} role={profile?.role} />
       <main className={wide ? "pt-14" : "mx-auto max-w-5xl px-4 pb-16 pt-20 sm:px-6"}>
         {/* 오픈 전 미리보기: 대상이 아니면 화면 자체를 보이지 않는다 (데이터는 서버 API 가 따로 막는다) */}
-        {profile && !LEAVE_DEFAULT_PREVIEW_EMAILS.includes(String(profile.email ?? "").trim().toLowerCase()) ? (
-          <p className="text-sm text-slate-500">연차대장은 준비 중입니다.</p>
+        {profile && pathname !== "/leave/annual/rules" && !LEAVE_DEFAULT_PREVIEW_EMAILS.includes(String(profile.email ?? "").trim().toLowerCase()) ? (
+          <div className="space-y-2">
+            <p className="text-sm text-slate-500">연차대장은 준비 중입니다.</p>
+            <Link className="text-sm underline" href="/leave/annual/rules">연차 규정</Link>
+          </div>
         ) : (
           children
         )}

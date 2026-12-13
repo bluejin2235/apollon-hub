@@ -3,17 +3,17 @@
 // 연차·반차 화면 12장 (시안: Z:\13 Working\연차대장\UI설계\01_연차반차). 화면은 자료를 받아 그리기만 한다.
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Calendar, Icon, Mark, Title, type CellView } from "./base";
+import { Calendar, Icon, LeaveApplyButton, Mark, Title, type CellView } from "./base";
 import {
   KIND_COST,
   KIND_TEXT,
   accrualDates,
   dateFull,
   dateShort,
-  dowOf,
   fmt,
   givenName,
   rangeFull,
+  weekBarEdges,
   type AnnualKind,
   type AnnualOverview,
   type AnnualTeam,
@@ -24,7 +24,7 @@ import {
 import { addDays } from "@/lib/leave/calc";
 import { isWeekend, workdayRange } from "@/lib/leave/rules";
 
-import { LedgerDialog, LotBalanceDetail, RulesButton, YearSelect, displayDays, leaveResponse } from "./ledger-ui";
+import { LedgerDialog, LotBalanceDetail, RulesLink, YearSelect, displayDays, leaveResponse } from "./ledger-ui";
 import { StaffDrawer } from "./staff-drawer";
 
 const holidayMap = (d: AnnualOverview): Map<string, string | null> => new Map(d.holidays.map((h) => [h.date, h.label]));
@@ -250,34 +250,32 @@ export function OverviewView({ data, team, teamError, onRetryTeam, ym, onMonth, 
     const lanes0 = [0, 1].map((ln) => bars.find((it) => it.lane === ln));
     const lanes = lanes0.slice(0, lanes0[1] ? 2 : lanes0[0] ? 1 : 0);
     const hidden = here.filter((it) => it.lane >= 2).sort((a, b) => a.lane - b.lane);
-    const monday = dowOf(c.date) === 1;
-    const sunday = dowOf(c.date) === 0;
     return {
       content: (
         <>
-          {lanes.map((it, ln) =>
-            it ? (
+          {lanes.map((it, ln) => {
+            if (!it) return <span key={`sp${ln}`} className="bar spacer" aria-hidden="true" />;
+            const { first, last } = weekBarEdges(c.date, it.start, it.end);
+            return (
               <button
                 key={it.key}
                 type="button"
-                className={`bar ledger-bar ${it.cls}${c.date === it.start || monday ? " first" : ""}${c.date === it.end || sunday ? " last" : ""}`}
+                className={`bar ledger-bar ${it.cls}${first ? " first" : ""}${last ? " last" : ""}`}
                 title={it.title}
                 aria-label={it.title}
                 aria-haspopup="dialog"
-                tabIndex={c.date === it.start || monday ? 0 : -1}
+                tabIndex={first ? 0 : -1}
                 onClick={() => setDetail(it)}
               >
-                {c.date === it.start || monday ? (
+                {first ? (
                   <span className="bar-label">
                     <i className="dot" aria-hidden="true" />
                     {it.name} {it.cls === "refresh" ? "리프레시" : EVENT_LABEL[it.cls]}
                   </span>
                 ) : null}
               </button>
-            ) : (
-              <span key={`sp${ln}`} className="bar spacer" aria-hidden="true" />
-            )
-          )}
+            );
+          })}
           {hidden.length > 0 ? (
             <button
               type="button"
@@ -300,9 +298,8 @@ export function OverviewView({ data, team, teamError, onRetryTeam, ym, onMonth, 
     <div className="overview">
       <Title h="전사 연차대장" p="전 직원의 연차 일정과 연차 현황을 확인하세요." right={
         <div className="actions ledger-controls">
-          <Link className="badge tint ledger-balance-link" href="/leave/annual/history">남은 연차 {fmt(data.balance.remaining)}</Link>
-          <Link className="btn" href="/leave/annual/new"><Icon name="plus" />연차 신청</Link>
-          <RulesButton />
+          <LeaveApplyButton remaining={data.balance.remaining} />
+          <RulesLink />
         </div>
       } />
       {data.balance.sample ? <p className="notice warn">예시 자료입니다.</p> : null}
@@ -427,12 +424,11 @@ const ART: Record<AnnualKind, ReactNode> = {
     </>
   )
 };
-const KIND_DESC: Record<AnnualKind, string> = { annual: "근무일 하루를 쉬어요.", half_am: "오전 근무 시간에 쉬어요.", half_pm: "오후 근무 시간에 쉬어요." };
 export function KindView({ onPick, onBirthday, onCongrats, onSick, onWeekend, editing }: { onPick: (k: AnnualKind) => void; onBirthday?: () => void; onCongrats?: () => void; onSick?: () => void; onWeekend?: () => void; editing: boolean }) {
   return (
     <>
       <Steps at={0} />
-      <Title h={editing ? "어떤 연차로 바꿀까요?" : "어떤 연차를 신청할까요?"} p="연차 종류에 따라 차감 일수가 달라집니다." right={<RulesButton />} />
+      <Title h={editing ? "어떤 연차로 바꿀까요?" : "어떤 연차를 신청할까요?"} right={<RulesLink />} />
       <div className="grid columns">
         {(["annual", "half_am", "half_pm"] as AnnualKind[]).map((k) => (
           <button key={k} type="button" className="card choice" onClick={() => onPick(k)}>
@@ -443,7 +439,6 @@ export function KindView({ onPick, onBirthday, onCongrats, onSick, onWeekend, ed
             </span>
             <div>
               <h2>{KIND_TEXT[k]}</h2>
-              <p className="muted">{KIND_DESC[k]}</p>
             </div>
             <div className="between">
               <strong className="accent">차감 {fmt(KIND_COST[k])}</strong>
@@ -461,7 +456,6 @@ export function KindView({ onPick, onBirthday, onCongrats, onSick, onWeekend, ed
             </span>
             <div>
               <h2>생일 반차</h2>
-              <p className="muted">생일에 쓰는 별도 반차예요.</p>
             </div>
             <div className="between">
               <strong className="accent">차감 없음</strong>
@@ -479,7 +473,6 @@ export function KindView({ onPick, onBirthday, onCongrats, onSick, onWeekend, ed
             </span>
             <div>
               <h2>휴일 근무</h2>
-              <p className="muted">휴일에 일하고 리프레시를 받아요.</p>
             </div>
             <div className="between">
               <strong className="accent">대표 승인</strong>
@@ -497,7 +490,6 @@ export function KindView({ onPick, onBirthday, onCongrats, onSick, onWeekend, ed
             </span>
             <div>
               <h2>병가</h2>
-              <p className="muted">아파서 쉴 때, 증명서는 끝난 뒤 올려요.</p>
             </div>
             <div className="between">
               <strong className="accent">대표 승인</strong>
@@ -515,7 +507,6 @@ export function KindView({ onPick, onBirthday, onCongrats, onSick, onWeekend, ed
             </span>
             <div>
               <h2>경조 연차</h2>
-              <p className="muted">결혼·출산·사망 등 경조사에 써요.</p>
             </div>
             <div className="between">
               <strong className="accent">차감 없음</strong>
@@ -563,7 +554,6 @@ export function DateView(p: {
       <div className="grid split">
         <section className="card stack">
           <Calendar year={p.ym[0]} month={p.ym[1]} onMonth={p.onMonth} today={data.asOf} holidays={holidayMap(data)} cellFor={cell} select />
-          <p className="small muted">주말과 공휴일은 사용 일수에서 제외됩니다. 휴일·주말과 지난 날짜는 선택할 수 없습니다.</p>
         </section>
         <aside className="card stack pick-summary">
           <span className="badge tint">
@@ -745,7 +735,6 @@ export function MinusView({ kind, startOn, endOn, cost, before, minusDays, agree
               <strong className="big num warning">−{fmt(minusDays)}</strong>
             </div>
           </div>
-          <p className="small muted">입사한 지 1년 미만인 직원은 마이너스 연차를 신청할 수 없습니다.</p>
         </section>
         <div className="card stack">
           <h2>급여 공제 동의</h2>
@@ -803,7 +792,6 @@ export function ConfirmView({ data, kind, startOn, endOn, cost, span, before, ex
               <strong className="big num warning">−{fmt(minusDays)}</strong>
             </div>
           ) : null}
-          {minusDays > 0 ? <p className="small muted">급여 공제에 동의한 시각이 기록됩니다. 마이너스 일수는 급여에서 공제됩니다.</p> : null}
           {error ? <p className="warning">{error}</p> : null}
           <div className="actions">
             <button className="btn alt" type="button" onClick={onBack} disabled={saving}>
@@ -878,7 +866,6 @@ export function DoneView({ kind, startOn, endOn, cost, before, notion, mail, edi
         <div className="title">
           <div>
             <h1>{editing ? "연차 수정이 확정됐어요" : kind === "annual" ? "연차 신청이 확정됐어요" : "반차 신청이 확정됐어요"}</h1>
-            <p className="muted">연차 당일까지 내 내역에서 수정하거나 취소할 수 있습니다.</p>
           </div>
         </div>
       </section>
@@ -1091,7 +1078,6 @@ export function HistoryView({ data, showEmpty, tab, onTab, toast, onCancel, onRe
       <HistoryTabs tab={tab} onTab={onTab} />
       {tab === "future" ? (
         <>
-          <p className="muted history-help">연차 당일까지 직접 수정하거나 취소할 수 있습니다.</p>
           {toast ? (
             <p className="toast" role="status">
               {toast}
@@ -1151,10 +1137,6 @@ export function HistoryView({ data, showEmpty, tab, onTab, toast, onCancel, onRe
         </>
       ) : (
         <>
-          <div className="notice warn">
-            <Icon name="lock" />
-            <p>지난 연차 기록은 대표만 수정할 수 있습니다. 수정이 필요하면 해당 기록에서 대표에게 요청해 주세요.</p>
-          </div>
           {past.length > 0 ? <PastList items={past} onRequest={onRequest} /> : showEmpty ? <p className="card muted" style={{ marginTop: 16 }}>지난 연차가 없습니다.</p> : null}
         </>
       )}

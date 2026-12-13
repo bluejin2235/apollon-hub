@@ -140,8 +140,6 @@ export function MyLeaveDetail({ item, today, ceo, openReport, onRefresh, onClose
       {message ? <p role="status" className="toast">{message}</p> : null}
       {error ? <p role="alert" className="notice warn">{error}</p> : null}
       {changeRequested && !message ? <p className="notice">대표가 수정 요청을 확인하고 있습니다.</p> : null}
-      {canEdit ? <p className="muted small">연차 시작일 당일까지 직접 수정하거나 취소할 수 있어요.</p> : null}
-      {canRequest ? <p className="muted small">지난 연차의 수정 요청은 대표에게 전달됩니다.</p> : null}
       <div className="actions">
         {canEdit ? <button type="button" className="btn alt" onClick={() => { setStart(item.startOn); setEnd(item.endOn); setNeedsConsent(false); setConsent(false); setError(null); setMode(mode === "edit" ? null : "edit"); }} aria-expanded={mode === "edit"}>수정</button> : null}
         {canCancel ? <button type="button" className="btn danger-outline" onClick={() => setMode(mode === "cancel" ? null : "cancel")} aria-expanded={mode === "cancel"}>취소</button> : null}

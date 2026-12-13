@@ -125,14 +125,13 @@ export default function LeaveAdminPage() {
                   <button onClick={() => void saveSplit(x)} disabled={!x.hasCert} className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white disabled:bg-slate-300">{x.sick_approved_at ? "수정 저장" : "최종 승인"}</button>
                 </span>
                 <span className="w-full text-xs text-slate-400">
-                  {x.sick_approved_at ? `승인함: 연차 ${fmtDays(x.annual_days ?? 0)} + 병가 ${fmtDays(x.sick_days ?? 0)}` : x.hasCert ? "증명서가 올라왔습니다 — 확인하고 대면 상담한 뒤 승인하세요 (승인 전까지 그 외 병가는 임시로 전부 연차로 계산, 업무 관련은 연차 0일)" : "아직 승인할 수 없습니다 — 병가가 끝난 뒤 본인이 증명서를 올려야 합니다"}
+                  {x.sick_approved_at ? `승인함: 연차 ${fmtDays(x.annual_days ?? 0)} + 병가 ${fmtDays(x.sick_days ?? 0)}` : x.hasCert ? "증명서가 올라왔습니다 · 확인 대기" : "증명서 첨부 대기"}
                   {x.leave_type === "sick_other" ? ` · 올해 비업무 병가 합 ${x.yearSickDays}일 / 한도 ${limit}일` : ""}
                 </span>
               </li>
             );
           })}
         </ul>
-        <p className="mt-2 text-xs text-slate-400">병가는 취업규칙 52조대로 무급이 원칙이며, 급여 반영은 대표가 사람에게 지시합니다. 노션 통합 캘린더에는 나눈 대로 「연차 n일 + 병가 m일」로 표시됩니다.</p>
       </section>
 
       <section className="rounded-xl border border-slate-200 bg-white p-4">

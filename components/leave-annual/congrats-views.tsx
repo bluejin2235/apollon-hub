@@ -4,7 +4,7 @@
 import Link from "next/link";
 import { Calendar, Icon, Mark, type CellView } from "./base";
 import { Steps } from "./views";
-import { CONGRATS_TABLE, BIRTH_DEADLINE_DAYS, BIRTH_MAX_SPLITS, type CongratsRow } from "@/lib/leave/congrats";
+import { CONGRATS_TABLE, BIRTH_MAX_SPLITS, type CongratsRow } from "@/lib/leave/congrats";
 import { dateFull, type AnnualOverview } from "@/lib/leave/annual";
 
 const holidayMap = (d: AnnualOverview): Map<string, string | null> => new Map(d.holidays.map((h) => [h.date, h.label]));
@@ -25,14 +25,7 @@ export function CongratsPickView({ picked, onPick, onNext }: { picked: CongratsR
   return (
     <>
       <Steps at={0} names={STEPS} />
-      <Title h="경조 연차 종류를 골라 주세요" p="취업규칙 제50조 제2항에 따른 경조 연차 일수입니다." />
-      <div className="notice" style={{ marginBottom: 16 }}>
-        <Icon name="info" />
-        <div className="stack" style={{ gap: 4 }}>
-          <strong>연차에서 차감되지 않습니다</strong>
-          <span>경조 연차는 별도로 사용하며, 신청하면 바로 확정됩니다.</span>
-        </div>
-      </div>
+      <Title h="경조 연차 종류를 골라 주세요" />
       <div className="grid split">
         <section className="card grid" aria-label="경조 연차 일수표">
           <div className="grid leave-tables">
@@ -62,7 +55,6 @@ export function CongratsPickView({ picked, onPick, onNext }: { picked: CongratsR
               </table>
             ))}
           </div>
-          <p className="small muted">1일 연차는 경조사일이 평일일 때 쓸 수 있습니다.</p>
         </section>
         <aside className="card stack pick-summary">
           <h2>선택한 연차</h2>
@@ -118,7 +110,7 @@ export function CongratsDateView({
   return (
     <>
       <Steps at={1} names={STEPS} />
-      <Title h="경조사일을 골라 주세요" p="경조사일부터 정해진 일수만큼 이어서 사용합니다." />
+      <Title h="경조사일을 골라 주세요" />
       <div className="grid split">
         <section className="card stack">
           <Calendar year={ym[0]} month={ym[1]} onMonth={onMonth} today={data.asOf} holidays={holidayMap(data)} cellFor={cell} select />
@@ -244,14 +236,6 @@ export function BirthSpouseView({
               <dd>{deadline ? `${+deadline.slice(0, 4)}년 ${md(deadline)}까지` : "-"}</dd>
             </div>
           </dl>
-          <p className="notice">
-            <Icon name="info" />
-            <span>
-              <strong>평일만 연차 일수로 셉니다</strong>
-              <br />
-              주말과 공휴일은 제외합니다. 출산일로부터 {BIRTH_DEADLINE_DAYS}일 안에 시작할 수 있습니다.
-            </span>
-          </p>
         </section>
         <aside className="card stack pick-summary">
           <h2>배우자 출산 휴가 사용 현황</h2>
@@ -297,7 +281,6 @@ export function CongratsDoneView({ row, startOn, endOn, days, notion, mail }: { 
         <div className="title">
           <div>
             <h1>경조 연차가 확정됐어요</h1>
-            <p className="muted">연차 차감 없이 경조 연차로 등록되었습니다.</p>
           </div>
         </div>
       </section>
@@ -348,10 +331,6 @@ export function CongratsDoneView({ row, startOn, endOn, days, notion, mail }: { 
               <dd>0.00일</dd>
             </div>
           </dl>
-        </div>
-        <div className="stack">
-          <h2>공개 범위</h2>
-          <p>경조 사유와 세부 종류는 본인과 대표만 볼 수 있습니다.</p>
         </div>
       </section>
       <div className="actions">

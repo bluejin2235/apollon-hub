@@ -2,10 +2,12 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { LeaveApplyButton } from "@/components/leave-annual/base";
 import type { LedgerResult, LotView } from "@/lib/leave/calc";
 import { fmtDays } from "@/lib/leave/format";
 
 type Ledger = LedgerResult & { asOf: string; sample: boolean };
+const applyClass = "inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white [&>svg]:size-4 [&>svg]:shrink-0";
 
 const STATUS_STYLE: Record<LotView["status"], string> = {
   사용가능: "bg-emerald-100 text-emerald-700",
@@ -19,11 +21,10 @@ const dday = (asOf: string, exp: string | null): string => {
   return d >= 0 ? `${exp} (D-${d})` : `${exp} (지남)`;
 };
 
-function LotTable({ title, note, lots, asOf }: { title: string; note: string; lots: LotView[]; asOf: string }) {
+function LotTable({ title, lots, asOf }: { title: string; lots: LotView[]; asOf: string }) {
   return (
     <section className="rounded-xl border border-slate-200 bg-white p-4">
       <h2 className="text-sm font-bold text-slate-800">{title}</h2>
-      <p className="mt-0.5 text-xs text-slate-500">{note}</p>
       <div className="mt-3 overflow-x-auto">
         <table className="w-full text-left text-sm">
           <thead className="text-xs text-slate-500">
@@ -66,7 +67,12 @@ export default function LeaveLedgerPage() {
   }, []);
 
   if (err) return <p className="rounded-xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-600">{err}</p>;
-  if (!d) return <p className="text-sm text-slate-400">불러오는 중…</p>;
+  if (!d) return (
+    <div className="space-y-3">
+      <p className="text-sm text-slate-400">불러오는 중…</p>
+      <LeaveApplyButton href="/leave/apply" className={applyClass} />
+    </div>
+  );
 
   const refresh = d.lots.filter((l) => l.kind === "refresh");
   const others = d.lots.filter((l) => l.kind !== "refresh");
@@ -82,7 +88,7 @@ export default function LeaveLedgerPage() {
         <h1 className="text-xl font-bold text-slate-900">연차대장</h1>
         <span className="rounded bg-purple-100 px-2 py-0.5 text-xs text-purple-700">오픈 전 · 대표만 보임</span>
         <Link href="/leave/annual" className="rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white">연차·반차 (새 화면)</Link>
-        <Link href="/leave/apply" className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white">신청하기</Link>
+        <LeaveApplyButton href="/leave/apply" className={applyClass} remaining={d.totalRemaining} />
         <Link href="/leave/admin" className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700">대표 관리</Link>
         <Link href="/leave/projects" className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700">프로젝트 리스트</Link>
         <span className="ml-auto text-xs text-slate-500">기준일 {d.asOf}</span>
@@ -107,13 +113,11 @@ export default function LeaveLedgerPage() {
 
       <LotTable
         title="리프레시 (건별)"
-        note="주말근무 건마다 받은·쓴·남은 일수와 소멸 예정일을 따로 봅니다. 근무 다음 날부터 90일, 지나면 남은 일수는 자동 소멸. 쓸 때는 기한 빠른 건부터 차감합니다."
         lots={refresh}
         asOf={d.asOf}
       />
       <LotTable
         title="이월 · 올해 연차"
-        note="이월분은 다음 해 6월 30일까지 쓰고, 지나면 자동 소멸합니다. 쓸 때는 리프레시 → 이월 → 올해 연차 순서입니다."
         lots={others}
         asOf={d.asOf}
       />

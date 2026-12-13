@@ -4,7 +4,7 @@
 import Link from "next/link";
 import { MobileSubNav } from "@/components/portal/MobileSubNav";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { dateFull, monthGrid, type AnnualOverview, type AnnualTeam, type CalCell } from "@/lib/leave/annual";
+import { WEEK, dateFull, fmt, monthGrid, type AnnualOverview, type AnnualTeam, type CalCell } from "@/lib/leave/annual";
 
 /* ---------- 아이콘 (시안과 같은 선 아이콘) ---------- */
 const P = {
@@ -53,6 +53,19 @@ export const Title = ({ h, p, right }: { h: string; p?: string; right?: ReactNod
     {right}
   </div>
 );
+
+export function LeaveApplyButton({ remaining, href = "/leave/annual/new", className = "btn" }: {
+  remaining?: number | null;
+  href?: string;
+  className?: string;
+}) {
+  return (
+    <Link className={className} href={href}>
+      <Icon name="plus" />
+      <span>연차 신청{remaining != null && <> <span className="max-sm:text-xs">(남은 연차 {fmt(remaining)})</span></>}</span>
+    </Link>
+  );
+}
 
 /* ---------- 자료 (한 번 불러 모든 화면이 나눠 쓴다) ---------- */
 type Ctx = {
@@ -133,10 +146,10 @@ export function AnnualProvider({ children, preset, loadTeam }: { children: (ctx:
 }
 
 /* ---------- 껍데기: 왼쪽 메뉴 + 위 줄 + 본문 ---------- */
-export type NavKey = "overview" | "new" | "history" | "inbox";
-export function Shell({ active, data, crumb, children }: { active: NavKey | null; data: AnnualOverview; crumb: string; children: ReactNode }) {
-  const me = data.me;
-  const isCeo = me.position === "대표";
+export type NavKey = "overview" | "new" | "history" | "inbox" | "rules";
+export function Shell({ active, data, crumb, children }: { active: NavKey | null; data: AnnualOverview | null; crumb: string; children: ReactNode }) {
+  const me = data?.me;
+  const isCeo = me?.position === "대표";
   const [inboxCount, setInboxCount] = useState(0);
   useEffect(() => {
     if (!isCeo || typeof window === "undefined" || window.location.pathname.startsWith("/leave-preview")) return;
@@ -154,7 +167,8 @@ export function Shell({ active, data, crumb, children }: { active: NavKey | null
           { href: "/leave/annual", label: "전사 연차대장", icon: <Icon name="overview" /> },
           { href: "/leave/annual/new", label: "연차 신청", icon: <Icon name="plus" /> },
           { href: "/leave/annual/history", label: "내 연차", icon: <Icon name="list" /> },
-          ...(isCeo ? [{ href: "/leave/annual/inbox", label: inboxCount > 0 ? `승인함 ${inboxCount}` : "승인함", icon: <Icon name="inbox" /> }] : [])
+          ...(isCeo ? [{ href: "/leave/annual/inbox", label: inboxCount > 0 ? `승인함 ${inboxCount}` : "승인함", icon: <Icon name="inbox" /> }] : []),
+          { href: "/leave/annual/rules", label: "연차 규정", icon: <Icon name="file" /> }
         ]}
       />
       <aside className="side">
@@ -174,21 +188,25 @@ export function Shell({ active, data, crumb, children }: { active: NavKey | null
           <Link href="/leave/annual/history" className={active === "history" ? "active" : ""}>
             <Icon name="list" />내 연차
           </Link>
-          {me.position === "대표" ? (
+          {isCeo ? (
             <Link href="/leave/annual/inbox" className={active === "inbox" ? "active" : ""}>
               <Icon name="inbox" />
               승인함
               {inboxCount > 0 ? <span className="badge tint">{inboxCount} 건</span> : null}
             </Link>
           ) : null}
+          <Link href="/leave/annual/rules" className={active === "rules" ? "active" : ""} aria-current={active === "rules" ? "page" : undefined}>
+            <Icon name="file" />
+            연차 규정
+          </Link>
         </nav>
-        <div className="profile">
+        {me ? <div className="profile">
           <span className="avatar">{me.name.slice(0, 1)}</span>
           <div>
             <strong>{me.name}</strong>
             <div className="small muted">{[...new Set([me.dept, me.position].filter(Boolean))].join(" ")}</div>
           </div>
-        </div>
+        </div> : null}
       </aside>
       <div>
         <header className="top">
@@ -196,10 +214,10 @@ export function Shell({ active, data, crumb, children }: { active: NavKey | null
             <span className="muted">연차대장</span>
             {crumb ? <b> &gt; {crumb}</b> : null}
           </div>
-          <span className="row muted small">
+          {data ? <span className="row muted small">
             <Icon name="calendar" />
             {dateFull(data.asOf)}
-          </span>
+          </span> : null}
         </header>
         <main className="content">{children}</main>
       </div>
@@ -247,7 +265,7 @@ export function Calendar({
         </span>
       </div>
       <div className="week">
-        {["월", "화", "수", "목", "금", "토", "일"].map((w) => (
+        {WEEK.map((w) => (
           <span key={w}>{w}</span>
         ))}
       </div>

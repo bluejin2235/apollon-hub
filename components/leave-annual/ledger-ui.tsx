@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { KIND_TEXT, dateShort, fmt } from "@/lib/leave/annual";
-import { POLICY35 } from "./weekend-views";
+import Link from "next/link";
 
 const LABELS: Record<string, string> = {
   ...KIND_TEXT, annual: "연차", half: "반차", sick: "병가", sick_work: "업무상 병가",
@@ -54,34 +54,8 @@ export function LedgerDialog({ title, children, onClose, drawer, compact }: { ti
   );
 }
 
-const POLICIES = [
-  ["연차", "근무일 하루를 쉬어요. 주말과 공휴일은 차감하지 않아요."],
-  ["반차", "오전 또는 오후에 쓰고 연차에서 0.50일을 차감해요."],
-  ["생일 반차", "생일에 쓰는 별도 반차예요. 연차에서 차감하지 않아요."],
-  ["리프레시", "휴일 근무 확인으로 받은 리프레시는 사용기한 내에 쓸 수 있어요."],
-  ["경조 연차", "결혼·출산·사망 등 경조사에 쓰는 연차예요."],
-  ["병가", "병가가 끝나면 증명서를 올리고 대표 확인을 받아요."],
-  ["휴일 근무", POLICY35],
-  ["전년 이월", "전년 이월분은 6월 30일까지 쓸 수 있어요."]
-];
-
-export function RulesButton() {
-  const ref = useRef<HTMLDialogElement>(null);
-  const id = useId();
-  return (
-    <>
-      <button type="button" className="btn alt" aria-haspopup="dialog" onClick={() => ref.current?.showModal()}>연차 규정</button>
-      <dialog ref={ref} className="calendar-dialog" aria-labelledby={id}>
-        <div className="between">
-          <h2 id={id}>연차 규정</h2>
-          <form method="dialog"><button type="submit" className="btn alt">닫기</button></form>
-        </div>
-        <div className="stack ledger-dialog-body">
-          {POLICIES.map(([title, description]) => <section key={title} className="details stack"><h3>{title}</h3><p>{description}</p></section>)}
-        </div>
-      </dialog>
-    </>
-  );
+export function RulesLink() {
+  return <Link className="btn alt" href="/leave/annual/rules">연차 규정</Link>;
 }
 
 export async function leaveResponse<T>(url: string, init?: RequestInit): Promise<T> {

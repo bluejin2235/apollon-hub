@@ -9,7 +9,6 @@ import { dateFull, fmt, type AnnualOverview } from "@/lib/leave/annual";
 
 const md = (d: string) => `${+d.slice(5, 7)}월 ${+d.slice(8, 10)}일`;
 const holidayMap = (d: AnnualOverview): Map<string, string | null> => new Map(d.holidays.map((h) => [h.date, h.label]));
-export const POLICY35 = "취업규칙 제35조 2항: 휴일근무는 인정된 근무시간의 1.5배를 리프레시 휴가로 부여한다. 즉, 주말/휴일 근무시간은 휴식시간(식사시간 포함)을 제외하고 4시간이상 근무 시 0.75일, 8시간이상 근무 시 1.5일의 휴가와 그에 준한 임금으로 지급한다.";
 const STEPS = ["종류", "신청", "확인"];
 const Title = ({ h, p }: { h: string; p?: string }) => (
   <div className="title">
@@ -61,7 +60,7 @@ export function WeekendFormView(p: {
   return (
     <>
       <FlowSteps names={STEPS} at={1} />
-      <Title h="휴일 근무 사전 신청" p="휴일에 근무하기 전에 대표 승인을 요청해 주세요." />
+      <Title h="휴일 근무 사전 신청" />
       <div className="grid split">
         <div className="stack">
           <section className="card stack">
@@ -69,11 +68,6 @@ export function WeekendFormView(p: {
             <p className="small muted">
               <span className="badge tint">신청 가능일</span> 토·일, 법정 공휴일·대체공휴일, 전사연휴
             </p>
-            <p className="small muted">공휴일 기준은 취업규칙 제43조를 따릅니다.</p>
-          </section>
-          <section className="card stack">
-            <h2>리프레시 부여 기준</h2>
-            <p className="policy">「{POLICY35}」</p>
           </section>
         </div>
         <aside className="card stack pick-summary">
@@ -115,13 +109,6 @@ export function WeekendFormView(p: {
             <strong className="small">사유</strong>
             <textarea className="field" value={p.reason} onChange={(e) => p.onReason(e.target.value)} maxLength={300} />
           </label>
-          <div className="notice">
-            <Icon name="mail" />
-            <div>
-              <strong>에스브이·시디·조직장에게 알림</strong>
-              <p>대표가 승인하거나 반려하면 신청자, 에스브이, 시디, 조직장에게 결과 메일을 보냅니다.</p>
-            </div>
-          </div>
           {p.error ? <p className="warning small">{p.error}</p> : null}
           <button className="btn full" type="button" disabled={!p.date || !p.projectId || !p.reason.trim() || p.saving} onClick={p.onSend}>
             {p.saving ? "보내는 중" : "승인 요청 보내기"}
@@ -144,7 +131,7 @@ export function WeekendDoneView({ id, mode, date, project, svcd, reason, hours, 
           <div>
             <span className="badge tint">{ceo ? "기록됨" : "대표 승인 대기"}</span>
             <h1>{request ? (ceo ? "휴일 근무를 기록했어요" : "사전 신청을 보냈어요") : ceo ? "휴일 근무 보고를 기록했어요" : "휴일 근무 보고를 보냈어요"}</h1>
-            <p className="muted">{request ? (ceo ? "대표 본인의 휴일 근무는 승인 없이 기록됩니다." : "대표 승인 대기 중입니다.") : "대표가 보고를 승인하면 리프레시가 자동으로 부여됩니다."}</p>
+            {request && !ceo ? <p className="muted">대표 승인 대기 중입니다.</p> : null}
           </div>
         </div>
       </section>
@@ -169,7 +156,6 @@ export function WeekendDoneView({ id, mode, date, project, svcd, reason, hours, 
             <Mark name="calendar" />
             <div>
               <h3>대표 승인 대기</h3>
-              <span className="muted small">{request ? "승인되면 결과 메일을 보냅니다." : "승인되면 리프레시가 부여됩니다."}</span>
             </div>
           </li>
         </ol>
@@ -207,7 +193,7 @@ export function WeekendDoneView({ id, mode, date, project, svcd, reason, hours, 
         <div className="stack">
           <h2>리프레시</h2>
           <div className="rule">
-            <p className="muted small">{request ? "근무한 다음 날까지 보고를 보내 주세요. 보고가 승인되면 리프레시가 자동 계산되어 부여됩니다." : "대표가 보고를 승인하면 리프레시가 자동으로 부여됩니다."}</p>
+            {request ? <p className="small muted">근무 다음 날까지 <Link className="text-link" href="/leave/annual/history">내 연차</Link>에서 근무 보고를 올려 주세요</p> : null}
             {refresh !== null ? (
               <dl className="facts">
                 <div>
@@ -313,7 +299,6 @@ export function WeekendReportView(p: {
           {tier("4시간 미만", 0, p.hours !== null && p.hours < 4)}
           {tier("4시간 이상 ~ 8시간 미만", 0.75, p.hours !== null && p.hours >= 4 && p.hours < 8)}
           {tier("8시간 이상", 1.5, p.hours !== null && p.hours >= 8)}
-          <p className="small muted">대표가 보고를 승인하면 리프레시가 자동으로 부여됩니다.</p>
         </aside>
       </div>
     </>
@@ -373,15 +358,6 @@ export function WeekendHistory({ items, today, ceo = false, onCancel, onReport, 
               </ol>
             )}
             {w.status === "done" ? <p className="notice"><Icon name="check" />리프레시 {fmt(Number(w.refresh_days ?? 0))} 부여{w.expires_on ? ` · ${md(w.expires_on)}까지 사용` : ""}</p> : null}
-            {canReport && !embedded ? (
-              <div className="notice">
-                <Icon name="info" />
-                <div>
-                  <strong>휴일 근무 보고를 보내 주세요</strong>
-                  <p>근무 다음 날까지 보고가 없으면 본인에게 보고 요청 메일을 보냅니다.</p>
-                </div>
-              </div>
-            ) : null}
             <div className="actions">
               {rejected ? <Link className="btn" href="/leave/annual/new?kind=weekend">다시 신청</Link> : null}
               {canCancel ? (
