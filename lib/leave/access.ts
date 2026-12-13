@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
-import { LEAVE_DEFAULT_PREVIEW_EMAILS } from "./preview";
+import { canAccessLeave, LEAVE_DEFAULT_PREVIEW_EMAILS } from "./preview";
 import { getApiUser, getServiceSupabase } from "@/lib/auth/get-api-user";
 import { SICK_LEDGER_READER } from "./rules";
 
@@ -17,20 +17,25 @@ export function leavePreviewEmails(): string[] {
 }
 
 export function isLeavePreviewEmail(email: string | null | undefined): boolean {
-  return !!email && leavePreviewEmails().includes(email.trim().toLowerCase());
+  return canAccessLeave({ email }, "production", leavePreviewEmails());
+}
+
+export function canAccessLeaveOnServer(user: User): boolean {
+  return canAccessLeave(user, process.env.VERCEL_ENV ?? "", leavePreviewEmails());
 }
 
 export async function requireLeaveUser(
   request: NextRequest,
-  scope?: "ledger"
+  scope?: "ledger" | "ceo"
 ): Promise<{ user: User; admin: SupabaseClient } | { error: NextResponse }> {
+  const ledger = scope === "ledger";
   const user = await getApiUser(request);
-  if (!user) return { error: NextResponse.json({ error: scope ? "로그인이 필요합니다." : "Unauthorized" }, { status: 401 }) };
-  const preview = isLeavePreviewEmail(user.email);
-  if (!preview && !scope) return { error: NextResponse.json({ error: "Forbidden" }, { status: 403 }) };
+  if (!user) return { error: NextResponse.json({ error: ledger ? "로그인이 필요합니다." : "Unauthorized" }, { status: 401 }) };
+  const allowed = scope === "ceo" ? isLeavePreviewEmail(user.email) : canAccessLeaveOnServer(user);
+  if (!allowed && !ledger) return { error: NextResponse.json({ error: "Forbidden" }, { status: 403 }) };
   const admin = getServiceSupabase();
-  if (!admin) return { error: NextResponse.json({ error: scope ? "조회 서비스에 연결하지 못했습니다." : "Server configuration error" }, { status: 500 }) };
-  if (!preview && !(await isSickLedgerReader(admin, user))) {
+  if (!admin) return { error: NextResponse.json({ error: ledger ? "조회 서비스에 연결하지 못했습니다." : "Server configuration error" }, { status: 500 }) };
+  if (!allowed && !(await isSickLedgerReader(admin, user))) {
     return { error: NextResponse.json({ error: "볼 수 있는 권한이 없습니다." }, { status: 403 }) };
   }
   return { user, admin };
@@ -61,7 +66,7 @@ export async function isLeaveCeo(admin: SupabaseClient, user: User): Promise<boo
 export async function requireLeaveCeo(
   request: NextRequest
 ): Promise<{ user: User; admin: SupabaseClient } | { error: NextResponse }> {
-  const gate = await requireLeaveUser(request);
+  const gate = await requireLeaveUser(request, "ceo");
   if ("error" in gate) return gate;
   if (!(await isLeaveCeo(gate.admin, gate.user))) return { error: NextResponse.json({ error: "Forbidden" }, { status: 403 }) };
   return gate;

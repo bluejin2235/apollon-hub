@@ -8,7 +8,7 @@ import { PortalHeader } from "@/components/portal/portal-header";
 import { HubBoardDetailModal } from "@/components/hub/hub-board-detail-modal";
 import { HubPostWriteModal } from "@/components/hub/hub-post-write-modal";
 import { signOutAndRedirectToLogin } from "@/lib/auth/logout";
-import { LEAVE_DEFAULT_PREVIEW_EMAILS } from "@/lib/leave/preview";
+import { canAccessLeave } from "@/lib/leave/preview";
 import { useRequirePortalSession } from "@/lib/auth/use-require-portal-session";
 import { useHasLunaAccess } from "@/lib/luna/use-has-luna-access";
 import { formatPortalHeaderUserInfo } from "@/lib/portal/profile";
@@ -203,7 +203,7 @@ const SERVICES: { label: string; sub: string; icon: string; color: string; href:
   { label: "아슐랭", sub: "Restaurant", icon: "ti-tools-kitchen-2", color: "#D85A30", href: "/restaurants" },
   { label: "문의 게시판", sub: "Issues", icon: "ti-message-report", color: "#4f46e5", href: "/issues" },
   { label: "연차대장", sub: "Leave", icon: "ti-calendar-event", color: "#1D9E75", href: "/leave", previewOnly: true },
-  { label: "프로젝트 코드 관리", sub: "프로젝트", icon: "ti-tags", color: "#7C3AED", href: "/leave/projects", previewOnly: true, projectManagement: true }
+  { label: "프로젝트 코드 관리", sub: "프로젝트", icon: "ti-tags", color: "#7C3AED", href: "/leave/projects", projectManagement: true }
 ];
 
 function weatherIcon(condition: string) {
@@ -229,15 +229,16 @@ export default function ServiceHubPage() {
   const { status, profile } = useRequirePortalSession();
   const [projectManagerId, setProjectManagerId] = useState<string | null>(null);
   const profileId = profile?.id;
-  const leavePreview = LEAVE_DEFAULT_PREVIEW_EMAILS.includes((profile?.email ?? "").trim().toLowerCase());
+  const leaveAccess = canAccessLeave(profile);
+  const projectPreviewAccess = canAccessLeave(profile, "production");
   useEffect(() => {
-    if (!profileId || !leavePreview) return;
+    if (!profileId || !projectPreviewAccess) return;
     const controller = new AbortController();
     void fetch("/api/leave/projects", { method: "HEAD", signal: controller.signal, cache: "no-store" })
       .then((res) => { if (!controller.signal.aborted) setProjectManagerId(res.ok ? profileId : null); })
       .catch(() => { if (!controller.signal.aborted) setProjectManagerId(null); });
     return () => controller.abort();
-  }, [profileId, leavePreview]);
+  }, [profileId, projectPreviewAccess]);
   const lunaAccess = useHasLunaAccess(profile?.id, profile?.role);
 
   const [clock, setClock] = useState(clockStr());
@@ -581,7 +582,7 @@ export default function ServiceHubPage() {
                 </div>
               </Link>
 
-              {SERVICES.filter((s) => (!s.previewOnly || leavePreview) && (!s.projectManagement || projectManagerId === profileId)).map((s) => (
+              {SERVICES.filter((s) => (!s.previewOnly || leaveAccess) && (!s.projectManagement || (projectPreviewAccess && projectManagerId === profileId))).map((s) => (
                 <Link
                   key={s.href}
                   href={s.href}

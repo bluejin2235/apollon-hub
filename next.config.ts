@@ -2,6 +2,10 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   reactStrictMode: false,
+  env: {
+    // 브라우저에서도 빌드 시점의 배포 환경으로 연차대장 노출을 판단한다.
+    LEAVE_CLIENT_VERCEL_ENV: process.env.VERCEL_ENV ?? ""
+  },
   experimental: {
     // 미들웨어가 매칭되는 큰 JSON/기타 본문 대비. 업로드는 matcher 에서 제외.
     middlewareClientMaxBodySize: "220mb"
