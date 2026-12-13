@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { HubNotifications } from "@/components/portal/hub-notifications";
 import { PortalStatsTracker } from "@/components/portal/portal-stats-tracker";
 import { APP_TITLE } from "@/lib/portal/app-title";
@@ -25,7 +26,7 @@ const headerBar = "fixed top-0 left-0 right-0 z-50 w-full border-b border-slate-
 
 function LogoMark() {
   return (
-    <img
+    <Image
       src="/logo.png"
       alt="Apollon Logo"
       width={28}
@@ -78,8 +79,8 @@ export function PortalHeader({
   return (
     <header className={`${headerBar} ${zIndexClass}`}>
       <PortalStatsTracker />
-      <div className={`mx-auto flex h-14 w-full ${maxWidthClass} items-center justify-between gap-4 px-4 sm:px-6`}>
-        <div className="flex min-w-0 items-center gap-3">
+      <div className={`mx-auto flex h-14 w-full ${maxWidthClass} items-center justify-between gap-2 px-4 sm:gap-4 sm:px-6`}>
+        <div className="flex shrink-0 items-center gap-2 whitespace-nowrap sm:gap-3">
           <Link href={homeHref} className="shrink-0" aria-label="허브로 이동">
             <LogoMark />
           </Link>
@@ -92,7 +93,7 @@ export function PortalHeader({
           )}
         </div>
 
-        <div className="flex min-w-0 shrink-0 items-center gap-2 sm:gap-3">
+        <div className="flex min-w-0 items-center gap-2 sm:gap-3 [&>button]:shrink-0 [&>a]:shrink-0">
           <span
             className="min-w-0 max-w-[min(46vw,24rem)] truncate text-xs text-gray-900 sm:max-w-[min(56vw,32rem)] sm:text-sm"
             title={userInfoLine}

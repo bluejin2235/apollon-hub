@@ -235,8 +235,8 @@ export function OverviewView({ data, team, teamError, onRetryTeam, ym, onMonth }
               >
                 {it.dates.has(c.date) && (c.date === it.start || monday) ? (
                   <span className="bar-label">
-                    <span><i className="dot" aria-hidden="true" />{it.name}</span>{" "}
-                    <span className="bar-kind">{it.cls === "refresh" ? "리프레시" : EVENT_LABEL[it.cls]}</span>
+                    <i className="dot" aria-hidden="true" />
+                    {it.name} {it.cls === "refresh" ? "리프레시" : EVENT_LABEL[it.cls]}
                   </span>
                 ) : null}
               </span>

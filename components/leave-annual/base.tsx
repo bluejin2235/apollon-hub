@@ -264,11 +264,14 @@ export function Calendar({
           const isHol = holidays.has(c.date);
           const v = cellFor(c, isHol);
           const cls = ["day", select ? "selcal" : "", c.out ? "out" : "", c.weekend || isHol ? "holiday" : "", c.date === today ? "today" : "", v.cls ?? ""].filter(Boolean).join(" ");
+          const holidayLabel = holidays.get(c.date);
+          const holiday = holidayLabel ? <span className="small">{holidayLabel}</span> : null;
           const inner = (
             <>
               <span className="date">{c.day}</span>
-              {isHol && holidays.get(c.date) ? <span className="small">{holidays.get(c.date)}</span> : null}
+              {select && holiday}
               {v.content}
+              {!select && holiday}
             </>
           );
           return v.onClick ? (
