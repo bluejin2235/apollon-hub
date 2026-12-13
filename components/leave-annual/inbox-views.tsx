@@ -282,7 +282,7 @@ export function WeekendReviewView(p: { kind: "request" | "report"; item: Weekend
               <input className="field" type="number" min={0} max={24} step={0.01} value={input} onChange={(e) => setInput(e.target.value)} disabled={p.busy} aria-invalid={!validHours} />
             </label>
             <p className={validHours ? "small muted" : "warning small"} aria-live="polite">
-              {validHours ? `부여할 리프레시 ${fmt(refreshDaysForHours(recognizedHours))}` : "0~24시간 사이에서 소수 둘째 자리까지 입력해 주세요."}
+              {validHours ? `부여할 리프레시 ${fmt(refreshDaysForHours(recognizedHours, i.workOn))}` : "0~24시간 사이에서 소수 둘째 자리까지 입력해 주세요."}
             </p>
           </> : null}
         </section>

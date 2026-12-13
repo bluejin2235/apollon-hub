@@ -1,6 +1,8 @@
 // 신청·주말근무 규칙 (순수 함수). 기준: 연차대장_기획.md 2·3·4절
 import { addDays, refreshDaysForHours, refreshExpiresOn } from "./calc";
 
+export const LEAVE_REFRESH_12H_FROM = "2026-10-20";
+
 export const SICK_LEDGER_READER = { name: "양진영", dept: "임원", position: "이사", hireDate: "2020-06-11" } as const;
 
 export function weekendCancellation(status: string, workOn: string, today: string, owner: boolean, ceo: boolean) {
@@ -89,5 +91,5 @@ export const bothApproved = (w: { sv_approved_at: string | null; leader_approved
 /** 근무 뒤 기록 → 지급일수·소멸일 */
 export function completeWeekend(workOn: string, hours: number): { refreshDays: number; expiresOn: string } | null {
   if (!Number.isFinite(hours) || hours < 0 || hours > 24) return null;
-  return { refreshDays: refreshDaysForHours(hours), expiresOn: refreshExpiresOn(workOn) };
+  return { refreshDays: refreshDaysForHours(hours, workOn), expiresOn: refreshExpiresOn(workOn) };
 }

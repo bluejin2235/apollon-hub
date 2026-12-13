@@ -31,7 +31,7 @@ const SICK_GUIDE = [
   {
     label: "급여",
     work: <><strong>통상임금의 70%.</strong><br />산재보험으로 70% 이상 보전되면 회사 지급 없음, 70% 미만이면 차액 지급</>,
-    other: <strong>통상임금의 50%</strong>,
+    other: "취업규칙상 무급이 원칙이나, 복리후생 차원에서 해당 기간 통상임금의 50% 지급",
   },
 ];
 const FlowSteps = ({ names, at }: { names: string[]; at: number }) => (

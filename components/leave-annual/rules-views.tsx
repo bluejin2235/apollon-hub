@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { CONGRATS_TABLE } from "@/lib/leave/congrats";
 import { refreshDaysForHours } from "@/lib/leave/calc";
+import { LEAVE_REFRESH_12H_FROM } from "@/lib/leave/rules";
 import { Title } from "./base";
 
 const refreshFlow = [
@@ -24,13 +25,13 @@ const topics = [
   ["applications", "신청·승인 방법"]
 ] as const;
 
-function RulesTable({ label, headers, rows }: { label: string; headers: string[]; rows: string[][] }) {
+function RulesTable({ label, headers, rows }: { label: string; headers: string[]; rows: [string, ...ReactNode[]][] }) {
   return (
     <div className="tablebox" tabIndex={0} role="region" aria-label={label}>
       <table className="staff-balances-table">
         <thead><tr>{headers.map((header) => <th key={header} scope="col">{header}</th>)}</tr></thead>
         <tbody>{rows.map(([first, ...cells]) => (
-          <tr key={first + cells[0]}>
+          <tr key={first}>
             <th scope="row">{first}</th>
             {cells.map((cell, index) => <td key={headers[index + 1]}>{cell}</td>)}
           </tr>
@@ -103,10 +104,10 @@ export function RulesView() {
           ))}
         </ol>
         <RulesTable label="리프레시 부여 일수와 기한" headers={["구분", "기준"]} rows={[
-          ["4시간 미만", `${refreshDaysForHours(3)}일`],
-          ["4시간 이상 8시간 미만", `${refreshDaysForHours(4)}일`],
-          ["8시간 이상 12시간 미만", `${refreshDaysForHours(8)}일`],
-          ["12시간 이상", "2.25일"],
+          ["4시간 미만", `${refreshDaysForHours(3, LEAVE_REFRESH_12H_FROM)}일`],
+          ["4시간 이상 8시간 미만", `${refreshDaysForHours(4, LEAVE_REFRESH_12H_FROM)}일`],
+          ["8시간 이상 12시간 미만", `${refreshDaysForHours(8, LEAVE_REFRESH_12H_FROM)}일`],
+          ["12시간 이상", <>{refreshDaysForHours(12, LEAVE_REFRESH_12H_FROM)}일<br /><span className="small muted">{LEAVE_REFRESH_12H_FROM} 근무부터</span></>],
           ["사용 기한", "휴일 근무 다음 날부터 3개월"],
           ["소멸", "사용 기한이 지난 잔여분은 소멸"]
         ]} />

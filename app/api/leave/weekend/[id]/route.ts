@@ -92,7 +92,7 @@ export async function POST(request: NextRequest, ctx: Ctx) {
     }
     const expiresOn = refreshExpiresOn(String(w.work_on));
     const finish = (hours: number, saveRecognition: boolean) => admin.from("leave_weekend_work").update({
-      status: "done", refresh_days: refreshDaysForHours(hours), expires_on: expiresOn,
+      status: "done", refresh_days: refreshDaysForHours(hours, String(w.work_on)), expires_on: expiresOn,
       ...(saveRecognition ? { recognized_hours: hours } : {})
     }).eq("id", id).eq("status", "reported").select("id").maybeSingle();
     const recognizedHours = requestedHours;
@@ -105,7 +105,7 @@ export async function POST(request: NextRequest, ctx: Ctx) {
     }
     if (result.error) return NextResponse.json({ error: "저장하지 못했습니다." }, { status: 500 });
     if (!result.data) return NextResponse.json({ error: "이미 처리된 보고입니다." }, { status: 409 });
-    const refreshDays = refreshDaysForHours(recognizedHours);
+    const refreshDays = refreshDaysForHours(recognizedHours, String(w.work_on));
     let notion: "created" | "skipped" | "failed" = "skipped";
     if (refreshDays > 0) {
       try {

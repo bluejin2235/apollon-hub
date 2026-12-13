@@ -91,7 +91,9 @@ export async function GET(request: NextRequest) {
           };
         }
         const recognized = row.status === "done" ? row.recognized_hours ?? row.hours ?? null : null;
-        const refresh = recognized == null ? null : refreshDaysForHours(Number(recognized));
+        const refresh = row.status !== "done" ? null : row.refresh_days != null
+          ? Number(row.refresh_days)
+          : recognized == null ? null : refreshDaysForHours(Number(recognized), row.work_on);
         return {
           id: row.id, userId: row.user_id, name: names.get(row.user_id) || "이름 미등록",
           project,

@@ -1,6 +1,8 @@
 // 연차대장 계산 (기준: D:\Dev\hub-leave\연차대장_기획.md 3절). 순수 함수 — DB·시간 의존 없음. 날짜는 모두 한국 날짜 "YYYY-MM-DD".
 // 단위는 0.5일. 부동소수 오차를 피하려고 안쪽 계산은 「0.25일 = 1칸」 정수(q)로 한다.
 
+import { LEAVE_REFRESH_12H_FROM } from "./rules";
+
 export type LotKind = "refresh" | "carryover" | "annual";
 
 const Q = 4; // 1일 = 4칸 (0.25일)
@@ -54,9 +56,9 @@ export function firstYearAllocation(hireDate: string, year: number): number | nu
 }
 
 /* ---------- 리프레시 지급 ---------- */
-/** 휴식 제외 근무시간 → 지급일수. 4시간 미만 0, 4시간 이상 0.75일, 8시간 이상 1.5일, 12시간 이상 2.25일 */
-export function refreshDaysForHours(hours: number): number {
-  if (hours >= 12) return 2.25;
+/** 휴식 제외 근무시간 → 지급일수. 4시간 미만 0, 4시간 이상 0.75일, 8시간 이상 1.5일, 시행일 이후(당일 포함) 12시간 이상 2.25일 */
+export function refreshDaysForHours(hours: number, workOn: string): number {
+  if (hours >= 12 && workOn >= LEAVE_REFRESH_12H_FROM) return 2.25;
   if (hours >= 8) return 1.5;
   if (hours >= 4) return 0.75;
   return 0;

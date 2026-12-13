@@ -38,8 +38,8 @@
 }
 .lv .company-ledger-table tbody { border-bottom: 1px solid var(--line); }
 .lv .company-ledger-table tbody th { font-weight: 750; }
-.lv .company-ledger-weekend thead th:nth-child(2) { width: 21%; }
-.lv .company-ledger-weekend thead th:last-child { width: 16%; }
+.lv .company-ledger-weekend thead th:nth-child(2) { width: 29%; }
+.lv .company-ledger-weekend thead th:last-child { width: calc(24ch + 16px); }
 .lv .company-ledger-sick thead th:nth-child(3) { width: 16%; }
 .lv .company-ledger-sick thead th:nth-child(5) { width: 10%; }
 .lv .company-ledger-sick thead th:nth-child(6) { width: 15%; }
@@ -54,6 +54,11 @@
 .lv .company-ledger-mobile-label { display: none; }
 .lv .company-ledger-date,
 .lv .company-ledger-sick .ledger-link-button { white-space: nowrap; }
+
+@media (min-width: 901px) {
+  .lv .company-ledger-weekend tbody td:nth-child(2) { word-break: keep-all; }
+  .lv .company-ledger-weekend tbody td:nth-child(8) { white-space: nowrap; }
+}
 
 @media (max-width: 900px) {
   .lv .company-ledger-table,
@@ -79,6 +84,7 @@
   .lv .company-ledger-table tbody :is(th, td) { padding: 0; }
   .lv .company-ledger-table tbody th { grid-column: 1 / -1; font-size: 16px; }
   .lv .company-ledger-weekend tbody td:nth-child(2),
+  .lv .company-ledger-weekend tbody td:nth-child(8),
   .lv .company-ledger-sick tbody td:last-child,
   .lv .company-ledger-table .company-ledger-note td { grid-column: 1 / -1; }
   .lv .company-ledger-mobile-label { display: block; color: var(--muted); }
