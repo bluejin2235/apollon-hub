@@ -6,6 +6,7 @@ import { fetchWithTimeout } from "@/components/leave-annual/fetch-timeout";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSubmitLock } from "@/hooks/use-submit-lock";
 import { fmtDays } from "@/lib/leave/format";
+import { isLeaveStaffId } from "@/lib/leave/rules";
 import type { LeaveMailDelivery } from "@/lib/leave/mail";
 
 const mailJobs: Record<string, string> = {
@@ -357,7 +358,7 @@ export default function LeaveAdminView() {
           <label className="grid min-w-0 max-w-full gap-1 text-sm">파트장
             <select className={input} value={partLeader} disabled={!selectedStaff || !partLeaderAvailable || savingPartLeader} onChange={(event) => setPartLeaderDraft(event.target.value)}>
               <option value="">미지정</option>
-              {staff.filter((person) => person.id !== staffId).map((person) => <option key={person.id} value={person.id}>{[person.name, person.dept, person.position].filter(Boolean).join(" · ")}</option>)}
+              {staff.filter((person) => person.id !== staffId && isLeaveStaffId(person.id)).map((person) => <option key={person.id} value={person.id}>{[person.name, person.dept, person.position].filter(Boolean).join(" · ")}</option>)}
             </select>
           </label>
           <button type="button" onClick={() => void savePartLeader()} disabled={!selectedStaff || !partLeaderAvailable || partLeader === (selectedStaff.partLeaderId ?? "") || savingPartLeader}
@@ -431,7 +432,7 @@ export default function LeaveAdminView() {
         <div className="mt-3 flex flex-wrap items-end gap-2">
           <select className={input} value={who} onChange={(e) => setWho(e.target.value)}>
             <option value="">직원 선택</option>
-            {staff.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.position ?? ""})</option>)}
+            {staff.filter((s) => isLeaveStaffId(s.id)).map((s) => <option key={s.id} value={s.id}>{s.name} ({s.position ?? ""})</option>)}
           </select>
           <label className="text-xs text-slate-500">기준일(비우면 퇴사일, 없으면 오늘)<input type="date" className={`${input} ml-1`} value={asOf} onChange={(e) => setAsOf(e.target.value)} /></label>
           <button onClick={() => void runSettle()} disabled={!who} className="min-h-11 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:bg-slate-300">계산</button>
@@ -470,7 +471,7 @@ export default function LeaveAdminView() {
         <div className="mt-3 flex flex-wrap items-end gap-2">
           <select className={input} value={manWho} onChange={(e) => setManWho(e.target.value)}>
             <option value="">직원 고르기</option>
-            {staff.map((s) => <option key={s.id} value={s.id}>{s.name} {s.position}</option>)}
+            {staff.filter((s) => isLeaveStaffId(s.id)).map((s) => <option key={s.id} value={s.id}>{s.name} {s.position}</option>)}
           </select>
           <input className={`${input} w-24`} placeholder="일수" value={manDays} onChange={(e) => setManDays(e.target.value)} />
           <button onClick={() => void saveManual()} disabled={!manWho || manDays === ""} className="min-h-11 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:bg-slate-300">직접 입력 저장</button>

@@ -355,7 +355,7 @@ export function OverviewView({ data, team, teamError, onRetryTeam, ym, onMonth, 
                   {EVENT_LABEL[kind]}
                 </span>
               ))}
-              <span>회색 칸은 휴일 또는 이번 달 외 날짜</span>
+              <span>파란 칸은 휴일 · 회색 칸은 다른 달 날짜</span>
             </div>
           </section>
         {team ? <StaffBalances team={team} current={current} year={year} onYear={setYear} onPerson={setSelected} /> : null}

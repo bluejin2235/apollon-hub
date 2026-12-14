@@ -317,7 +317,7 @@ export function Calendar({
         {monthGrid(year, month).map((c) => {
           const isHol = holidays.has(c.date);
           const v = cellFor(c, isHol);
-          const cls = ["day", select ? "selcal" : "", c.out ? "out" : "", c.weekend || isHol ? "holiday" : "", c.date === today ? "today" : "", v.cls ?? ""].filter(Boolean).join(" ");
+          const cls = ["day", select ? "selcal" : "", c.out ? "out" : "", !c.out && (c.weekend || isHol) ? "holiday" : "", c.date === today ? "today" : "", v.cls ?? ""].filter(Boolean).join(" ");
           const holidayLabel = holidays.get(c.date);
           const holiday = holidayLabel ? <span className="small">{holidayLabel}</span> : null;
           const inner = (
