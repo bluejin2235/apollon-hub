@@ -8,7 +8,7 @@ export function hubMailUrl(path: string): string {
   const deployment = process.env.VERCEL_URL?.trim();
   const host = process.env.VERCEL_ENV === "production"
     ? HUB_PUBLIC_ORIGIN
-    : process.env.VERCEL_BRANCH_URL?.trim() || branchHost || site || deployment || HUB_PUBLIC_ORIGIN;
+    : branchHost || process.env.VERCEL_BRANCH_URL?.trim() || site || deployment || HUB_PUBLIC_ORIGIN;
   return new URL(path, `https://${host.replace(/^https?:\/\//i, "")}`).href;
 }
 

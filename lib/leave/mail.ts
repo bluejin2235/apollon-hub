@@ -1,4 +1,5 @@
 import { isLeaveStaffId } from "./rules";
+import { CHANGE_HALF_LABEL, readChangeTarget } from "./change-request";
 import { loadWeekendApprovals } from "./weekend-approver";
 import { nameMap } from "./names";
 import { kstToday } from "./ledger-db";
@@ -307,22 +308,50 @@ export async function sendChangeResultMail(admin: SupabaseClient, userId: string
   return sendLeaveMail(to, `[연차대장] ${title}`, title, day, body, historyPath(id), "내 연차 내역 보기");
 }
 
-/** 지난 휴가를 고쳐 달라는 요청이 오면 대표에게 알린다 (시안 12). */
+/** 지난 휴가를 고쳐 달라는 요청이 오면 대표에게 알린다 (시안 12). 누가·무엇을·어떻게 바꾸려는지 메일에서 다 보이게 한다. */
 export async function notifyCeoChangeRequest(admin: SupabaseClient, ownerName: string, changeId: string, type: string, startOn: string, endOn: string): Promise<void> {
   if (!leaveMailLive() || type === "menstrual") return;
   const to = await ceoRecipient(admin);
-  const period = startOn === endOn ? fmtMailDate(startOn) : `${fmtMailDate(startOn)} ~ ${fmtMailDate(endOn)}`;
+  const periodOf = (s: string, e: string) => (s === e ? fmtMailDate(s) : `${fmtMailDate(s)} ~ ${fmtMailDate(e)}`);
+  const period = periodOf(startOn, endOn);
+  const { data: change } = await admin.from("leave_change_requests").select("*").eq("id", changeId).maybeSingle();
+  const row = (change ?? {}) as Record<string, unknown>;
+  const target = readChangeTarget(row);
+  const weekend = type === "weekend";
+  const ownerId = typeof row.user_id === "string" ? row.user_id : "";
+  const { data: staff } = ownerId ? await admin.from("leave_staff").select("dept, position").eq("user_id", ownerId).maybeSingle() : { data: null };
+  const who = [ownerName || "이름 미등록", staff?.dept, staff?.position].filter(Boolean).join(" · ");
+  const originalId = String((weekend ? row.weekend_id : row.request_id) ?? "");
+  const { data: original } = originalId
+    ? await admin.from(weekend ? "leave_weekend_work" : "leave_requests").select("*").eq("id", originalId).maybeSingle()
+    : { data: null };
+  const orig = (original ?? {}) as Record<string, unknown>;
+  const oldDays = typeof orig.days === "number" ? orig.days : typeof orig.days === "string" ? Number(orig.days) : null;
+  const oldFacts = weekend
+    ? `${KIND_MAIL.weekend ?? "휴일 근무"} · ${fmtMailDate(startOn)}${typeof orig.hours === "number" ? ` · ${orig.hours}시간` : ""}`
+    : `${KIND_MAIL[type] ?? type} · ${period}${oldDays != null && Number.isFinite(oldDays) ? ` · ${oldDays.toFixed(2)}일` : ""}`;
+  const half = target.newHalf ? CHANGE_HALF_LABEL[target.newHalf] : "";
+  const changeTo = target.requestKind === "cancel"
+    ? "기록 취소"
+    : target.newStartOn ? `${periodOf(target.newStartOn, target.newEndOn ?? target.newStartOn)}${half ? ` · ${half}` : ""}` : "-";
+  const rows: [string, string][] = [
+    ["요청한 사람", who],
+    ["요청 종류", target.requestKind === "cancel" ? "취소" : target.requestKind === "change" ? "날짜 변경" : "수정"],
+    ["기존 기록", oldFacts],
+    ["바꿀 내용", changeTo],
+    ["요청 사유", target.reason.trim() || "-"],
+    ["승인자", to.name || "대표이사"]
+  ];
   await sendLeaveMail(
     to,
     "[연차대장] 휴가·근무 수정 요청이 왔습니다",
     "휴가·근무 수정 요청",
     `${ownerName} 님이 기록의 수정을 요청했습니다`,
-    `<p style="font-size:14px;line-height:1.7;color:#5A5353;margin:0;">${escapeHtml(KIND_MAIL[type] ?? type)} · ${escapeHtml(period)}<br>승인자: ${escapeHtml(to.name || "대표이사")}</p>`,
+    `<table style="width:100%;border-collapse:collapse;">${rows.map(([k, v]) => mailRow(k, v)).join("")}</table>`,
     inboxPath("changes", changeId),
     "처리하기"
   );
 }
-
 
 /* ===== 휴일 근무 메일 (시안 06_휴일근무/08) ===== */
 type WeekendRow = { id: string; user_id: string; work_on: string; project: string | null; sv_id: string | null; cd_id?: string | null; project_id?: string | null; reason?: string | null; hours?: number | null; refresh_days?: number | null; expires_on?: string | null };
