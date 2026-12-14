@@ -324,10 +324,12 @@ export async function loadLedger(admin: SupabaseClient, userId: string, asOf: st
   }
   // 수정 전후에 같은 이월 기준을 적용해 이전 해의 추가 마이너스도 비교한다.
   const comparisonDebt = approval ? buildLedger(lotsUsed, projectedUses, asOf).debt : 0;
-  // 계산용 부여는 장부 표시에만 쓰고, 실제로 부여된 연도와 이미 생긴 월차만 자동 확정한다.
+  // 올해 장부의 계산용 부여도 신청에 사용하고, 다음 해는 실제 부여 전까지 이월 예정으로 판정한다.
+  const currentAnnual = grants.filter((grant) => grant.id === `virtual:${balanceYear}`);
+  const approvalGrants = [...annualGrants, ...currentAnnual];
   function assess(proposal: ApprovalUse, dated: UseInput[], confirmed = false) {
     const eligible = dated.filter((use) => confirmed || (employedAtYearStart(leave, use.date.slice(0, 4)) &&
-      (proposal.firstYear || annualGrants.some((grant) =>
+      (proposal.firstYear || approvalGrants.some((grant) =>
         String(grant.year) === use.date.slice(0, 4) && grant.granted_on <= use.date))));
     const nextUses = projection && !proposal.firstYear ? dated.filter((use) => use.date.startsWith(nextYear)) : [];
     const nextDays = nextUses.reduce((sum, use) => sum + use.days, 0);
@@ -370,9 +372,8 @@ export async function loadLedger(admin: SupabaseClient, userId: string, asOf: st
           settlement = boundary;
         }
       }
-      const granted = annualGrants.some((grant) => String(grant.year) === requestYear && grant.granted_on <= approval.date);
-      // 장부 표시용 가상 부여는 아직 쓸 수 있는 잔여에 넣지 않는다.
-      const availableLots = lotsUsed.filter((lot) => approval.firstYear ||
+      const granted = approvalGrants.some((grant) => String(grant.year) === requestYear && grant.granted_on <= approval.date);
+      const availableLots = lotsUsed.filter((lot) => approval.firstYear || requestYear === balanceYear ||
         !lot.id.startsWith(`g:virtual:${requestYear}`));
       const forecast = requestYear === nextYear ? projection : null;
       const canReceiveGrant = employedAtYearStart(leave, requestYear);

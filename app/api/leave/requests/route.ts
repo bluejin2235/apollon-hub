@@ -7,7 +7,7 @@ import { LEAVE_PAGE_SIZE, leaveYearPage } from "@/lib/leave/annual";
 import { activeLeaveStatus, changeRequestUnavailable, loadOwnChangeResults, validLeaveDate } from "@/lib/leave/edit";
 import { findLeaveOverlap } from "@/lib/leave/request-overlap";
 import { canReadSickLedger, isLeaveCeo, requireLeaveUser, requireOwnLeaveHistoryUser } from "@/lib/leave/access";
-import { isMissingLeaveColumn, kstToday, loadLedger, type AnnualRequestApproval } from "@/lib/leave/ledger-db";
+import { isMissingLeaveColumn, kstToday, loadLedger, loadLedgerHolidays, type AnnualRequestApproval } from "@/lib/leave/ledger-db";
 import { accruedMonthly } from "@/lib/leave/calc";
 import { CERT_BUCKET } from "@/lib/leave/cert";
 import { recalcCarryAfter } from "@/lib/leave/carry";
@@ -177,9 +177,9 @@ export async function POST(request: NextRequest) {
     targetId = forUserId;
   }
 
-  const { data: hol, error: hErr } = await gate.admin.from("leave_holidays").select("holiday_on");
-  if (hErr) return NextResponse.json({ error: "전사연휴를 읽지 못했습니다" }, { status: 500 });
-  const holidays = new Set((hol ?? []).map((h) => String(h.holiday_on)));
+  const holidayRows = await loadLedgerHolidays(gate.admin);
+  if (holidayRows.error) return NextResponse.json({ error: "전사연휴를 읽지 못했습니다" }, { status: 500 });
+  const holidays = new Set((holidayRows.data ?? []).map((h) => String(h.holiday_on)));
 
   let startOn = String(body.startOn ?? "");
   let endOn = String(body.endOn ?? startOn);
@@ -254,7 +254,10 @@ export async function POST(request: NextRequest) {
   let balance: AnnualRequestApproval | null = null;
   if (deducts || type === "sick_other") {
     try {
-      const ledger = await loadLedger(gate.admin, targetId, kstToday(), { approval: { date: startOn, endOn, days, firstYear, singleUse: sickRequest } });
+      const ledger = await loadLedger(gate.admin, targetId, kstToday(), {
+        approval: { date: startOn, endOn, days, firstYear, singleUse: sickRequest },
+        reads: { holidays: Promise.resolve(holidayRows) }
+      });
       if (!ledger?.approval) throw new Error("연차 잔여 확인 불가");
       balance = ledger.approval;
     } catch {
