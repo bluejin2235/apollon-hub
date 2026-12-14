@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { dateShort, fmt, type AnnualOverview, type PublicLeave } from "@/lib/leave/annual";
 import { AUTO_BIRTHDAY_REASON } from "@/lib/leave/birthday";
-import { activeLeaveStatus, activeWeekendStatus } from "@/lib/leave/edit";
+import { activeLeaveStatus, activeWeekendStatus, canRequestChange } from "@/lib/leave/edit";
 import type { MenstrualPortion } from "@/lib/leave/menstrual";
 import { congratsReason } from "@/lib/leave/congrats";
 import type { LegacyResponse, LegacyYear } from "@/lib/leave/legacy";
@@ -291,7 +291,7 @@ export function MyLeaveView({ data, reload, initialKind, initialItem }: { data: 
             </div>
             <div><p>{shortPeriod(item.startOn, item.endOn)}{item.kind === "birthday_half" ? " · 오후 · 연차 차감 없음" : ""}</p>{item.kind === "birthday_half" && item.reason === AUTO_BIRTHDAY_REASON ? <p className="small muted">자동 등록됨</p> : null}{item.days != null ? <strong>{fmt(item.days)}</strong> : null}</div>
           </div>
-          {item.editable ? <div className="actions">
+          {item.editable && ((item.kind !== "birthday_half" && item.startOn >= data.asOf) || canRequestChange(item.status, !!item.weekend)) ? <div className="actions">
             {item.kind !== "birthday_half" && item.startOn >= data.asOf ? <>
               <button type="button" className="btn alt" aria-haspopup="dialog" onClick={() => openDetail(item.id, "edit")}>수정</button>
               <button type="button" className="btn danger-outline" aria-haspopup="dialog" onClick={() => openDetail(item.id, "cancel")}>취소</button>

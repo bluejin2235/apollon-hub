@@ -194,10 +194,10 @@ export async function GET(request: NextRequest) {
   }));
   const reqIds = (ch.data ?? []).flatMap((c) => c.request_id ? [String(c.request_id)] : []);
   const weekendIds = (ch.data ?? []).flatMap((c) => c.weekend_id ? [String(c.weekend_id)] : []);
-  const orig = reqIds.length ? await a.from("leave_requests").select("*").in("id", reqIds) : { data: [] as { id: string; leave_type: string; start_on: string; end_on: string; days: number }[] };
-  const weekendOriginals = weekendIds.length ? await a.from("leave_weekend_work").select("id, work_on").in("id", weekendIds) : null;
+  const orig = reqIds.length ? await a.from("leave_requests").select("*").in("id", reqIds) : { data: [] as { id: string; status: string; leave_type: string; start_on: string; end_on: string; days: number }[] };
+  const weekendOriginals = weekendIds.length ? await a.from("leave_weekend_work").select("id, work_on, status").in("id", weekendIds) : null;
   if (("error" in orig && orig.error) || weekendOriginals?.error) return NextResponse.json({ error: "수정 요청의 원본을 불러오지 못했습니다." }, { status: 500 });
-  const weekendDates = new Map(weekendOriginals?.data?.map((row) => [row.id, row.work_on]));
+  const weekendMap = new Map(weekendOriginals?.data?.map((row) => [row.id, row]));
   const origMap = new Map((orig.data ?? []).map((o) => [String(o.id), o]));
   const uids = [...(negative.data ?? []), ...(bd.data ?? []), ...(sick.data ?? []), ...weekend, ...(ch.data ?? []), ...(congrats.data ?? [])].map((r) => String(r.user_id));
   const names = await nameMap(a, uids);
@@ -212,11 +212,12 @@ export async function GET(request: NextRequest) {
     ...weekendItems(person),
     changes: (ch.data ?? []).map((c) => {
       if (c.weekend_id) {
-        const date = weekendDates.get(c.weekend_id) ?? "";
-        return { id: c.id, requestId: c.weekend_id, ...person(c.user_id), ...readChangeTarget(c), requestedAt: c.created_at, leaveType: "weekend", startOn: date, endOn: date, days: 0 };
+        const work = weekendMap.get(c.weekend_id);
+        const date = work?.work_on ?? "";
+        return { id: c.id, requestId: c.weekend_id, ...person(c.user_id), ...readChangeTarget(c), requestedAt: c.created_at, leaveType: "weekend", originalStatus: work?.status ?? "", startOn: date, endOn: date, days: 0 };
       }
       const o = origMap.get(String(c.request_id));
-      return { id: c.id, requestId: c.request_id, ...person(c.user_id), ...readChangeTarget(c), requestedAt: c.created_at, leaveType: o?.leave_type ?? "annual", startOn: o?.start_on ?? "", endOn: o?.end_on ?? "", days: o?.days ?? 0, portion: o?.menstrual_portion ?? (Number(o?.days) === 1 ? "full" : "am") };
+      return { id: c.id, requestId: c.request_id, ...person(c.user_id), ...readChangeTarget(c), requestedAt: c.created_at, leaveType: o?.leave_type ?? "annual", originalStatus: o?.status ?? "", startOn: o?.start_on ?? "", endOn: o?.end_on ?? "", days: o?.days ?? 0, portion: o?.menstrual_portion ?? (Number(o?.days) === 1 ? "full" : "am") };
     })
   }, { headers });
 }

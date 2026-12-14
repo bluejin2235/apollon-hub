@@ -2,7 +2,7 @@ import { after, NextRequest, NextResponse } from "next/server";
 import { requireLeaveUser } from "@/lib/leave/access";
 import { isMissingLeaveColumn, kstToday } from "@/lib/leave/ledger-db";
 import { notifyCeoChangeRequest } from "@/lib/leave/mail";
-import { activeLeaveStatus, activeWeekendStatus, changeRequestUnavailable } from "@/lib/leave/edit";
+import { canRequestChange, changeRequestUnavailable } from "@/lib/leave/edit";
 import { CHANGE_DATE_COLUMNS, changeHalfFor, changeReasonWithDates, validateChangeDates, type ChangeHalf } from "@/lib/leave/change-request";
 
 export const runtime = "nodejs";
@@ -30,7 +30,7 @@ export async function POST(request: NextRequest) {
   const { data: cur, error: readError } = await gate.admin.from(weekend ? "leave_weekend_work" : "leave_requests")
     .select("*").eq("id", id).eq("user_id", gate.user.id).maybeSingle();
   if (readError) return NextResponse.json({ error: "원본 기록을 확인하지 못했습니다." }, { status: 500 });
-  if (!cur || !(weekend ? activeWeekendStatus(cur.status) : activeLeaveStatus(cur.status))) {
+  if (!cur || !canRequestChange(cur.status, weekend)) {
     return NextResponse.json({ error: "수정 요청할 기록을 찾지 못했습니다." }, { status: 404 });
   }
   const startOn = weekend ? cur.work_on : cur.start_on;

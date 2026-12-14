@@ -2,6 +2,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 export const activeLeaveStatus = (status: string) => status === "confirmed" || status === "requested";
 export const activeWeekendStatus = (status: string) => ["requested", "approved", "reported", "done"].includes(status);
+export const canRequestChange = (status: string | undefined, weekend: boolean) =>
+  weekend ? status === "approved" || status === "reported" || status === "done" : status === "confirmed";
 
 export function validLeaveDate(value: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith("0000-")) return false;

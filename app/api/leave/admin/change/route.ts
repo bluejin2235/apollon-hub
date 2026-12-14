@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireLeaveCeo } from "@/lib/leave/access";
 import { isLeaveMailPreview, sendChangeResultMail } from "@/lib/leave/mail";
-import { activeLeaveStatus, activeWeekendStatus } from "@/lib/leave/edit";
+import { canRequestChange } from "@/lib/leave/edit";
 import { changeWeekend } from "@/lib/leave/weekend-edit";
 import { changeHalfFor, readChangeTarget, shiftChangeEnd, validateChangeDates, type ChangeResult } from "@/lib/leave/change-request";
 import { cancelLeave, editLeave } from "@/lib/leave/request-edit";
@@ -44,6 +44,10 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "직원이 선택한 요청 구분을 확인해 주세요." }, { status: 400 });
   }
   if (!orig && result !== "rejected") return NextResponse.json({ error: "원본 기록을 찾지 못했습니다." }, { status: 404 });
+  if (result !== "rejected" && !canRequestChange(orig.status, !!cur.weekend_id) &&
+      !(result === "cancelled" && orig.status === "cancelled")) {
+    return NextResponse.json({ error: "확정된 휴가나 승인된 휴일 근무의 요청만 승인할 수 있습니다." }, { status: 409 });
+  }
   const type = cur.weekend_id ? "weekend" : String(orig?.leave_type ?? "");
   const originalHalf = changeHalfFor(type, orig?.menstrual_portion ?? (Number(orig?.days) === 1 ? "full" : "am"));
   const newStartOn = String(b.newStartOn ?? target.newStartOn ?? "");
@@ -69,9 +73,8 @@ export async function POST(request: NextRequest) {
     const birthday = !cur.weekend_id && orig?.leave_type === "birthday_half";
     if (birthday && result !== "rejected") {
       const cancel = result === "cancelled";
-      const alreadyApplied = cancel ? orig.status === "cancelled" : orig.start_on === newStartOn && activeLeaveStatus(orig.status);
+      const alreadyApplied = cancel ? orig.status === "cancelled" : orig.start_on === newStartOn;
       if (!alreadyApplied) {
-        if (!activeLeaveStatus(orig.status)) return NextResponse.json({ error: "수정할 생일 반차를 찾지 못했습니다." }, { status: 404 });
         if (!cancel) {
           if (newStartOn.slice(0, 4) !== orig.start_on.slice(0, 4)) {
             return NextResponse.json({ error: "원래 사용일과 같은 해의 날짜를 선택해 주세요." }, { status: 400 });
@@ -103,7 +106,7 @@ export async function POST(request: NextRequest) {
       }
     } else if (cur.weekend_id && result !== "rejected") {
       const cancel = result === "cancelled";
-      const alreadyApplied = cancel ? orig.status === "cancelled" : orig.work_on === newStartOn && activeWeekendStatus(orig.status);
+      const alreadyApplied = cancel ? orig.status === "cancelled" : orig.work_on === newStartOn;
       if (!alreadyApplied) {
         const saved = await changeWeekend(gate.admin, gate.user.id, true, cur.weekend_id, { startOn: newStartOn }, cancel, id);
         if (!saved.ok) return saved;
@@ -112,11 +115,11 @@ export async function POST(request: NextRequest) {
       const saved = await cancelLeave(gate.admin, gate.user, true, cur.request_id, id);
       if (!saved.ok) return saved;
     } else if (result === "changed") {
-      const alreadyApplied = activeLeaveStatus(orig.status) && orig.start_on === newStartOn && orig.end_on === newEndOn &&
+      const alreadyApplied = orig.start_on === newStartOn && orig.end_on === newEndOn &&
         orig.leave_type === halfType && (type !== "menstrual" || newHalf === originalHalf);
       if (!alreadyApplied) {
         const saved = await editLeave(gate.admin, gate.user, true, cur.request_id, {
-          leaveType: halfType, startOn: newStartOn, endOn: newEndOn, negativeConsent: true,
+          leaveType: halfType, startOn: newStartOn, endOn: newEndOn,
           ...(type === "menstrual" ? { portion: newHalf } : {}),
           ...(type === "congrats" && (target.newEndOn || b.newEndOn != null) ? { requestedEndOn: newEndOn } : {})
         }, id);

@@ -135,10 +135,7 @@ export function WeekendFormView(p: {
 /* ===== 02·04 완료 (사전 신청 / 보고) ===== */
 export function WeekendDoneView({ id, mode, date, project, svcd, reason, hours, refresh, mailPreview, mailSent, ceo }: { id: string; mode: "request" | "report"; date: string; project: string; svcd: string; reason: string; hours: number | null; refresh: number | null; mailPreview: boolean; mailSent: boolean; ceo?: boolean }) {
   const request = mode === "request";
-  const testMailSent = mailPreview && mailSent;
-  const mailStatus = mailPreview
-    ? (testMailSent ? "시험 메일 발송됨" : "메일 발송 안 됨")
-    : "연차대장 오픈 뒤 발송 · 메일 미리보기";
+  const mailStatus = mailSent ? (mailPreview ? "시험 메일 발송됨" : "메일 발송됨") : "메일 발송 안 됨";
   const [saved, setSaved] = useState<MyWeekend | null>(null);
   const savedItem = saved?.id === id ? saved : null;
   const approvalStatus = savedItem ? weekendApprovalStatus(savedItem) : "";
@@ -176,10 +173,10 @@ export function WeekendDoneView({ id, mode, date, project, svcd, reason, hours, 
             </div>
           </li>
           <li>
-            <Mark name="mail" tone={testMailSent ? "good" : "warn"} />
+            <Mark name="mail" tone={mailSent ? "good" : "warn"} />
             <div>
               <h3>{request ? "팀장·파트장·SV·대표이사 알림" : "보고 승인자에게 알림"}</h3>
-              <span className={`${testMailSent ? "success" : "warning"} small`}><Link className="text-link" href={"/leave/annual/mail-preview?" + new URLSearchParams({ kind: "weekend", id })}>{mailStatus}</Link></span>
+              <span className={`${mailSent ? "success" : "warning"} small`}><Link className="text-link" href={"/leave/annual/mail-preview?" + new URLSearchParams({ kind: "weekend", id })}>{mailStatus}</Link></span>
             </div>
           </li>
           <li>
@@ -239,7 +236,7 @@ export function WeekendDoneView({ id, mode, date, project, svcd, reason, hours, 
         <Link className="btn alt" href="/leave/annual">
           전사 연차대장
         </Link>
-        <Link className="btn" href="/leave/annual/history">
+        <Link className="btn" href={"/leave/annual/history?" + new URLSearchParams({ id })}>
           내 내역 보기
         </Link>
       </div>

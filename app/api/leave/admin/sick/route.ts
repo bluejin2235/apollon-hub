@@ -75,7 +75,8 @@ export async function PATCH(request: NextRequest) {
   const ratio = body.payRatio === undefined ? defaultRatio : Number(body.payRatio);
   if (!Number.isFinite(ratio) || ratio < 0 || ratio > 1) return NextResponse.json({ error: "급여 비율은 0~1" }, { status: 400 });
 
-  const approval = gate.admin.from("leave_requests").update({ annual_days: annual, sick_days: sick, sick_pay_ratio: ratio, ...(r.sick_approved_at ? {} : { sick_approved_at: new Date().toISOString() }) }).eq("id", id).eq("status", "confirmed");
+  const approval = gate.admin.from("leave_requests").update({ annual_days: annual, sick_days: sick, sick_pay_ratio: ratio, ...(r.sick_approved_at ? {} : { sick_approved_at: new Date().toISOString() }) })
+    .eq("id", id).eq("status", "confirmed").eq("start_on", r.start_on).eq("end_on", r.end_on).eq("cert_path", r.cert_path);
   if (!r.sick_approved_at) approval.is("sick_approved_at", null);
   const { data: approved, error } = await approval.select("id").maybeSingle();
   if (error) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });

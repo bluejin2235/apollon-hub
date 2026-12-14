@@ -7,6 +7,7 @@ import { useState, type ReactNode } from "react";
 import { refreshDaysForHours } from "@/lib/leave/calc";
 import { WEEKEND_RECOGNITION_NOTICE } from "./weekend-views";
 import { Calendar, Icon, Mark, type CellView } from "./base";
+import { canRequestChange } from "@/lib/leave/edit";
 import { canChangeHalf, CHANGE_HALF_LABEL, type ChangeHalf, type ChangeResult, type ChangeTarget } from "@/lib/leave/change-request";
 import { dateFull, fmt, rangeFull, type AnnualOverview } from "@/lib/leave/annual";
 
@@ -22,7 +23,7 @@ export type SickItem = CongratsItem & { leaveType: string; hasCert: boolean; ove
 type WeekendStage = { stage?: "pre" | "first" | "final"; stageLabel?: string; approverName?: string };
 export type WeekendReqItem = Person & WeekendStage & { id: string; workOn: string; project: string; reason: string };
 export type WeekendRepItem = Person & WeekendStage & { id: string; workOn: string; project: string; hours: number | null; note: string; workPlace?: string | null; refreshDays: number | null; expiresOn: string | null };
-export type ChangeItem = Person & { id: string; requestId: string; reason: string; requestedAt: string; leaveType: string; startOn: string; endOn: string; days: number; portion?: ChangeHalf } & ChangeTarget;
+export type ChangeItem = Person & { id: string; requestId: string; originalStatus: string; reason: string; requestedAt: string; leaveType: string; startOn: string; endOn: string; days: number; portion?: ChangeHalf } & ChangeTarget;
 export type InboxData = { negative: NegativeItem[]; birthday: BirthdayItem[]; sick: SickItem[]; congrats: CongratsItem[]; weekendRequest: WeekendReqItem[]; weekendReport: WeekendRepItem[]; changes: ChangeItem[] };
 export const WEEKEND_TABS = ["weekendRequest", "weekendReport"] as const;
 export type InboxTab = Exclude<keyof InboxData, "congrats">;
@@ -312,6 +313,7 @@ export function ChangeReviewView(p: { item: ChangeItem; data: AnnualOverview; ym
   const i = p.item;
   const cancel = i.requestKind === "cancel";
   const weekend = i.leaveType === "weekend";
+  const eligible = canRequestChange(i.originalStatus, weekend);
   const birthday = i.leaveType === "birthday_half";
   const multiple = i.leaveType === "annual" || i.leaveType.startsWith("sick") ||
     (i.leaveType === "congrats" && (i.startOn !== i.endOn || i.newStartOn !== i.newEndOn));
@@ -355,10 +357,10 @@ export function ChangeReviewView(p: { item: ChangeItem; data: AnnualOverview; ym
           <h2>승인 또는 반려</h2>
           <p className="small muted">처리 결과를 신청자에게 알립니다.</p>
           <div className="actions">
-            <button className="btn" type="button" disabled={p.busy || (!cancel && (!p.start || !p.end || p.end < p.start))} onClick={() => p.onSubmit(cancel ? "cancelled" : "changed")}>
+            <button className="btn" type="button" disabled={p.busy || !(eligible || (cancel && i.originalStatus === "cancelled")) || (!cancel && (!p.start || !p.end || p.end < p.start))} onClick={() => p.onSubmit(cancel ? "cancelled" : "changed")}>
               {cancel ? "취소 승인" : "승인"}
             </button>
-            {!i.requestKind ? <button className="btn danger-outline" type="button" disabled={p.busy} onClick={() => p.onSubmit("cancelled")}>기록 취소 승인</button> : null}
+            {!i.requestKind ? <button className="btn danger-outline" type="button" disabled={p.busy || !(eligible || i.originalStatus === "cancelled")} onClick={() => p.onSubmit("cancelled")}>기록 취소 승인</button> : null}
           </div>
           <form className="stack" onSubmit={(event) => { event.preventDefault(); if (!p.busy && p.note.trim()) p.onSubmit("rejected"); }}>
             <label className="stack input-label">반려 사유

@@ -3,6 +3,7 @@
 import { useSubmitLock } from "@/hooks/use-submit-lock";
 import { useState } from "react";
 import { AUTO_BIRTHDAY_REASON } from "@/lib/leave/birthday";
+import { canRequestChange } from "@/lib/leave/edit";
 import { canChangeHalf, changeHalfFor, CHANGE_HALF_LABEL, shiftChangeEnd, type ChangeHalf } from "@/lib/leave/change-request";
 import { rangeFull } from "@/lib/leave/annual";
 import { MENSTRUAL_PORTIONS, type MenstrualPortion } from "@/lib/leave/menstrual";
@@ -68,7 +69,7 @@ export function MyLeaveDetail({ item, today, initialMode, openReport, onRefresh,
   const canEdit = item.editable && upcoming && !birthday;
   const canCancel = canEdit;
   const changeRequested = item.changeRequested;
-  const canRequest = item.editable && (birthday || !upcoming) && !changeRequested;
+  const canRequest = canRequestChange(item.status, !!item.weekend) && (birthday || !upcoming) && !changeRequested;
   const multipleDays = item.kind === "annual" || !!item.sick;
   const requestRange = multipleDays || (item.kind === "congrats" && item.startOn !== item.endOn);
   const weekendUrl = "/api/leave/weekend/" + encodeURIComponent(item.id);

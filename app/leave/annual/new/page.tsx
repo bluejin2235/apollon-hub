@@ -11,7 +11,7 @@ import { ProcessCard } from "@/components/leave-annual/process-card";
 import { MenstrualView } from "@/components/leave-annual/menstrual-view";
 import { BirthSpouseView, CongratsDateView, CongratsPickView } from "@/components/leave-annual/congrats-views";
 import { SickFormView } from "@/components/leave-annual/sick-views";
-import { WeekendFormView, type ProjectRow } from "@/components/leave-annual/weekend-views";
+import { WeekendDoneView, WeekendFormView, type ProjectRow } from "@/components/leave-annual/weekend-views";
 import { isWeekend } from "@/lib/leave/rules";
 import { BIRTH_DEADLINE_DAYS, congratsPlan, type CongratsRow } from "@/lib/leave/congrats";
 import { addDays, accruedMonthly } from "@/lib/leave/calc";
@@ -52,6 +52,7 @@ function Wizard({ editId, weekend }: { editId: string | null; weekend: boolean }
   const [wProjectId, setWProjectId] = useState("");
   const [wHours, setWHours] = useState("");
   const [wReason, setWReason] = useState("");
+  const [wResult, setWResult] = useState<{ id: string; mailPreview: boolean; mailSent: boolean } | null>(null);
   useCrumb(step === "menstrual" ? "생리 휴가 신청" : CRUMB[step]);
 
   const holidays = useMemo(() => new Set((data?.holidays ?? []).map((h) => h.date)), [data]);
@@ -343,9 +344,13 @@ function Wizard({ editId, weekend }: { editId: string | null; weekend: boolean }
   async function sendWeekend() {
     if (!wDate) return;
     const res = await fetch("/api/leave/weekend", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ workOn: wDate, reason: wReason.trim(), projectId: wProjectId }) });
-    const d = (await res.json().catch(() => ({}))) as { id?: string; error?: string };
-    if (!res.ok) return setError(d.error ?? "신청하지 못했습니다");
-    finish(d.id);
+    const d = (await res.json().catch(() => ({}))) as { id?: string; error?: string; mailPreview?: boolean; mailSent?: boolean };
+    if (!res.ok || !d.id) return setError(d.error ?? "신청하지 못했습니다");
+    setWResult({ id: d.id, mailPreview: d.mailPreview === true, mailSent: d.mailSent === true });
+  }
+  if (wResult && wDate) {
+    return <WeekendDoneView {...wResult} mode="request" date={wDate} project="" svcd="" reason={wReason.trim()}
+      hours={wHours ? Number(wHours) : null} refresh={null} />;
   }
   if (step === "wform") {
     return (

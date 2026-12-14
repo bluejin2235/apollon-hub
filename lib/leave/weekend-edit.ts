@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
-import { activeWeekendStatus, changeRequestUnavailable, validLeaveDate } from "./edit";
+import { activeWeekendStatus, canRequestChange, changeRequestUnavailable, validLeaveDate } from "./edit";
 import { refreshDaysForHours, refreshExpiresOn } from "./calc";
 import { recalcCarryAfter } from "./carry";
 import { isMissingLeaveColumn, kstToday } from "./ledger-db";
@@ -14,6 +14,7 @@ export async function changeWeekend(admin: SupabaseClient, actor: string, ceo: b
   const today = kstToday();
   if (!ceo && (row.user_id !== actor || row.work_on < today)) return NextResponse.json({ error: "본인의 오늘 이후 근무만 직접 수정하거나 취소할 수 있습니다." }, { status: 403 });
   if (row.work_on < today || changeRequestId) {
+    if (!canRequestChange(row.status, true)) return NextResponse.json({ error: "승인된 휴일 근무의 요청만 처리할 수 있습니다." }, { status: 409 });
     const query = admin.from("leave_change_requests").select("id").eq("weekend_id", id).eq("user_id", row.user_id).eq("status", "open");
     if (changeRequestId) query.eq("id", changeRequestId);
     const pending = await query.maybeSingle();
