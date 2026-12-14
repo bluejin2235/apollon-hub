@@ -107,9 +107,15 @@ export async function buildAnnualPersonal(admin: SupabaseClient, userId: string,
       companyHolidayUsed.carry += carry;
       companyHolidayUsed.grant += grant;
     }
-    if (carry > 0 || grant > 0) {
+    if (refresh > 0 || carry > 0 || grant > 0) {
       const debits = holiday ? holidayDebits : requestDebits;
-      debits[use.id.slice(2)] = { refresh, carry, grant };
+      const id = use.id.slice(2);
+      const previous = debits[id];
+      debits[id] = {
+        refresh: (previous?.refresh ?? 0) + refresh,
+        carry: (previous?.carry ?? 0) + carry,
+        grant: (previous?.grant ?? 0) + grant
+      };
     }
   }
   const previousYearAdvance = { carry: 0, grant: 0, refresh: 0 };

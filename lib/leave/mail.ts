@@ -163,7 +163,7 @@ const mailRow = (k: string, v: string): string => `<tr><td style="padding:6px 0;
 export async function sendLeaveConfirmedMail(
   admin: SupabaseClient,
   userId: string,
-  p: { id: string; type: string; startOn: string; endOn: string; days: number; remainingAfter: number; notion: "created" | "skipped" | "failed"; edited?: boolean; approvedNegative?: boolean; balanceYear: string; balance?: NegativeBalance | null }
+  p: { id: string; type: string; startOn: string; endOn: string; days: number; remainingAfter: number; daysInBalanceYear: number; notion: "created" | "skipped" | "failed"; edited?: boolean; approvedNegative?: boolean; balanceYear: string; balance?: NegativeBalance | null }
 ): Promise<boolean> {
   if (!leaveMailLive()) return false;
   const to = await recipientOf(admin, userId);
@@ -173,7 +173,7 @@ export async function sendLeaveConfirmedMail(
   const period = p.startOn === p.endOn ? fmtMailDate(p.startOn) : `${fmtMailDate(p.startOn)} ~ ${fmtMailDate(p.endOn)}`;
   const body =
     `<p style="font-size:14px;line-height:1.7;margin:0 0 12px;">${escapeHtml(name)}님, 안녕하세요.<br>${escapeHtml(title)}.</p>` +
-    `<table style="width:100%;border-collapse:collapse;">${mailRow("사용 날짜", period)}${mailRow("연차 종류", KIND_MAIL[p.type] ?? p.type)}${mailRow("사용 일수", `${p.days.toFixed(2)}일`)}${p.balance ? negativeBalanceRows(p.balance) : p.approvedNegative ? "" : mailRow("현재 남은 연차 (" + p.balanceYear + "년 기준)", (p.remainingAfter + p.days).toFixed(2) + "일") + mailRow("신청 뒤 남는 일수", p.remainingAfter.toFixed(2) + "일")}</table>` +
+    `<table style="width:100%;border-collapse:collapse;">${mailRow("사용 날짜", period)}${mailRow("연차 종류", KIND_MAIL[p.type] ?? p.type)}${mailRow("사용 일수", `${p.days.toFixed(2)}일`)}${p.balance ? negativeBalanceRows(p.balance) : p.approvedNegative ? "" : mailRow("현재 남은 연차 (" + p.balanceYear + "년 기준)", (p.remainingAfter + p.daysInBalanceYear).toFixed(2) + "일") + mailRow("신청 뒤 남는 일수", p.remainingAfter.toFixed(2) + "일")}</table>` +
     `<p style="font-size:14px;line-height:1.7;margin:12px 0 0;">${calendarRegistrationMessage(p.notion)}</p>`;
   return sendLeaveMail(to, "[연차대장] " + title, title, period, body, historyPath(p.id), "내 연차 내역 보기");
 }

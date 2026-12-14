@@ -256,28 +256,27 @@ export async function buildLegacyResponse(admin: SupabaseClient, target: string,
   if (ledger) {
     const monthly = Array.from({ length: 12 }, () => 0);
     const daily: LegacyDaily[] = [];
-    const requestDays = requestDaysByYear.get(thisYear);
     for (const use of ledger.uses) {
       if (use.date.slice(0, 4) !== String(thisYear)) continue;
       monthly[+use.date.slice(5, 7) - 1] += use.days;
       const source = use.id.slice(0, 2);
       const requestId = use.id.slice(2);
       const request = source === "r:" || source === "s:" ? ledger.requestsById?.get(requestId) : undefined;
-      const requestDay = request ? requestDays?.get(requestId) : undefined;
-      if (requestDay) {
+      const requestDay = requestDaysByYear.get(Number(request?.startOn.slice(0, 4)))?.get(requestId);
+      const split = request && request.startOn.slice(0, 4) !== request.endOn.slice(0, 4);
+      if (requestDay && !split) {
         daily.push(requestDay);
-        requestDays?.delete(requestId);
         continue;
       }
       daily.push({
         kind: request?.kind ?? (source === "h:" ? "company_holiday" : source === "d:" ? "carried_debt" : "other"),
-        title: null,
+        title: requestDay?.title ?? null,
         startOn: use.date,
-        endOn: request?.endOn ?? use.date,
+        endOn: split ? use.date : request?.endOn ?? use.date,
         days: use.days,
         holidayDays: null,
         needsCheck: false,
-        note: null
+        note: requestDay?.note ?? null
       });
     }
     const { carryGiven, carryUsed, carryRemain, carryExpired, grant, grantUsed, grantRemain, refreshGiven, used, remaining } = ledger.currentBalance ?? summarizeLedger(ledger, String(thisYear));

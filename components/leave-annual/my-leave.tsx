@@ -255,7 +255,7 @@ export function MyLeaveView({ data, reload, initialKind, initialItem }: { data: 
   const detail = items.find((item) => item.id === selected);
   const refresh = async () => { await Promise.all([load(), reload()]); };
   const renderItem = (item: TimelineItem) => {
-    const debit = item.startOn.startsWith(String(current))
+    const debit = item.startOn <= current + "-12-31" && item.endOn >= current + "-01-01"
       ? item.kind === "company_holiday"
         ? data.holidayDebits?.[item.startOn]
         : item.status === "confirmed" ? data.requestDebits?.[item.id] : undefined
@@ -267,7 +267,7 @@ export function MyLeaveView({ data, reload, initialKind, initialItem }: { data: 
     ].filter(({ days }) => days > 0) : [];
     const debitLabel = debitSources.length > 1
       ? debitSources.map(({ label, days }) => `${label} ${Number(days.toFixed(2))}`).join(" + ")
-      : debit && (debit.carry > 0 ? "이월에서 차감" : "올해분에서 차감");
+      : debit && (debit.carry > 0 ? "이월에서 차감" : debit.grant > 0 ? "올해분에서 차감" : "리프레시에서 차감");
     const sick = item.sick && sickProgress({ startOn: item.sick.start_on, endOn: item.sick.end_on, hasCert: !!item.sick.cert_path, approved: !!item.sick.sick_approved_at }, data.asOf);
     const status = item.weekend ? (
       item.weekend.status === "approved" && item.startOn <= data.asOf ? ["근무 보고 대기", "tint"] :

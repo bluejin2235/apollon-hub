@@ -45,7 +45,11 @@ export async function mailConfirmed(admin: SupabaseClient, targetId: string, id:
     const today = kstToday();
     const ledger = balance ? null : await loadLedger(admin, targetId, today).catch(() => null);
     const remainingAfter = ledger?.totalRemaining ?? 0;
-    return await sendLeaveConfirmedMail(admin, targetId, { id, type, startOn, endOn, days, remainingAfter, edited, notion, approvedNegative: minus && !edited, balance, balanceYear: today.slice(0, 4) });
+    const balanceYear = today.slice(0, 4);
+    const daysInBalanceYear = ledger && startOn.slice(0, 4) !== endOn.slice(0, 4)
+      ? ledger.uses.filter((use) => use.id === `r:${id}` && use.date.startsWith(balanceYear)).reduce((sum, use) => sum + use.days, 0)
+      : days;
+    return await sendLeaveConfirmedMail(admin, targetId, { id, type, startOn, endOn, days, remainingAfter, daysInBalanceYear, edited, notion, approvedNegative: minus && !edited, balance, balanceYear });
   } catch {
     return false;
   }
