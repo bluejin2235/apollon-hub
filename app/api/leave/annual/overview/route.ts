@@ -35,7 +35,7 @@ export async function GET(request: NextRequest) {
         holidays: Promise.resolve(loadLedgerHolidays(admin)),
         profile: Promise.resolve(admin.from("profiles").select("name").eq("id", user.id).maybeSingle())
       };
-      const ledger = loadLedger(admin, user.id, asOf, { includeRequestDetails: true, includeCurrentBalance: true, reads });
+      const ledger = loadLedger(admin, user.id, asOf, { includeRequestDetails: true, includeCurrentBalance: true, includeNextYearBalance: true, reads });
       let historyTimer: ReturnType<typeof setTimeout> | undefined;
       try {
         const history = Promise.race([

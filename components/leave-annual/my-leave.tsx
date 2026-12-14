@@ -59,7 +59,8 @@ function Balance({ data, year, current, legacy, items, weekend }: { data: Annual
   const balance = data.balance;
   const live = year === current;
   const remaining = live ? balance.remaining : legacy?.remaining;
-  const waitingForGrant = year > current && legacy?.grant == null && remaining == null;
+  const forecast = year === current + 1 ? data.nextYearBalance : undefined;
+  const waitingForGrant = Boolean(forecast) || (year > current && legacy?.grant == null && remaining == null);
   const carry = live ? balance.carryGiven ?? balance.carry : legacy?.carryIn;
   const holiday = live ? data.companyHolidayUsed : undefined;
   const previous = live ? balance.previousYearAdvance : undefined;
@@ -99,36 +100,50 @@ function Balance({ data, year, current, legacy, items, weekend }: { data: Annual
         <p className="muted">남은 연차</p>
         <div className="big num accent">{waitingForGrant ? <span className="grant-waiting">아직 부여 전</span> : remaining == null ? "—" : <>{remaining.toFixed(2)}<small>일</small></>}</div>
       </div>
-      <table className="ledger-entries small" aria-label="연차 명세">
-        <thead><tr><th scope="col">항목</th><th scope="col">더하기 (+)</th><th scope="col">빼기 (−)</th></tr></thead>
-        {showCarry ? (
+      {forecast ? (
+        <table className="ledger-entries small" aria-label="부여 전 연차 명세">
+          <thead><tr><th scope="col">항목</th><th scope="col">더하기 (+)</th><th scope="col">빼기 (−)</th></tr></thead>
           <tbody>
-            <BalanceEntry label="전년 이월 부여" days={carry} direction="add" />
-            <BalanceEntry label="전년 이월 사용" days={carryUsed} direction="subtract" />
-            <BalanceEntry label="전년 이월 소멸" days={carryExpired} direction="subtract" />
+            <BalanceEntry label="전년 이월 예정" days={forecast.carry} direction="add" />
+            <BalanceEntry label={`${year}년 사용 예정 (합계)`} days={forecast.used} direction="subtract" />
+            {forecast.uses.map((use, index) => (
+              <BalanceEntry key={`${use.date}-${index}`} label={`${dateShort(use.date)} ${use.kind === "sick" ? "병가" : use.kind === "holiday" ? "전사 휴일" : "휴가"}`} days={use.days} direction="subtract" />
+            ))}
           </tbody>
-        ) : null}
-        <tbody>
-          <BalanceEntry label="해당 연도 부여" days={grant} direction="add" />
-          <BalanceEntry label={archivedUsed == null ? "해당 연도 사용" : "보관된 사용량"} days={archivedUsed ?? grantUsed} direction="subtract" />
-        </tbody>
-        {showRefresh ? (
+          <tfoot><tr><th scope="row">판정 기준 잔여 (1월 1일 기준)</th><td className="num" colSpan={2}>{fmt(forecast.remaining)}</td></tr></tfoot>
+        </table>
+      ) : (
+        <table className="ledger-entries small" aria-label="연차 명세">
+          <thead><tr><th scope="col">항목</th><th scope="col">더하기 (+)</th><th scope="col">빼기 (−)</th></tr></thead>
+          {showCarry ? (
+            <tbody>
+              <BalanceEntry label="전년 이월 부여" days={carry} direction="add" />
+              <BalanceEntry label="전년 이월 사용" days={carryUsed} direction="subtract" />
+              <BalanceEntry label="전년 이월 소멸" days={carryExpired} direction="subtract" />
+            </tbody>
+          ) : null}
           <tbody>
-            <BalanceEntry label={refreshLabel} days={refreshGiven} direction="add" />
-            {archivedUsed == null ? <BalanceEntry label="리프레시 사용" days={otherRefreshUsed} direction="subtract" /> : null}
-            {cents(refreshExpired) > 0 ? <BalanceEntry label="리프레시 소멸" days={refreshExpired} direction="subtract" /> : null}
+            <BalanceEntry label="해당 연도 부여" days={grant} direction="add" />
+            <BalanceEntry label={archivedUsed == null ? "해당 연도 사용" : "보관된 사용량"} days={archivedUsed ?? grantUsed} direction="subtract" />
           </tbody>
-        ) : null}
-        {holidayApplied ? <tbody><BalanceEntry label="전사 휴일" days={holidayApplied} direction="subtract" /></tbody> : null}
-        {previousUsed ? <tbody><BalanceEntry label="전년도 초과 사용분" days={previousUsed} direction="subtract" /></tbody> : null}
-        {nextYearUsed ? <tbody><BalanceEntry label="다음 해에서 미리 쓴 연차" days={nextYearUsed} direction="subtract" /></tbody> : null}
-        {adjustment !== 0 ? (
-          <tbody>
-            <BalanceEntry label="기타 장부 차이" days={Math.abs(adjustment)} direction={adjustment > 0 ? "add" : "subtract"} />
-          </tbody>
-        ) : null}
-        {waitingForGrant ? null : <tfoot><tr><th scope="row">남은 연차</th><td className="num" colSpan={2}>{displayDays(remaining)}</td></tr></tfoot>}
-      </table>
+          {showRefresh ? (
+            <tbody>
+              <BalanceEntry label={refreshLabel} days={refreshGiven} direction="add" />
+              {archivedUsed == null ? <BalanceEntry label="리프레시 사용" days={otherRefreshUsed} direction="subtract" /> : null}
+              {cents(refreshExpired) > 0 ? <BalanceEntry label="리프레시 소멸" days={refreshExpired} direction="subtract" /> : null}
+            </tbody>
+          ) : null}
+          {holidayApplied ? <tbody><BalanceEntry label="전사 휴일" days={holidayApplied} direction="subtract" /></tbody> : null}
+          {previousUsed ? <tbody><BalanceEntry label="전년도 초과 사용분" days={previousUsed} direction="subtract" /></tbody> : null}
+          {nextYearUsed ? <tbody><BalanceEntry label="다음 해에서 미리 쓴 연차" days={nextYearUsed} direction="subtract" /></tbody> : null}
+          {adjustment !== 0 ? (
+            <tbody>
+              <BalanceEntry label="기타 장부 차이" days={Math.abs(adjustment)} direction={adjustment > 0 ? "add" : "subtract"} />
+            </tbody>
+          ) : null}
+          {waitingForGrant ? null : <tfoot><tr><th scope="row">남은 연차</th><td className="num" colSpan={2}>{displayDays(remaining)}</td></tr></tfoot>}
+        </table>
+      )}
       <dl className="small extra-leave" aria-label="기타 연차 사용">
         <div><dt>경조 휴가 사용</dt><dd className="num">{fmt(sum("congrats"))}</dd></div>
         <div><dt>생일 반차 사용</dt><dd className="num">{fmt(sum("birthday_half"))}</dd></div>

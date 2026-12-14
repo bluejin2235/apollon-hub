@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireLeaveCeo } from "@/lib/leave/access";
-import { annualAllocation, carryoverExpiresOn } from "@/lib/leave/calc";
+import { annualAllocation, carryoverExpiresOn, yearEndCarry } from "@/lib/leave/calc";
 import { recalcCarry } from "@/lib/leave/carry";
 import { loadLedger } from "@/lib/leave/ledger-db";
 
@@ -41,8 +41,7 @@ export async function POST(request: NextRequest) {
     if (annual === null) skipped.push(id);
     // 지난해 말 기준 남은 「올해분(annual)」이 이월. 이월분 자체는 다시 이월하지 않는다 (법무 확인 대기 — 가정)
     const prev = await loadLedger(gate.admin, id, `${year - 1}-12-31`, { cutoff: true }).catch(() => null);
-    const carry = prev ? prev.lots.filter((l) => l.kind === "annual").reduce((a, l) => a + l.remaining, 0) : 0;
-    const debt = prev ? prev.debt : 0; // 마이너스 연차도 이월: 올해 할당에서 뺀다
+    const { carry, debt } = yearEndCarry(prev);
     plan.push({ userId: id, annual, carry, debt });
   }
   if (dryRun) return NextResponse.json({ ok: true, dryRun: true, plan, skipped });

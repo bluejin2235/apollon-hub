@@ -1,5 +1,5 @@
 // 연차·반차 화면에서 사용하는 공통 타입과 계산.
-import { addDays, type LeaveLotBalances } from "./calc";
+import { addDays, type LeaveLotBalances, type UngrantedYearBalance } from "./calc";
 import { isWeekend, requestDays, type LeaveType } from "./rules";
 
 export const LEAVE_PAGE_SIZE = 100;
@@ -51,6 +51,7 @@ export type StaffBalance = LeaveLotBalances & {
 export type AnnualOverview = {
   asOf: string;
   ledgerYears?: number[];
+  nextYearBalance?: UngrantedYearBalance;
   requestDebits?: Record<string, { refresh: number; carry: number; grant: number }>;
   holidayDebits?: AnnualOverview["requestDebits"];
   companyHolidayUsed?: { days: number; refresh: number; carry: number; grant: number };

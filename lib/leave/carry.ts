@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { carryoverExpiresOn } from "./calc";
+import { carryoverExpiresOn, yearEndCarry } from "./calc";
 import { loadLedger } from "./ledger-db";
 
 /**
@@ -16,8 +16,7 @@ export async function recalcCarry(admin: SupabaseClient, userId: string, year: n
     return null;
   });
   if (!prev) return { changed: false };
-  const carry = prev.lots.filter((l) => l.kind === "annual").reduce((a, l) => a + l.remaining, 0);
-  const debt = prev.debt;
+  const { carry, debt } = yearEndCarry(prev);
   let changed = false;
   for (const [kind, days, note, exp] of [
     ["carryover", carry, `${year - 1} 남은 연차 이월 (재계산)`, carryoverExpiresOn(year)],

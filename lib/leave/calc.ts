@@ -93,6 +93,21 @@ export type LedgerResult = {
   uses: { id: string; date: string; days: number; from: { lotId: string; days: number }[]; debt: number }[];
 };
 
+/** 전년도 말에 남은 해당 연도 연차만 이월하고 마이너스는 전액 넘긴다. */
+export function yearEndCarry(ledger: LedgerResult | null) {
+  return {
+    carry: ledger?.lots.filter((lot) => lot.kind === "annual").reduce((sum, lot) => sum + lot.remaining, 0) ?? 0,
+    debt: ledger?.debt ?? 0
+  };
+}
+
+export type UngrantedYearBalance = {
+  carry: number;
+  used: number;
+  remaining: number;
+  uses: { date: string; days: number; kind: "annual" | "sick" | "holiday" }[];
+};
+
 export type LeaveLotBalances = {
   carryUsed: number;
   carryRemain: number;

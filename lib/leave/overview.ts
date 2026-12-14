@@ -32,7 +32,7 @@ async function readAll<T>(read: (from: number, to: number) => PromiseLike<{ data
   }
 }
 
-export async function buildAnnualPersonal(admin: SupabaseClient, userId: string, fallbackName: string, asOf = kstToday(), ledgerPromise = loadLedger(admin, userId, asOf), reads?: LedgerReads & { profile: PromiseLike<{ data: { name: string | null } | null }> }): Promise<AnnualOverview | null> {
+export async function buildAnnualPersonal(admin: SupabaseClient, userId: string, fallbackName: string, asOf = kstToday(), ledgerPromise = loadLedger(admin, userId, asOf, { includeNextYearBalance: true }), reads?: LedgerReads & { profile: PromiseLike<{ data: { name: string | null } | null }> }): Promise<AnnualOverview | null> {
   const year = asOf.slice(0, 4);
   const minePromise = Promise.resolve(admin.from("leave_requests").select("id, leave_type, start_on, end_on, days, reason, event_on").eq("user_id", userId).eq("status", "confirmed").in("leave_type", LIST_TYPES).order("start_on", { ascending: true }))
     .then(async ({ data, error }) => {
@@ -135,6 +135,7 @@ export async function buildAnnualPersonal(admin: SupabaseClient, userId: string,
   const birthday = staffBirthday(staffQ.data);
   const body: AnnualOverview = {
     asOf,
+    nextYearBalance: ownLedger?.nextYearBalance,
     ledgerYears: [...new Set(lots.map((lot) => Number(lot.grantedOn.slice(0, 4))))],
     requestDebits,
     holidayDebits,
