@@ -290,7 +290,7 @@ export default function LeaveAdminView() {
     <div className="space-y-4">
       <div className="flex items-baseline gap-3">
         <h1 className="text-xl font-bold text-slate-900">대표 관리</h1>
-        <Link href="/leave" className="inline-flex min-h-11 items-center text-xs text-blue-600 underline">← 연차대장</Link>
+        <Link href="/leave/annual" className="inline-flex min-h-11 items-center text-xs text-blue-600 underline">← 연차대장</Link>
       </div>
       {loadError && <div className="flex flex-wrap items-center gap-2 text-sm">
         <p role="alert">대표 관리 자료를 불러오지 못했습니다.</p>
