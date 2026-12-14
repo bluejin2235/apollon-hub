@@ -387,7 +387,7 @@ function Wizard({ editId, weekend }: { editId: string | null; weekend: boolean }
     return <>
       <ProcessCard kind={kind === "annual" ? "annual" : "half"} />
       <ConfirmView data={data} kind={kind} startOn={start} endOn={endEff} cost={cost} span={calc.span} before={before} excluded={excludedText()} error={error} editing={!!editId} minusDays={agreed ? minusDays : 0} />
-      <ApplicationFooter onBack={() => setStep(minusDays > 0 ? "minus" : "date")} onReset={chooseAgain} onNext={() => submit(confirm)} busy={saving} />
+      <ApplicationFooter onBack={() => setStep(minusDays > 0 ? "minus" : "date")} onReset={chooseAgain} onNext={() => submit(confirm)} busy={saving} nextLabel="신청" />
     </>;
   }
   return (

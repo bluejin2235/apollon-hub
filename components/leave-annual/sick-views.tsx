@@ -31,13 +31,10 @@ const SICK_GUIDE = [
   },
 ];
 const FlowSteps = ({ names, at }: { names: string[]; at: number }) => (
-  <div className="steps" aria-label="진행 단계">
+  <div className="steps sick-history-steps" aria-label="진행 단계">
     {names.map((n, i) => (
-      <span key={n} style={{ display: "contents" }}>
-        {i > 0 ? <span className="line" aria-hidden="true" /> : null}
-        <span className={i < at ? "done" : i === at ? "current" : ""} aria-current={i === at ? "step" : undefined}>
-          {i < at ? <Icon name="check" /> : null} {n}
-        </span>
+      <span key={n} className={i < at ? "done" : i === at ? "current" : ""} aria-current={i === at ? "step" : undefined}>
+        {i < at ? <Icon name="check" /> : null} {n}
       </span>
     ))}
   </div>
@@ -251,8 +248,16 @@ export type MySick = {
   cert_path: string | null;
   sick_approved_at: string | null;
 };
-const STEP_NAMES = ["사전 신청", "병가 사용 종료", "사후 진단서 올리기", "대표이사 면담", "최종 승인·일수 배분"];
-const stageOf = (s: MySick, today: string): number => (s.sick_approved_at ? 5 : s.cert_path ? 3 : s.end_on < today ? 2 : 1);
+const STEP_NAMES = ["사전 신청", "병가 사용", "사후 진단서 올리기", "대표이사 면담", "최종 승인·일수 배분", "확정"];
+
+export function sickProgress(s: MySick, today: string) {
+  if (s.sick_approved_at) return { at: 5, status: "확정", tone: "good" };
+  // 면담과 최종 승인은 별도 상태 없이 최종 승인 시각으로 함께 기록한다.
+  if (s.cert_path) return { at: 3, status: "대표이사 면담·최종 승인 대기", tone: "tint" };
+  if (today < s.start_on) return { at: 0, status: "사전 신청 완료 · 병가 예정", tone: "tint" };
+  if (today <= s.end_on) return { at: 1, status: "병가 사용 중", tone: "tint" };
+  return { at: 2, status: "병가 사용 종료 · 사후 진단서 대기", tone: "warn" };
+}
 
 export function SickHistory({ items, today, onUpload, uploading, message, embedded }: { embedded?: boolean; items: MySick[]; today: string; onUpload: (id: string, file: File | undefined) => void; uploading: string | null; message: string | null }) {
   const [pick, setPick] = useState<string | null>(null);
@@ -266,10 +271,9 @@ export function SickHistory({ items, today, onUpload, uploading, message, embedd
         </p>
       ) : null}
       {items.map((s) => {
-        const at = stageOf(s, today);
+        const { at, status, tone } = sickProgress(s, today);
         const canUpload = !s.sick_approved_at && s.end_on < today;
-        const status = s.sick_approved_at ? "승인됨" : s.cert_path ? "최종 승인 대기" : canUpload ? "사후 진단서 대기" : "병가 사용";
-        const badge = <span className={"badge " + (s.sick_approved_at ? "good" : canUpload && !s.cert_path ? "warn" : "tint")}>{status}</span>;
+        const badge = <span className={"badge " + tone}>{status}</span>;
         return (
           <article key={s.id} className={embedded ? "stack" : "card stack"}>
             {embedded ? <div className="details"><dl className="facts">

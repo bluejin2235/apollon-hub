@@ -261,12 +261,12 @@ export default function LeaveProjectsPage() {
                         {canManage ? <ProjectValue label={`${project.name} 상태`} value={project.status} display={project.status} options={statusOptions} tone={statusTones[project.status] ?? ""} busy={busy} onChange={(status) => void updateProject(project.id, { status })} />
                           : <span className={`badge ${statusTones[project.status] ?? ""}`}>{project.status}</span>}
                       </td>
-                      <td role="cell">
+                      <td role="cell" className="project-assignee">
                         <span className="company-ledger-mobile-label">SV</span>
                         {canManage ? <ProjectValue label={`${project.name} SV`} value={project.sv_user_id ?? ""} display={project.sv_name || "선택"} options={staffOptions} busy={busy} onChange={(id) => void updateProject(project.id, { svUserId: id || null })} />
                           : project.sv_name || "미지정"}
                       </td>
-                      <td role="cell">
+                      <td role="cell" className="project-assignee">
                         <span className="company-ledger-mobile-label">CD</span>
                         {canManage ? <ProjectValue label={`${project.name} CD`} value={project.cd_user_id ?? ""} display={project.cd_name || "선택"} options={staffOptions} busy={busy} onChange={(id) => void updateProject(project.id, { cdUserId: id || null })} />
                           : project.cd_name || "미지정"}

@@ -29,3 +29,6 @@
   .lv .sick-guide :is(th, td) { padding: 8px; }
   .lv .sick-guide th:first-child { width: 48px; }
 }
+
+.lv .steps.sick-history-steps { flex-wrap: wrap; gap: 8px 12px; }
+.lv .sick-history-steps > span { white-space: nowrap; }

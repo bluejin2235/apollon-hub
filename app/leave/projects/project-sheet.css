@@ -17,15 +17,12 @@
 
 .lv .project-filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 16rem) minmax(0, 8rem) auto; }
 .lv .project-filters :is(input, select) { width: 100%; min-width: 0; }
-.lv .project-count { white-space: nowrap; }
 .lv .project-empty { padding-block: 16px; text-align: center; }
 
 .lv .project-table { table-layout: auto; }
-.lv .project-table thead th { white-space: nowrap; }
 .lv .project-table tbody :is(th, td) { vertical-align: middle; }
 .lv .project-table .project-code { font-weight: 750; }
-.lv .project-table .project-type { white-space: nowrap; }
-.lv .project-table .project-note { white-space: pre-wrap; }
+.lv .project-table .project-note { white-space: pre-wrap; overflow-wrap: anywhere; }
 .lv .project-table .project-remove { width: 60px; }
 
 .lv .project-value { position: relative; min-width: 0; }
@@ -76,7 +73,11 @@
 .lv .project-form-wide { grid-column: 1 / -1; }
 
 @media (min-width: 901px) {
+  .lv .project-count,
+  .lv .project-table :is(thead th, .project-type, .project-assignee) { white-space: nowrap; }
   .lv .project-table tbody :is(th, td) { padding-block: 0; }
+  .lv .project-table .project-assignee { width: 11%; min-width: 6rem; }
+  .lv .project-table .project-note { width: 12%; }
 }
 
 @media (max-width: 900px) {
@@ -86,6 +87,9 @@
   .lv .project-table tbody:last-child { margin-bottom: 0; }
   .lv .project-table .project-code { align-self: center; }
   .lv .project-table .project-type { grid-column: 1 / -1; }
+  .lv .project-table .project-assignee,
+  .lv .project-table .project-edit > span { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+  .lv .project-table .project-edit .icon { flex-shrink: 0; }
   .lv .project-table .project-note { grid-column: 1 / -1; }
   .lv .project-table .project-note[data-empty="true"] { display: none; }
   .lv .project-table tbody tr { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 4px; }

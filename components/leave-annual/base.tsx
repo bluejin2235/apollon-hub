@@ -230,11 +230,12 @@ export function Shell({ active, data, crumb, children }: { active: NavKey | null
   );
 }
 
-export function ApplicationFooter({ onBack, onReset, onNext, form, disabled, busy }: {
+export function ApplicationFooter({ onBack, onReset, onNext, form, disabled, busy, nextLabel = "다음" }: {
   onBack: () => void;
   onReset?: () => void;
   onNext?: () => void;
   form?: string;
+  nextLabel?: string;
   disabled?: boolean;
   busy?: boolean;
 }) {
@@ -242,7 +243,7 @@ export function ApplicationFooter({ onBack, onReset, onNext, form, disabled, bus
     <button className="btn alt" type="button" onClick={onBack} disabled={busy}>이전</button>
     <div className="actions">
       <button className="btn alt" type="button" onClick={onReset} disabled={busy || !onReset}>종류 다시 고르기</button>
-      <button className="btn" type={form ? "submit" : "button"} form={form} onClick={onNext} disabled={busy || disabled || (!form && !onNext)}>{busy ? "보내는 중" : "다음"}</button>
+      <button className="btn" type={form ? "submit" : "button"} form={form} onClick={onNext} disabled={busy || disabled || (!form && !onNext)}>{busy ? "보내는 중" : nextLabel}</button>
     </div>
   </div>;
 }

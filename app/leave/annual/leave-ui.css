@@ -210,7 +210,13 @@
 .lv .shell{min-height:calc(100vh - 56px);min-height:calc(100dvh - 56px);flex:1}
 .lv .icon{display:inline-block}
 .lv .blocked-calendar .calhead{margin:0 0 16px}
-.lv .balance-calculation{grid-template-columns:1fr auto 1fr auto 1fr;align-items:center;gap:12px;margin:0}
+.lv .balance-card{container-type:inline-size}
+.lv .balance-calculation{grid-template-columns:minmax(0,1fr);align-items:center;gap:8px;margin:0}
+.lv .balance-calculation > span{justify-self:center}
+.lv .balance-calculation .num{font-size:clamp(24px, 6cqi, 32px);overflow-wrap:anywhere}
+@container (min-width: 460px){
+  .lv .balance-calculation{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) auto minmax(0,1fr)}
+}
 .lv .consent-box{width:16px;height:16px;margin:0;flex:none;accent-color:var(--accent,#5942cb)}
 .lv .options{display:grid;grid-template-columns:1fr 1fr;gap:8px}.lv .options label{display:flex;align-items:center;gap:8px;font-weight:700}.lv .options label:has(:checked){background:var(--tint);color:var(--accent);border-color:var(--accent)}
 .lv input[type=radio]{accent-color:var(--accent)}.lv textarea.field{resize:vertical;display:block;min-height:64px}

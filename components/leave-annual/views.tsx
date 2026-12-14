@@ -697,7 +697,7 @@ export function MinusView({ kind, startOn, endOn, cost, before, minusDays, agree
       <Steps at={2} minus />
       <Title h="남은 연차가 부족해요" p="급여 공제에 동의해 신청한 뒤 대표이사가 승인하면 확정됩니다." />
       <div className="grid split">
-        <section className="card stack">
+        <section className="card stack balance-card">
           <div className="between">
             <h2>신청 일수 계산</h2>
             <span className="badge warn">잔여 부족</span>
@@ -780,6 +780,15 @@ export function ConfirmView({ data, kind, startOn, endOn, cost, span, before, ex
         <aside className="confirm-flow stack">
           <h2>{editing ? "승인 없이 바로 반영됩니다" : minusDays > 0 ? "대표이사 승인 뒤 확정됩니다" : "승인 없이 바로 확정됩니다"}</h2>
           <ol className="flow">
+            {!editing && minusDays > 0 ? (
+              <li>
+                <Mark name="check" />
+                <div>
+                  <h3>대표이사 승인</h3>
+                  <p className="muted">대표이사가 신청 내용과 급여 공제 동의를 확인합니다.</p>
+                </div>
+              </li>
+            ) : null}
             <li>
               <Mark name="check" />
               <div>

@@ -15,7 +15,9 @@ const mailJobs: Record<string, string> = {
 };
 type MailTestResult = {
   sent: number;
-  results: { job: string; targets?: number; sent: number; deliveries: LeaveMailDelivery[]; error?: string }[];
+  originalRecipients: LeaveMailDelivery[];
+  failedAddresses: string[];
+  results: { job: string; targets?: number; error?: string }[];
 };
 
 type Holiday = { holiday_on: string; label: string; days: number; kind: "public" | "company" };
@@ -311,22 +313,23 @@ export default function LeaveAdminView() {
           </div>
           {mailError && <p role="alert" className="mt-2 text-sm text-red-700">{mailError}</p>}
           {mailResult && <div className="mt-3 space-y-2 overflow-x-auto text-sm">
-            <p role="status">총 {mailResult.sent}건 발송</p>
+            <p role="status">시험 메일 총 {mailResult.sent}통 발송</p>
+            {mailResult.failedAddresses.length > 0 && <p role="alert" className="text-red-700">발송 실패 주소 · {mailResult.failedAddresses.join(", ")}</p>}
             <ul className="space-y-1">
               {mailResult.results.map((result) => <li key={result.job}>
-                {mailJobs[result.job]} · {result.targets === undefined ? "" : `대상 ${result.targets}건 · `}발송 {result.sent}건
+                {mailJobs[result.job]}{result.targets === undefined ? "" : ` · 대상 ${result.targets}건`}
                 {result.error && <span className="text-red-700"> · {result.error}</span>}
               </li>)}
             </ul>
-            {mailResult.sent > 0 && <table className="w-full text-left">
+            {mailResult.originalRecipients.length > 0 && <table className="w-full text-left">
               <thead><tr><th scope="col">제목</th><th scope="col">원래 받을 사람</th><th scope="col">시험 수신자</th></tr></thead>
-              <tbody>{mailResult.results.flatMap((result) => result.deliveries.map((delivery, index) => (
-                <tr key={`${result.job}:${index}`} className="border-t border-slate-200">
+              <tbody>{mailResult.originalRecipients.map((delivery, index) => (
+                <tr key={index} className="border-t border-slate-200">
                   <td className="py-2 pr-3">{delivery.subject}</td>
                   <td className="py-2 pr-3">{delivery.originalName} &lt;{delivery.originalTo}&gt;</td>
                   <td className="py-2">{delivery.deliveredTo}</td>
                 </tr>
-              )))}</tbody>
+              ))}</tbody>
             </table>}
           </div>}
         </section>}

@@ -4,7 +4,7 @@ import { EXCLUDED_TEAM_EMAIL, escapeHtml } from "@/lib/mail/hub-email";
 import { addDays } from "./calc";
 import { fmtDays } from "./format";
 import { kstToday, loadLedger } from "./ledger-db";
-import { ceoRecipient, claimMail, hasLeaveMailSender, isLeaveMailPreview, leaveMailLive, releaseMail, sendLeaveMail, sendRefreshExpiryMail, sendWeekendReportRequest } from "./mail";
+import { ceoRecipient, claimMail, hasLeaveMailSender, isLeaveMailPreview, leaveMailLive, releaseMail, sendLeaveMail, sendLeaveMailBatch, prepareRefreshExpiryMail, weekendReportRequestMail, type LeaveMailMessage } from "./mail";
 
 export async function runLeaveMailCron(request: NextRequest, run: (admin: SupabaseClient) => Promise<NextResponse>) {
   const cronSecret = process.env.CRON_SECRET;
@@ -15,6 +15,21 @@ export async function runLeaveMailCron(request: NextRequest, run: (admin: Supaba
   if (!url || !key) return NextResponse.json({ error: "Supabase environment variables missing" }, { status: 500 });
   const admin = createClient(url, key, { auth: { persistSession: false } });
   return run(admin);
+}
+
+function cronMailBatch() {
+  const pending: { message: LeaveMailMessage; complete: (sent: boolean) => Promise<void> }[] = [];
+  return {
+    async send(message: LeaveMailMessage, complete: (sent: boolean) => Promise<void>) {
+      if (isLeaveMailPreview()) pending.push({ message, complete });
+      else await complete(await sendLeaveMail(...message));
+    },
+    async flush() {
+      if (!pending.length) return;
+      const results = await sendLeaveMailBatch(pending.map(({ message }) => message), true);
+      await Promise.all(pending.map(({ complete }, index) => complete(results[index])));
+    }
+  };
 }
 
 export async function runRefreshExpiry(admin: SupabaseClient) {
@@ -38,15 +53,21 @@ export async function runRefreshExpiry(admin: SupabaseClient) {
   const live = leaveMailLive();
   let targets = 0;
   let sent = 0;
+  const batch = cronMailBatch();
   for (const userId of users) {
     const ledger = await loadLedger(admin, userId, today);
     for (const lot of ledger?.lots ?? []) {
       if (lot.kind !== "refresh" || !lot.expiresOn || lot.expiresOn < today || lot.expiresOn > through || lot.remaining <= 0) continue;
       targets++;
-      if (live && await sendRefreshExpiryMail(admin, { id: lot.id.slice(2), userId, expiresOn: lot.expiresOn, remaining: lot.remaining })) sent++;
+      const mail = live ? await prepareRefreshExpiryMail(admin, { id: lot.id.slice(2), userId, expiresOn: lot.expiresOn, remaining: lot.remaining }) : null;
+      if (mail) await batch.send(mail.message, async (ok) => {
+        if (ok) sent++;
+        else await releaseMail(admin, mail.key);
+      });
     }
   }
 
+  await batch.flush();
   if (!live) console.info("리프레시 만료 메일 미리보기", { today, through, targets });
   return NextResponse.json({ ok: true, live, targets, sent });
 }
@@ -65,14 +86,16 @@ export async function runSickCert(admin: SupabaseClient) {
 
   const live = leaveMailLive();
   let sent = 0;
+  const batch = cronMailBatch();
   const reviewer = live && data?.length ? await ceoRecipient(admin) : null;
   for (const r of data ?? []) {
     if (!live) continue;
     const { data: p } = await admin.from("profiles").select("email, name").eq("id", r.user_id as string).maybeSingle();
     const email = p?.email?.trim().toLowerCase();
     if (!email || email === EXCLUDED_TEAM_EMAIL) continue;
-    if (!(await claimMail(admin, `cert:${r.id}`))) continue;
-    const ok = await sendLeaveMail(
+    const key = `cert:${r.id}`;
+    if (!(await claimMail(admin, key))) continue;
+    await batch.send([
       { email, name: p?.name },
       "[연차대장] 병가 증명서를 올려 주세요",
       "병가 증명서를 올려 주세요",
@@ -80,10 +103,12 @@ export async function runSickCert(admin: SupabaseClient) {
       `<p style="font-size:14px;line-height:1.7;color:#5A5353;margin:0;">증명서(PDF · JPG · PNG, 10MB 이하)를 올려 주세요. 본인과 대표만 열람합니다. 최종 승인자 ${escapeHtml(reviewer?.name || "대표이사")} 님이 증명서를 확인하고 대면 상담합니다.</p>`,
       "/leave/annual/history?" + new URLSearchParams({ id: String(r.id) }),
       "증명서 올리기"
-    );
-    if (ok) sent++;
-    else await releaseMail(admin, `cert:${r.id}`);
+    ], async (ok) => {
+      if (ok) sent++;
+      else await releaseMail(admin, key);
+    });
   }
+  await batch.flush();
   return NextResponse.json({ ok: true, live, targets: (data ?? []).length, sent });
 }
 
@@ -95,18 +120,22 @@ export async function runWeekendReport(admin: SupabaseClient) {
 
   const live = leaveMailLive();
   let sent = 0;
+  const batch = cronMailBatch();
   for (const w of data ?? []) {
     if (!live) continue;
     if (!(await claimMail(admin, `wkrep:${w.id}`))) continue;
-    const ok = await sendWeekendReportRequest(admin, w as { id: string; user_id: string; work_on: string; project: string | null; sv_id: string | null });
-    if (ok) {
-      sent++;
-      // 미리보기 발송 기록은 운영 크론의 대상 여부에 반영하지 않는다.
-      if (!isLeaveMailPreview()) await admin.from("leave_weekend_work").update({ report_reminded_at: new Date().toISOString() }).eq("id", w.id as string);
-    } else {
-      await releaseMail(admin, `wkrep:${w.id}`);
-    }
+    const message = await weekendReportRequestMail(admin, w as { id: string; user_id: string; work_on: string; project: string | null; sv_id: string | null });
+    await batch.send(message, async (ok) => {
+      if (ok) {
+        sent++;
+        // 미리보기 발송 기록은 운영 크론의 대상 여부에 반영하지 않는다.
+        if (!isLeaveMailPreview()) await admin.from("leave_weekend_work").update({ report_reminded_at: new Date().toISOString() }).eq("id", w.id as string);
+      } else {
+        await releaseMail(admin, `wkrep:${w.id}`);
+      }
+    });
   }
+  await batch.flush();
   return NextResponse.json({ ok: true, live, targets: (data ?? []).length, sent });
 }
 
@@ -140,17 +169,21 @@ export async function runPromotion(admin: SupabaseClient, modeParam: string | nu
   }
   const deadline = `${today.slice(0, 4)}-${mode === "jan" ? "01" : "07"}-11`; // 화면(촉진 화면)의 회신 기한과 같은 날
   let sent = 0;
+  const batch = cronMailBatch();
   for (const t of targets) {
     const key = `promo:${today.slice(0, 4)}:${mode}:${t.userId}`;
     if (!(await claimMail(admin, key))) continue;
     const what = kind === "carryover" ? "이월 연차" : "올해 연차";
-    const sentMail = await sendLeaveMail(t, `[연차 사용 촉진] ${what} ${fmtDays(t.remaining)}일 남았습니다`,
+    await batch.send([t, `[연차 사용 촉진] ${what} ${fmtDays(t.remaining)}일 남았습니다`,
       `${what} 사용 시기를 알려 주세요`,
       `${t.name} 님, 사용하지 않은 ${what}가 ${fmtDays(t.remaining)}일 남았습니다`,
       `<p style="font-size:14px;line-height:1.7;color:#5A5353;margin:0 0 12px;">취업규칙 제48조 제1항에 따라 ${escapeHtml(what)} 사용을 권유드립니다. 남은 ${escapeHtml(fmtDays(t.remaining))}일의 사용 시기를 정해 <b>${escapeHtml(deadline)}까지</b> 회사에 알려 주세요.${kind === "carryover" ? " 이월 연차는 올해 6월 30일에 소멸합니다." : ""}</p>`,
-      `/leave/annual/promotion?mode=${mode}`, "사용 시기 알리기");
-    if (sentMail) sent++;
-    else if (isLeaveMailPreview()) await releaseMail(admin, key);
+      `/leave/annual/promotion?mode=${mode}`, "사용 시기 알리기"
+    ], async (ok) => {
+      if (ok) sent++;
+      else if (isLeaveMailPreview()) await releaseMail(admin, key);
+    });
   }
+  await batch.flush();
   return NextResponse.json({ ok: true, mode, live: true, targets: targets.length, sent });
 }

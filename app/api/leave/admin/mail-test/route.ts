@@ -26,25 +26,24 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "메일 발송 설정이 없습니다." }, { status: 503 });
   }
 
-  const results = [];
-  for (const [id, run] of jobs) {
-    if (job !== "all" && job !== id) continue;
-    let targets: number | undefined;
-    let error: string | undefined;
-    const deliveries = await collectLeaveMailTest(async () => {
+  const results: { job: string; targets?: number; error?: string }[] = [];
+  const delivery = await collectLeaveMailTest(async () => {
+    for (const [id, run] of jobs) {
+      if (job !== "all" && job !== id) continue;
+      const result: (typeof results)[number] = { job: id };
       try {
         const response = await run();
         const data = await response.json();
-        if (typeof data.targets === "number") targets = data.targets;
-        if (!response.ok) error = data.error;
+        if (typeof data.targets === "number") result.targets = data.targets;
+        if (!response.ok) result.error = data.error;
       } catch {
-        error = "메일 시험 중 오류가 발생했습니다.";
+        result.error = "메일 시험 중 오류가 발생했습니다.";
       }
-    });
-    results.push({ job: id, targets, sent: deliveries.length, deliveries, error });
-  }
+      results.push(result);
+    }
+  });
 
-  return NextResponse.json({ sent: results.reduce((sum, result) => sum + result.sent, 0), results }, {
+  return NextResponse.json({ ...delivery, results }, {
     headers: { "Cache-Control": "private, no-store" }
   });
 }

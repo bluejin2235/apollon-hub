@@ -1,3 +1,17 @@
+import { HUB_PUBLIC_ORIGIN } from "@/lib/luna-admin/schedule";
+
+export function hubMailUrl(path: string): string {
+  const site = process.env.NEXT_PUBLIC_SITE_URL?.trim();
+  const branch = process.env.VERCEL_GIT_COMMIT_REF?.trim().toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  const branchHost = branch ? `apollon-hub-git-${branch}-bluejin2235s-projects.vercel.app` : undefined;
+  const deployment = process.env.VERCEL_URL?.trim();
+  const host = process.env.VERCEL_ENV === "production"
+    ? HUB_PUBLIC_ORIGIN
+    : process.env.VERCEL_BRANCH_URL?.trim() || branchHost || site || deployment || HUB_PUBLIC_ORIGIN;
+  return new URL(path, `https://${host.replace(/^https?:\/\//i, "")}`).href;
+}
+
 export const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
 
 export const EXCLUDED_TEAM_EMAIL = "apollon@apollonworks.com";
