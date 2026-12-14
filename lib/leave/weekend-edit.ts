@@ -24,6 +24,7 @@ export async function changeWeekend(admin: SupabaseClient, actor: string, ceo: b
     if (!pending.data) return NextResponse.json({ error: "지난 근무는 메시지함의 수정 요청을 통해 처리해 주세요." }, { status: 403 });
   }
   const workOn = cancel ? row.work_on : String(body.workOn ?? body.startOn ?? row.work_on);
+  const dateChanged = workOn !== row.work_on;
   const reason = cancel ? row.reason : String(body.workReason ?? (body.workOn ? body.reason : undefined) ?? row.reason ?? "").trim().slice(0, 300);
   if (!cancel) {
     if (!validLeaveDate(workOn)) return NextResponse.json({ error: "근무일을 올바르게 입력해 주세요." }, { status: 400 });
@@ -40,7 +41,13 @@ export async function changeWeekend(admin: SupabaseClient, actor: string, ceo: b
   }
   const changes = cancel ? { status: "cancelled" } : {
     work_on: workOn, reason,
-    ...(row.status === "done" ? {
+    ...(dateChanged ? {
+      status: "requested", sv_approved_by: null, sv_approved_at: null,
+      leader_approved_by: null, leader_approved_at: null, reject_note: null,
+      hours: null, work_note: null, refresh_days: null, expires_on: null, notion_page_id: null,
+      ...Object.fromEntries(["report_first_approved_at", "report_reject_note", "recognized_hours", "work_place"]
+        .filter((column) => Object.hasOwn(row, column)).map((column) => [column, null]))
+    } : row.status === "done" ? {
       refresh_days: refreshDaysForHours(Number(row.recognized_hours ?? row.hours), workOn),
       expires_on: refreshExpiresOn(workOn)
     } : {})
@@ -53,11 +60,11 @@ export async function changeWeekend(admin: SupabaseClient, actor: string, ceo: b
   const earliest = workOn < row.work_on ? workOn : row.work_on;
   if (row.status === "done" && earliest < `${today.slice(0, 4)}-01-01`) await recalcCarryAfter(admin, row.user_id, earliest, today);
   if (row.notion_page_id) {
-    if (cancel) await getCalendarSink().cancel(row.notion_page_id).catch(() => undefined);
+    if (cancel || dateChanged) await getCalendarSink().cancel(row.notion_page_id).catch(() => undefined);
     else {
       const profile = await admin.from("profiles").select("name").eq("id", row.user_id).maybeSingle();
       await getCalendarSink().update(row.notion_page_id, { title: `${profile.data?.name ?? ""} 휴일 근무`, start: workOn, leaveType: "weekend_work" }).catch(() => undefined);
     }
   }
-  return NextResponse.json({ ok: true, status: cancel ? "cancelled" : row.status });
+  return NextResponse.json({ ok: true, status: cancel ? "cancelled" : dateChanged ? "requested" : row.status });
 }

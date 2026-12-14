@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { canReadSickLedger, requireLeaveUser } from "@/lib/leave/access";
 import { notifyCeoCertUploaded } from "@/lib/leave/mail";
 import { certObjectExists } from "@/lib/leave/cert";
+import { kstToday } from "@/lib/leave/ledger-db";
 
 export const runtime = "nodejs";
 const BUCKET = "leave-sick-cert";
@@ -43,7 +44,7 @@ export async function GET(request: NextRequest) {
 const PATH_RE = /^[0-9a-f-]{36}\/[0-9a-f-]{36}\.(pdf|jpg|png)$/i;
 
 /**
- * 올린 증명서를 내 병가 신청에 붙인다. 병가가 끝난 뒤에도 허용한다 (지난 날짜 수정 불가 규칙의 예외).
+ * 올린 증명서를 병가가 끝난 뒤 내 병가 신청에 붙인다.
  * 본인만 붙일 수 있고, 대표가 최종 승인한 뒤에는 바꿀 수 없다. 붙이면 대표에게 알림 메일(켜져 있을 때).
  */
 export async function PATCH(request: NextRequest) {
@@ -60,6 +61,7 @@ export async function PATCH(request: NextRequest) {
   if (!/^[0-9a-f-]{36}$/i.test(id) || !PATH_RE.test(path) || !path.startsWith(`${gate.user.id}/`)) return NextResponse.json({ error: "요청 형식이 맞지 않습니다." }, { status: 400 });
   const { data: r } = await gate.admin.from("leave_requests").select("id, user_id, leave_type, start_on, end_on, status, sick_approved_at").eq("id", id).maybeSingle();
   if (!r || r.user_id !== gate.user.id || !String(r.leave_type).startsWith("sick") || r.status !== "confirmed") return NextResponse.json({ error: "내 병가 신청을 찾지 못했습니다." }, { status: 404 });
+  if (r.end_on >= kstToday()) return NextResponse.json({ error: "진단서는 병가 종료일 다음 날부터 연결할 수 있습니다." }, { status: 400 });
   if (r.sick_approved_at) return NextResponse.json({ error: "대표가 이미 최종 승인한 병가입니다. 바꿀 일이 있으면 대표에게 말해 주세요." }, { status: 409 });
   if (!(await certObjectExists(gate.admin, path))) return NextResponse.json({ error: "올린 증명서 파일을 찾지 못했습니다. 다시 올려 주세요." }, { status: 400 });
   const uploadedAt = new Date().toISOString();

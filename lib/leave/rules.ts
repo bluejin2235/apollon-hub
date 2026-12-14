@@ -1,6 +1,6 @@
 // 신청·주말근무 규칙 (순수 함수). 기준: 연차대장_기획.md 2·3·4절
 import { addDays, refreshDaysForHours, refreshExpiresOn } from "./calc";
-import { activeWeekendStatus } from "./edit";
+import { activeWeekendStatus, validLeaveDate } from "./edit";
 
 export const LEAVE_REFRESH_12H_FROM = "2026-10-20";
 export const LEAVE_AUTO_BIRTHDAY_TEST_USERS: ReadonlySet<string> = new Set(["7eed06d3-a7c3-45b8-bf77-9b0666b179bd"]);
@@ -38,7 +38,13 @@ const dow = (d: string): number => new Date(`${d}T00:00:00Z`).getUTCDay(); // 0 
 export const isWeekend = (d: string): boolean => dow(d) === 0 || dow(d) === 6;
 export const isLeaveOffDay = (date: string, holidays: ReadonlySet<string>) => isWeekend(date) || holidays.has(date);
 
+export function validLeaveRange(startOn: string, endOn: string) {
+  return validLeaveDate(startOn) && validLeaveDate(endOn) && startOn <= endOn &&
+    Date.parse(endOn) - Date.parse(startOn) < 400 * 86400000;
+}
+
 export function workdayRange(startOn: string, endOn: string, holidays: ReadonlySet<string>) {
+  if (!validLeaveRange(startOn, endOn)) return null;
   let first = "";
   let last = "";
   let days = 0;
@@ -58,7 +64,7 @@ export function workdayRange(startOn: string, endOn: string, holidays: ReadonlyS
  * 1일짜리 경조휴가는 그날이 평일일 때만 준다.
  */
 export function requestDays(type: LeaveType, startOn: string, endOn: string, holidays: Set<string>, opts: { weekdaysOnly?: boolean } = {}): number | null {
-  if (endOn < startOn) return null;
+  if (!validLeaveRange(startOn, endOn)) return null;
   if (type === "congrats") {
     if (startOn === endOn) return isWeekend(startOn) || holidays.has(startOn) ? null : 1;
     if (opts.weekdaysOnly) return requestDays("annual", startOn, endOn, holidays);

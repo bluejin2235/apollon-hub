@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { canReviewWeekend, loadWeekendApprovals } from "@/lib/leave/weekend-approver";
-import { canManageLeaveProjects, isLeaveCeo, requireLeaveCeo, requireLeaveUser } from "@/lib/leave/access";
+import { isLeaveCeo, requireLeaveCeo, requireLeaveUser } from "@/lib/leave/access";
 import { isMissingLeaveColumn, kstToday, loadLeaveProjectLabels, loadLedger } from "@/lib/leave/ledger-db";
 import { changeRequestUnavailable } from "@/lib/leave/edit";
 import { accumulatedSickDays, exceedsSickYearLimit, loadSickYear } from "@/lib/leave/sick-limit";
@@ -14,7 +14,7 @@ import { recalcCarryAfter } from "@/lib/leave/carry";
 
 import { readChangeTarget } from "@/lib/leave/change-request";
 
-const NEGATIVE_TYPES = ["annual", "half_am", "half_pm"] as const;
+const NEGATIVE_TYPES = ["annual", "half_am", "half_pm", "sick_other"] as const;
 
 export const runtime = "nodejs";
 
@@ -36,8 +36,7 @@ export async function GET(request: NextRequest) {
     }, { headers });
   }
   const a = gate.admin;
-  const ceo = await canManageLeaveProjects(a, gate.user);
-  const weekendCeo = ceo || await isLeaveCeo(a, gate.user);
+  const ceo = await isLeaveCeo(a, gate.user);
   const weekendTab = tab === "weekendRequest" || tab === "weekendReport";
   if (!ceo && (id || tab) && !weekendTab) return forbidden();
   if (id) {
@@ -75,10 +74,10 @@ export async function GET(request: NextRequest) {
         .select("*")
         .eq("id", id).maybeSingle();
       if (error) return failed();
-      if (!row) return weekendCeo ? empty() : forbidden();
+      if (!row) return ceo ? empty() : forbidden();
       const approval = (await loadWeekendApprovals(a, [row])).get(String(row.id))!;
       const report = tab === "weekendReport";
-      if (!weekendCeo && (!canReviewWeekend(approval, gate.user.id, false) || (report ? approval.stage !== "first" : approval.stage !== "pre"))) return forbidden();
+      if (!ceo && (!canReviewWeekend(approval, gate.user.id, false) || (report ? approval.stage !== "first" : approval.stage !== "pre"))) return forbidden();
       const projectFor = await loadLeaveProjectLabels(a, [row]);
       return detail(row.user_id, {
         stageLabel: approval.stageLabel, approverName: approval.stageLabel ? approval.approverName : null,
@@ -117,7 +116,7 @@ export async function GET(request: NextRequest) {
     if (data.length < 500) break;
   }
   const approvals = await loadWeekendApprovals(a, pending);
-  const weekend = pending.filter((row) => canReviewWeekend(approvals.get(String(row.id))!, gate.user.id, weekendCeo));
+  const weekend = pending.filter((row) => canReviewWeekend(approvals.get(String(row.id))!, gate.user.id, ceo));
   if (countOnly) {
     if (!ceo) return NextResponse.json({ count: weekend.length }, { headers });
     const counts = await Promise.all([
@@ -221,16 +220,16 @@ export async function GET(request: NextRequest) {
 
 async function approvalBalance(
   admin: Parameters<typeof loadLedger>[0],
-  row: { user_id: string; start_on: string; end_on: string; days: number },
+  row: { user_id: string; leave_type: string; start_on: string; end_on: string; days: number },
   today: string
 ) {
   const ledger = await loadLedger(admin, row.user_id, today, {
-    approval: { date: row.start_on, endOn: row.end_on, days: Number(row.days) }
+    approval: { date: row.start_on, endOn: row.end_on, days: Number(row.days), singleUse: row.leave_type === "sick_other" }
   }).catch(() => null);
   return ledger?.approval ?? null;
 }
 
-/** 마이너스 연차·반차는 대표가 승인한 뒤에만 잔여와 일정에 반영한다. */
+/** 마이너스 신청은 대표가 승인한 뒤에만 잔여와 일정에 반영한다. */
 export async function POST(request: NextRequest) {
   const gate = await requireLeaveCeo(request);
   if ("error" in gate) return gate.error;
@@ -244,11 +243,16 @@ export async function POST(request: NextRequest) {
   if (!approve && !note) return NextResponse.json({ error: "반려 사유를 적어 주세요." }, { status: 400 });
 
   const { admin } = gate;
-  const { data: row, error: readError } = await admin.from("leave_requests").select("user_id, leave_type, start_on, end_on, days")
+  const { data: row, error: readError } = await admin.from("leave_requests").select("user_id, leave_type, start_on, end_on, days, negative_consent_at")
     .eq("id", id).in("leave_type", NEGATIVE_TYPES).eq("status", "requested").maybeSingle();
   if (readError) return NextResponse.json({ error: "신청을 확인하지 못했습니다." }, { status: 500 });
   if (!row) return NextResponse.json({ error: "처리할 승인 요청이 없습니다." }, { status: 404 });
+  const changedRequest = () => NextResponse.json({ error: "신청 내용이 바뀌었습니다. 다시 확인하세요" }, { status: 409 });
   if (approve) {
+    if (body.startOn !== row.start_on || body.endOn !== row.end_on || body.days !== Number(row.days)) return changedRequest();
+    if (row.leave_type === "sick_other" && !row.negative_consent_at) {
+      return NextResponse.json({ error: "신청할 때 입력한 본인의 급여 공제 동의가 필요합니다." }, { status: 400 });
+    }
     const overlap = await findLeaveOverlap(admin, row.user_id, row.start_on, row.end_on, id);
     if (overlap.error) return NextResponse.json({ error: "겹치는 신청을 확인하지 못했습니다." }, { status: 500 });
     if (overlap.data?.length) return NextResponse.json({ error: "날짜가 겹치는 신청이 있습니다." }, { status: 409 });
@@ -261,7 +265,7 @@ export async function POST(request: NextRequest) {
     .eq("start_on", row.start_on).eq("end_on", row.end_on).eq("days", row.days).select("id").maybeSingle();
   if (error?.code === "23505") return NextResponse.json({ error: "날짜가 겹치는 신청이 있습니다." }, { status: 409 });
   if (error) return NextResponse.json({ error: "처리 결과를 저장하지 못했습니다." }, { status: 500 });
-  if (!changed) return NextResponse.json({ error: "이미 처리되었거나 수정된 신청입니다." }, { status: 409 });
+  if (!changed) return changedRequest();
   if (!approve) {
     const mailSent = await sendLeaveRejectionMail(admin, row.user_id, id, row.leave_type, row.start_on, note).catch(() => false);
     return NextResponse.json({ ok: true, status, mailPreview: isLeaveMailPreview(), mailSent });

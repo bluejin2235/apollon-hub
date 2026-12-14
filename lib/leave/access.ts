@@ -82,18 +82,19 @@ export async function isSickLedgerReader(admin: SupabaseClient, user: User): Pro
 }
 
 export async function canReadSickLedger(admin: SupabaseClient, user: User): Promise<boolean> {
-  return (isLeavePreviewEmail(user.email) && await isLeaveCeo(admin, user)) || await isSickLedgerReader(admin, user);
+  return await isLeaveCeo(admin, user) || await isSickLedgerReader(admin, user);
 }
 
-/** 대표인지: 직급이 「대표」이거나 기본 미리보기 메일(이택진). 서버 API 에서만 쓴다. */
+/** 허용된 대표 메일과 직원 표의 대표 직급을 함께 확인한다. */
 export async function isLeaveCeo(admin: SupabaseClient, user: User): Promise<boolean> {
+  if (user.is_anonymous || !isLeavePreviewEmail(user.email)) return false;
   // 직원 표에서 직책이 「대표」로 확인될 때만 대표다. 표에 없거나 조회가 실패하면 대표가 아니다 (코덱스 검수 1).
   const { data, error } = await admin.from("leave_staff").select("position").eq("user_id", user.id).maybeSingle();
   return !error && !!data && data.position === "대표";
 }
 
 export async function canManageLeaveProjects(admin: SupabaseClient, user: User): Promise<boolean> {
-  return !user.is_anonymous && isLeavePreviewEmail(user.email) && await isLeaveCeo(admin, user);
+  return isLeaveCeo(admin, user);
 }
 
 /** 대표 전용 API 문. 일반 문(requireLeaveUser)을 통과한 뒤 대표인지 한 번 더 본다. */

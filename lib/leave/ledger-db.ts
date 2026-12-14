@@ -105,7 +105,9 @@ export async function loadDoneWeekendWork(admin: SupabaseClient, userId: string,
 }
 
 /** DB 의 한 직원 기록으로 장부를 만든다. 기록이 하나도 없으면 null. */
-export async function loadLedger(admin: SupabaseClient, userId: string, asOf: string, opts: { approval?: { date: string; endOn: string; days: number; firstYear?: boolean }; cutoff?: boolean; extraUses?: UseInput[]; replaceRequest?: UseInput; includeRequestDetails?: boolean; includeCurrentBalance?: boolean; reads?: LedgerReads } = {}): Promise<LeaveLedger | null> {
+type ApprovalUse = { date: string; endOn: string; days: number; firstYear?: boolean; singleUse?: boolean };
+
+export async function loadLedger(admin: SupabaseClient, userId: string, asOf: string, opts: { approval?: ApprovalUse & { excludeId?: string; original?: ApprovalUse }; cutoff?: boolean; extraUses?: UseInput[]; replaceRequest?: UseInput; includeRequestDetails?: boolean; includeCurrentBalance?: boolean; reads?: LedgerReads } = {}): Promise<LeaveLedger | null> {
   // opts.cutoff: 기준일 이후의 지급·사용은 장부에서 뺀다 (퇴사 정산·해 말 이월 계산용)
   // opts.extraUses: 아직 저장 전인 사용을 더해 계산한다 (신청 전에 「이 신청으로 마이너스가 늘어나는가」를 사용일 기준으로 볼 때)
   const [g, w, r, h, st] = await Promise.all([
@@ -122,6 +124,7 @@ export async function loadLedger(admin: SupabaseClient, userId: string, asOf: st
   const holidays = new Set((h.data ?? []).map((row) => String(row.holiday_on)));
   const confirmedUses: UseInput[] = [
     ...(r.data ?? []).flatMap((x): UseInput[] => {
+      if (x.id === opts.approval?.excludeId) return [];
       if (["congrats", "birthday_half", "menstrual"].includes(x.leave_type)) return [];
       const sick = String(x.leave_type).startsWith("sick");
       const days = sick ? sickAnnualDays(x.leave_type, x.days, x.annual_days) : n(x.days);
@@ -138,12 +141,16 @@ export async function loadLedger(admin: SupabaseClient, userId: string, asOf: st
       .map((x) => ({ id: `h:${x.holiday_on}`, date: String(x.holiday_on), days: n(x.days) }))
   ];
   const approval = opts.approval;
-  const extra = approval ? datedAnnualUses("new", approval.date, approval.endOn, approval.days, holidays) : opts.extraUses ?? [];
-  const grantedYears = new Set(grants.filter((grant) => grant.kind === "annual" && grant.granted_on <= asOf).map((grant) => String(grant.year)));
+  const approvalUses = (use: ApprovalUse) => use.singleUse
+    ? [{ id: "new", date: use.date, days: use.days }]
+    : datedAnnualUses("new", use.date, use.endOn, use.days, holidays);
+  const extra = approval ? approvalUses(approval) : opts.extraUses ?? [];
+  const original = approval?.original ? approvalUses(approval.original) : [];
+  const annualGrants = grants.filter((grant) => grant.kind === "annual");
   const replacement = opts.replaceRequest;
   // 실제 부여가 없는 연도만 계산용으로 채운다. 마감일은 실제·가상 부여에 같은 기준으로 적용한다.
   if (hire) {
-    const years = new Set([asOf, ...confirmedUses.map((use) => use.date), ...extra.map((use) => use.date),
+    const years = new Set([asOf, ...confirmedUses.map((use) => use.date), ...extra.map((use) => use.date), ...original.map((use) => use.date),
       ...(replacement ? [replacement.date] : [])].map((date) => Number(date.slice(0, 4))));
     for (const year of years) {
       if (grants.some((grant) => grant.year === year && grant.kind === "annual")) continue;
@@ -201,23 +208,49 @@ export async function loadLedger(admin: SupabaseClient, userId: string, asOf: st
   const requestsById = opts.includeRequestDetails
     ? new Map((r.data ?? []).map((x) => [String(x.id), { kind: String(x.leave_type), endOn: String(x.end_on ?? x.start_on) }]))
     : undefined;
-  const base = extra.length > 0 || replacement
+  const base = (!approval && extra.length > 0) || replacement
     ? buildLedger(lotsUsed, baseUses, asOf, { debtSettledBefore: approval ? null : settledBefore }) : null;
   const balanceYear = asOf.slice(0, 4);
   const yearEnd = balanceYear + "-12-31";
   const current = approval ? buildLedger(lotsUsed, uses.filter((u) => u.date <= yearEnd), asOf, {
-    debtSettledBefore: settledBefore && settledBefore <= yearEnd ? settledBefore : null
+    debtSettledBefore: debtDates.filter((date) => date <= yearEnd).at(-1)
   }) : null;
+  const projectedUses = [...baseUses];
+  let projectedSettlement = settledBefore;
+  if (approval) {
+    const futureYears = [...new Set([
+      ...lotsUsed.map((lot) => lot.grantedOn),
+      ...[...baseUses, ...extra, ...original].map((use) => use.date)
+    ].map((date) => date.slice(0, 4)).filter((year) => year > balanceYear))].sort();
+    projectedSettlement = debtDates.filter((date) => date <= yearEnd).at(-1) ?? null;
+    for (const year of futureYears) {
+      const boundary = `${year}-01-01`;
+      if (debtDates.includes(boundary)) {
+        projectedSettlement = boundary;
+        continue;
+      }
+      const prior = buildLedger(lotsUsed, projectedUses.filter((use) => use.date < boundary), boundary, {
+        debtSettledBefore: projectedSettlement
+      });
+      if (prior.debt <= 0) continue;
+      projectedUses.push({ id: `d:virtual:${year}`, date: boundary, days: prior.debt });
+      projectedSettlement = boundary;
+    }
+  }
+  // 수정 전후에 같은 이월 기준을 적용해 이전 해의 추가 마이너스도 비교한다.
+  const comparisonDebt = approval ? buildLedger(lotsUsed, projectedUses, asOf).debt : 0;
   // 계산용 부여는 장부 표시에만 쓰고, 실제로 부여된 연도와 이미 생긴 월차만 자동 확정한다.
-  const eligible = approval && current ? extra.filter((use) => {
-    const year = use.date.slice(0, 4);
-    return (approval.firstYear || grantedYears.has(year)) && (year <= balanceYear || current.totalRemaining >= 0);
-  }) : extra;
-  const result = buildLedger(lotsUsed, approval ? [...baseUses, ...eligible] : finalUses, asOf, {
-    debtSettledBefore: approval ? null : settledBefore
-  });
-  const forcedDays = approval ? approval.days - eligible.reduce((sum, use) => sum + use.days, 0) : 0;
-  const negativeDays = approval ? forcedDays + Math.max(0, result.debt - (base?.debt ?? 0)) : 0;
+  function assess(proposal: ApprovalUse, dated: UseInput[], confirmed = false) {
+    const eligible = dated.filter((use) => confirmed || proposal.firstYear || annualGrants.some((grant) =>
+      String(grant.year) === use.date.slice(0, 4) && grant.granted_on <= use.date));
+    const forced = proposal.days - eligible.reduce((sum, use) => sum + use.days, 0);
+    const uses = [...projectedUses, ...eligible];
+    return { uses, negative: forced + Math.max(0, buildLedger(lotsUsed, uses, asOf).debt - comparisonDebt) };
+  }
+  const decision = approval ? assess(approval, extra) : null;
+  const originalNegative = approval?.original ? assess(approval.original, original, true).negative : 0;
+  const result = buildLedger(lotsUsed, decision?.uses ?? finalUses, asOf, { debtSettledBefore: projectedSettlement });
+  const negativeDays = Math.max(0, (decision?.negative ?? 0) - originalNegative);
   return {
     ...result,
     ...(approval && current ? { approval: {

@@ -165,7 +165,10 @@ function Inner({ linkedId, linkedTab }: { linkedId: string; linkedTab: string })
     if (item) {
       const decide = (approve: boolean) =>
         void run(async () => {
-          const r = await call(negative ? "/api/leave/admin/inbox" : "/api/leave/birthday/decide", { method: "POST", body: JSON.stringify({ id: item.id, action: approve ? "approve" : "reject", note }) });
+          const r = await call(negative ? "/api/leave/admin/inbox" : "/api/leave/birthday/decide", { method: "POST", body: JSON.stringify({
+            id: item.id, action: approve ? "approve" : "reject", note,
+            ...(approve && "endOn" in item ? { startOn: item.startOn, endOn: item.endOn, days: item.days } : {})
+          }) });
           if (!r.ok) return String(r.d.error ?? "처리하지 못했습니다");
           const notionStatus = r.d.notion === "created" ? "등록됨" : r.d.notion === "skipped" ? "노션 등록은 오픈 뒤" : "노션 등록에 실패했습니다. 대표에게 알려 주세요.";
           return { rejected: !approve, title: (negative ? "마이너스 신청을" : "생일 반차를") + (approve ? " 승인했어요" : " 반려했어요"), sub: `${item.name} 님의 신청을 처리했습니다.`, steps: [{ h: approve ? "승인 처리" : "반려 처리", s: "처리됨", ok: true }, ...(approve ? [{ h: "노션 통합 캘린더 등록", s: notionStatus, ok: r.d.notion === "created" }] : []), mailStep(r.d)] };
@@ -185,7 +188,10 @@ function Inner({ linkedId, linkedTab }: { linkedId: string; linkedTab: string })
           onReject={() => void run(async () => {
             const r = await call("/api/leave/admin/sick", { method: "PATCH", body: JSON.stringify({ id: item.id, action: "reject", note }) });
             if (!r.ok) return String(r.d.error ?? "반려하지 못했습니다.");
-            return { rejected: true, title: "병가 신청을 반려했어요", sub: item.name, steps: [{ h: "반려 처리", s: "처리됨", ok: true }, mailStep(r.d)] };
+            return { rejected: true, title: "병가 신청을 반려했어요", sub: item.name, steps: [
+              { h: "반려 처리", s: "처리됨", ok: true },
+              ...(r.d.warning ? [{ h: "연차 이월", s: String(r.d.warning), ok: false }] : []), mailStep(r.d)
+            ] };
           })}
           sickDays={sickDays}
           onSick={setSickDays}
@@ -207,7 +213,7 @@ function Inner({ linkedId, linkedTab }: { linkedId: string; linkedTab: string })
               const r = await call("/api/leave/admin/sick", { method: "PATCH", body: JSON.stringify({ id: item.id, annualDays: Number(annualDays), sickDays: Number(sickDays) }) });
               if (!r.ok) return String(r.d.error ?? "처리하지 못했습니다");
               const notionStatus = r.d.notion === "updated" ? "반영됨" : r.d.notion === "skipped" ? "노션 등록은 오픈 뒤" : "노션 등록에 실패했습니다. 대표에게 알려 주세요.";
-              return { rejected: false, title: "병가를 최종 승인했어요", sub: `${item.name} 님 · 병가 ${sickDays}일 + 연차 ${annualDays}일`, steps: [{ h: "최종 승인", s: "처리됨", ok: true }, { h: "연차대장 반영", s: "반영됨", ok: true }, { h: "노션 통합 캘린더", s: notionStatus, ok: r.d.notion === "updated" }, mailStep(r.d)] };
+              return { rejected: false, title: "병가를 최종 승인했어요", sub: `${item.name} 님 · 병가 ${sickDays}일 + 연차 ${annualDays}일`, steps: [{ h: "최종 승인", s: "처리됨", ok: true }, { h: "연차대장 반영", s: r.d.warning ? String(r.d.warning) : "반영됨", ok: !r.d.warning }, { h: "노션 통합 캘린더", s: notionStatus, ok: r.d.notion === "updated" }, mailStep(r.d)] };
             })
           }
           onBack={back}

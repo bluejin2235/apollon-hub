@@ -1,5 +1,6 @@
 import { addDays } from "./calc";
 import { validLeaveDate } from "./edit";
+import { validLeaveRange } from "./rules";
 
 export type ChangeResult = "changed" | "cancelled" | "rejected";
 export type ChangeHalf = "am" | "pm" | "full";
@@ -25,7 +26,7 @@ export function canChangeHalf(type: string) {
 }
 
 export function validateChangeDates(type: string, start: string, end: string, half: unknown) {
-  return validLeaveDate(start) && validLeaveDate(end) && end >= start &&
+  return validLeaveRange(start, end) &&
     (!(type === "weekend" || changeHalfFor(type)) || start === end) &&
     (half == null || (canChangeHalf(type) && (half === "am" || half === "pm" || (type === "menstrual" && half === "full"))) ||
       (type === "birthday_half" && half === "pm"));

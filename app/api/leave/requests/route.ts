@@ -4,26 +4,25 @@ import { leaveMailLive, notifyNegativeRequest, sendOwnLeaveStatusMail } from "@/
 import { createNotionEvent, mailConfirmed } from "@/lib/leave/request-confirmation";
 import { isMenstrualDateAllowed, isMenstrualPortion, MENSTRUAL_DATE_RANGE, MENSTRUAL_LIMIT } from "@/lib/leave/menstrual";
 import { LEAVE_PAGE_SIZE, leaveYearPage } from "@/lib/leave/annual";
-import { activeLeaveStatus, changeRequestUnavailable, loadOwnChangeResults } from "@/lib/leave/edit";
+import { activeLeaveStatus, changeRequestUnavailable, loadOwnChangeResults, validLeaveDate } from "@/lib/leave/edit";
 import { findLeaveOverlap } from "@/lib/leave/request-overlap";
-import { isLeaveCeo, requireLeaveUser, requireOwnLeaveHistoryUser } from "@/lib/leave/access";
+import { canReadSickLedger, isLeaveCeo, requireLeaveUser, requireOwnLeaveHistoryUser } from "@/lib/leave/access";
 import { isMissingLeaveColumn, kstToday, loadLedger, type AnnualRequestApproval } from "@/lib/leave/ledger-db";
 import { accruedMonthly } from "@/lib/leave/calc";
 import { CERT_BUCKET } from "@/lib/leave/cert";
 import { recalcCarryAfter } from "@/lib/leave/carry";
 import { BIRTH_MAX_SPLITS, congratsPlan, congratsReason, congratsRow } from "@/lib/leave/congrats";
-import { LEAVE_TYPES, requestDays, type LeaveType } from "@/lib/leave/rules";
+import { LEAVE_TYPES, requestDays, validLeaveRange, type LeaveType } from "@/lib/leave/rules";
 import { accrualViolation, birthTotal, birthUsage, cancelLeave, editLeave, menstrualEligible, menstrualForbidden, menstrualUsed } from "@/lib/leave/request-edit";
 
 export const runtime = "nodejs";
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 async function confirmMenstrual(admin: SupabaseClient, userId: string, body: Record<string, unknown>) {
   const date = String(body.startOn ?? "");
   const portion = body.portion;
   if (body.forUserId && body.forUserId !== userId) return NextResponse.json({ error: "생리 휴가는 본인만 신청할 수 있습니다." }, { status: 403 });
   if (!(await menstrualEligible(admin, userId))) return menstrualForbidden();
-  if (!isMenstrualDateAllowed(date, kstToday())) return NextResponse.json({ error: MENSTRUAL_DATE_RANGE }, { status: 400 });
+  if (!validLeaveDate(date) || !isMenstrualDateAllowed(date, kstToday())) return NextResponse.json({ error: MENSTRUAL_DATE_RANGE }, { status: 400 });
   if ((body.endOn !== undefined && body.endOn !== date) || !isMenstrualPortion(portion)) {
     return NextResponse.json({ error: "날짜와 종일·오전·오후 중 하나를 선택해 주세요." }, { status: 400 });
   }
@@ -82,7 +81,7 @@ export async function GET(request: NextRequest) {
   }
   const birthEvent = request.nextUrl.searchParams.get("birthEvent");
   if (birthEvent !== null) {
-    if (!DATE_RE.test(birthEvent)) return NextResponse.json({ error: "출산일을 입력해 주세요." }, { status: 400 });
+    if (!validLeaveDate(birthEvent)) return NextResponse.json({ error: "출산일을 입력해 주세요." }, { status: 400 });
     const { data, error } = await birthUsage(gate.admin, gate.user.id, birthEvent);
     if (error) return NextResponse.json({ error: "배우자 출산 휴가 사용 내역을 불러오지 못했습니다." }, { status: 500 });
     return NextResponse.json({ birthUsed: birthTotal(data ?? []) });
@@ -142,17 +141,20 @@ export async function GET(request: NextRequest) {
  * 연차·반차·경조·병가 신청. 마이너스 연차·반차는 대표 승인 이후 확정한다.
  * - 경조휴가: congratsKind + eventOn (+ 배우자 출산은 startOn·wantDays) 으로 일수·기간을 서버가 정한다.
  * - 병가: 사유(reason)를 받아 등록만 한다. 연차/병가 나눔은 대표가 따로 한다.
- * - 대신 신청: forUserId (본인 또는 동료가 등록 — 위키 규정). 대신 신청한 사람은 registered_by 에 남는다.
+ * - 대신 신청: forUserId. 대신 신청한 사람은 registered_by 에 남는다.
  */
 export async function POST(request: NextRequest) {
-  const gate = await requireLeaveUser(request);
-  if ("error" in gate) return gate.error;
+  let gate = await requireLeaveUser(request);
+  if ("error" in gate && gate.error.status !== 403) return gate.error;
   let body: Record<string, unknown>;
   try {
     body = (await request.json()) as Record<string, unknown>;
   } catch {
     return NextResponse.json({ error: "요청 형식이 올바르지 않습니다." }, { status: 400 });
   }
+  const sickRequest = body?.leaveType === "sick_work" || body?.leaveType === "sick_other";
+  if ("error" in gate && sickRequest) gate = await requireLeaveUser(request, "ledger");
+  if ("error" in gate) return gate.error;
   if (body?.preview === true && !["annual", "half_am", "half_pm"].includes(String(body.leaveType))) {
     return NextResponse.json({ error: "미리 볼 신청 종류가 올바르지 않습니다." }, { status: 400 });
   }
@@ -167,7 +169,7 @@ export async function POST(request: NextRequest) {
   let targetId = gate.user.id;
   const forUserId = String(body.forUserId ?? "");
   if (forUserId && forUserId !== gate.user.id) {
-    if (type !== "sick_work" && type !== "sick_other" && !(await isLeaveCeo(gate.admin, gate.user))) {
+    if (!(await (sickRequest ? canReadSickLedger : isLeaveCeo)(gate.admin, gate.user))) {
       return NextResponse.json({ error: "이 신청을 대신 등록할 권한이 없습니다." }, { status: 403 });
     }
     const { data: t } = await gate.admin.from("leave_staff").select("user_id").eq("user_id", forUserId).maybeSingle();
@@ -181,6 +183,9 @@ export async function POST(request: NextRequest) {
 
   let startOn = String(body.startOn ?? "");
   let endOn = String(body.endOn ?? startOn);
+  if ((congratsKind === null || startOn !== "" || endOn !== "") && !validLeaveRange(startOn, endOn)) {
+    return NextResponse.json({ error: "실제 날짜를 입력해 주세요. 신청 기간은 400일 이하여야 합니다." }, { status: 400 });
+  }
   let days: number | null;
   let eventOn: string | null = null;
   let reason: string | null = null;
@@ -188,7 +193,7 @@ export async function POST(request: NextRequest) {
   if (congratsKind !== null) {
     reason = String(body.reason ?? "").trim().slice(0, 500) || null;
     eventOn = String(body.eventOn ?? "");
-    if (!DATE_RE.test(eventOn)) return NextResponse.json({ error: "경조사일을 입력해 주세요." }, { status: 400 });
+    if (!validLeaveDate(eventOn)) return NextResponse.json({ error: "경조사일을 올바르게 입력해 주세요." }, { status: 400 });
     let birth: { count: number; days: number } | undefined;
     if (congratsKind === "birth_spouse") {
       const { data: used, error } = await birthUsage(gate.admin, targetId, eventOn);
@@ -202,7 +207,7 @@ export async function POST(request: NextRequest) {
     const plan = congratsPlan({
       kind: congratsKind,
       eventOn,
-      startOn: DATE_RE.test(startOn) ? startOn : undefined,
+      startOn: startOn || undefined,
       wantDays: body.wantDays === undefined ? undefined : Number(body.wantDays),
       holidays,
       birth
@@ -212,7 +217,6 @@ export async function POST(request: NextRequest) {
     endOn = plan.endOn;
     days = plan.days;
   } else {
-    if (!DATE_RE.test(startOn) || !DATE_RE.test(endOn)) return NextResponse.json({ error: "날짜 형식" }, { status: 400 });
     // 지난 날짜 잠금: 연차·반차 신규 신청은 오늘 포함 미래만 (지난 날짜는 대표에게 요청). 병가는 끝난 뒤 사후 신청이 가능하다.
     if (!type.startsWith("sick") && startOn < kstToday() && !(await isLeaveCeo(gate.admin, gate.user))) return NextResponse.json({ error: "지난 날짜는 신청할 수 없습니다. 대표에게 요청해 주세요." }, { status: 400 });
     if (type.startsWith("sick")) {
@@ -248,16 +252,16 @@ export async function POST(request: NextRequest) {
 
   // 미리보기와 저장 모두 같은 장부 판정을 사용한다.
   let balance: AnnualRequestApproval | null = null;
-  if (deducts) {
+  if (deducts || type === "sick_other") {
     try {
-      const ledger = await loadLedger(gate.admin, targetId, kstToday(), { approval: { date: startOn, endOn, days, firstYear } });
+      const ledger = await loadLedger(gate.admin, targetId, kstToday(), { approval: { date: startOn, endOn, days, firstYear, singleUse: sickRequest } });
       if (!ledger?.approval) throw new Error("연차 잔여 확인 불가");
       balance = ledger.approval;
     } catch {
       return NextResponse.json({ error: "연차 잔여를 확인하지 못했습니다. 잠시 뒤 다시 시도해 주세요." }, { status: 500 });
     }
     if (balance.status === "requested" && firstYear) return NextResponse.json({ error: "입사 1년 미만은 마이너스 연차를 신청할 수 없습니다.", code: "not_accrued" }, { status: 400 });
-    if (balance.status === "requested" && targetId !== gate.user.id) return NextResponse.json({ error: "마이너스 연차는 급여 공제 동의가 필요해 본인이 직접 신청해야 합니다." }, { status: 403 });
+    if (balance.status === "requested" && deducts && targetId !== gate.user.id) return NextResponse.json({ error: "마이너스 연차는 급여 공제 동의가 필요해 본인이 직접 신청해야 합니다." }, { status: 403 });
     if (body.preview === true) return NextResponse.json(balance);
     if (body.expectedStatus && (body.expectedStatus !== balance.status ||
       (balance.status === "requested" && (body.expectedNegativeDays !== balance.negativeDays || body.expectedCumulativeNegativeDays !== balance.cumulativeNegativeDays ||
@@ -283,7 +287,7 @@ export async function POST(request: NextRequest) {
       event_on: eventOn,
       registered_by: targetId === gate.user.id ? null : gate.user.id,
       status: balance?.status ?? "confirmed",
-      ...(warnNegative ? { negative_consent_at: new Date().toISOString() } : {})
+      ...(warnNegative || (sickRequest && body.negativeConsent === true) ? { negative_consent_at: new Date().toISOString() } : {})
     })
     .select("id, created_at")
     .single();

@@ -6,11 +6,11 @@ import { isMenstrualDateAllowed, isMenstrualPortion, MENSTRUAL_DATE_RANGE, MENST
 import { activeLeaveStatus, canRequestChange, changeRequestUnavailable, validLeaveDate } from "@/lib/leave/edit";
 import { changeWeekend } from "@/lib/leave/weekend-edit";
 import { getCalendarSink } from "@/lib/leave/notion-sink";
-import { isMissingLeaveColumn, kstToday, loadLedger } from "@/lib/leave/ledger-db";
+import { isMissingLeaveColumn, kstToday, loadLedger, sickAnnualDays } from "@/lib/leave/ledger-db";
 import { recalcCarryAfter } from "@/lib/leave/carry";
 import { accruedMonthly, addDays } from "@/lib/leave/calc";
 import { congratsPlan } from "@/lib/leave/congrats";
-import { LEAVE_TYPES, LEAVE_TYPE_LABEL, requestDays, type LeaveType } from "@/lib/leave/rules";
+import { LEAVE_TYPES, LEAVE_TYPE_LABEL, requestDays, validLeaveRange, type LeaveType } from "@/lib/leave/rules";
 
 export function birthUsage(admin: SupabaseClient, userId: string, eventOn: string, exceptId?: string) {
   const query = admin.from("leave_requests").select("days").eq("user_id", userId)
@@ -97,7 +97,7 @@ export async function editLeave(admin: SupabaseClient, user: Pick<User, "id" | "
   const kind = type as LeaveType | "menstrual";
   let startOn = String(body.startOn ?? cur.start_on);
   let endOn = String(body.endOn ?? startOn);
-  if (!validLeaveDate(startOn) || !validLeaveDate(endOn)) return NextResponse.json({ error: "날짜를 올바르게 입력해 주세요." }, { status: 400 });
+  if (!validLeaveRange(startOn, endOn)) return NextResponse.json({ error: "실제 날짜를 입력해 주세요. 신청 기간은 400일 이하여야 합니다." }, { status: 400 });
 
   const changes: Record<string, unknown> = {};
   let days: number | null;
@@ -170,20 +170,31 @@ export async function editLeave(admin: SupabaseClient, user: Pick<User, "id" | "
   let negativeDays = 0;
   if (annualDays !== null && annualDays > 0) {
     try {
+      let hire: string | undefined;
       if (deducts) {
         const { data: staff, error } = await admin.from("leave_staff").select("hire_date").eq("user_id", targetId).maybeSingle();
         if (error) throw error;
+        hire = staff?.hire_date;
         const bad = staff?.hire_date && await accrualViolation(admin, targetId, staff.hire_date, { date: startOn, endOn, days }, undefined, id);
         if (bad) return NextResponse.json({ error: `입사 1년 미만은 발생한 연차만 쓸 수 있습니다 (${bad.date} 기준 ${bad.accrued}일, 사용 ${bad.used}일).`, code: "not_accrued" }, { status: 400 });
       }
-      const ledger = await loadLedger(admin, targetId, today, { replaceRequest: { id, date: startOn, days: annualDays } });
-      negativeDays = Math.max(0, (ledger?.debt ?? 0) - (ledger?.debtBase ?? 0));
+      const firstYear = (date: string) => !!hire && accruedMonthly(hire, date) !== null;
+      const ledger = await loadLedger(admin, targetId, today, { approval: {
+        excludeId: id, date: startOn, endOn, days: annualDays, firstYear: firstYear(startOn), singleUse: !deducts,
+        ...(cur.status === "confirmed" ? { original: {
+          date: cur.start_on, endOn: cur.end_on,
+          days: deducts ? Number(cur.days) : sickAnnualDays(cur.leave_type, cur.days, cur.annual_days),
+          firstYear: firstYear(cur.start_on), singleUse: !deducts
+        } } : {})
+      } });
+      if (!ledger?.approval) throw new Error("연차 잔여 확인 불가");
+      negativeDays = ledger.approval.negativeDays;
       warnNegative = negativeDays > 0;
     } catch {
       return NextResponse.json({ error: "연차 잔여를 확인하지 못했습니다." }, { status: 500 });
     }
   }
-  if (!ceo && deducts && cur.status === "confirmed" && warnNegative) return NextResponse.json({
+  if (cur.status === "confirmed" && warnNegative) return NextResponse.json({
     error: "잔여 연차가 부족해 수정할 수 없습니다. 기존 휴가를 취소한 뒤 새로 신청해 주세요. 마이너스 연차는 대표 승인이 필요합니다."
   }, { status: 409 });
   if (warnNegative && (ceo && (changeRequestId || targetId !== user.id))) return NextResponse.json({

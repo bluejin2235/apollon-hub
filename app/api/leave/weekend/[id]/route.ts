@@ -92,6 +92,7 @@ export async function POST(request: NextRequest, ctx: Ctx) {
       const mailSent = await sendWeekendReportResultMail(admin, mailRow, false, note).catch(() => false);
       return NextResponse.json({ ok: true, status: "approved", mailPreview: isLeaveMailPreview(), mailSent });
     }
+    if (String(w.work_on) > kstToday()) return NextResponse.json({ error: "근무 당일부터 최종 승인할 수 있습니다." }, { status: 400 });
     const reportedHours = Number(w.hours ?? 0);
     const requestedHours = body.recognizedHours === undefined ? reportedHours : body.recognizedHours;
     if (typeof requestedHours !== "number" || !Number.isFinite(requestedHours) ||
@@ -150,6 +151,7 @@ export async function POST(request: NextRequest, ctx: Ctx) {
       .update(record)
       .eq("id", id)
       .eq("status", "approved")
+      .eq("work_on", w.work_on)
       .select("id");
     let result = await save({ ...report, work_place: workPlace });
     const placeUnavailable = isMissingLeaveColumn(result.error, "work_place");

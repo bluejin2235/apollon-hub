@@ -27,7 +27,7 @@ export type ChangeItem = Person & { id: string; requestId: string; originalStatu
 export type InboxData = { negative: NegativeItem[]; birthday: BirthdayItem[]; sick: SickItem[]; congrats: CongratsItem[]; weekendRequest: WeekendReqItem[]; weekendReport: WeekendRepItem[]; changes: ChangeItem[] };
 export const WEEKEND_TABS = ["weekendRequest", "weekendReport"] as const;
 export type InboxTab = Exclude<keyof InboxData, "congrats">;
-export const TAB_NAMES: Record<InboxTab, string> = { negative: "마이너스 연차·반차", birthday: "기존 생일 반차 신청", sick: "병가", weekendRequest: "휴일 근무 사전", weekendReport: "휴일 근무 보고", changes: "수정 요청" };
+export const TAB_NAMES: Record<InboxTab, string> = { negative: "마이너스 신청", birthday: "기존 생일 반차 신청", sick: "병가", weekendRequest: "휴일 근무 사전", weekendReport: "휴일 근무 보고", changes: "수정 요청" };
 export const TAB_ORDER: InboxTab[] = ["negative", "changes", "sick", "weekendRequest", "weekendReport", "birthday"];
 export const countOf = (d: InboxData, t: InboxTab): number => d[t].length;
 
@@ -171,7 +171,7 @@ export function BirthdayReviewView(p: { item: BirthdayItem | NegativeItem; note:
   const negative = "leaveType" in i ? i : null;
   return (
     <>
-      <Head h={negative ? "마이너스 연차·반차 승인" : "생일 반차 예외 승인"} p={negative ? "급여 공제에 동의한 신청입니다. 승인하면 잔여에 반영됩니다." : "생일 규칙을 벗어난 신청입니다. 사유를 확인하고 승인 또는 반려하세요."} onBack={p.onBack} />
+      <Head h={negative ? "마이너스 신청 승인" : "생일 반차 예외 승인"} p={negative ? "급여 공제에 동의한 신청입니다. 승인하면 잔여에 반영됩니다." : "생일 규칙을 벗어난 신청입니다. 사유를 확인하고 승인 또는 반려하세요."} onBack={p.onBack} />
       <div className="grid split review">
         <section className="card stack">
           <div className="between">

@@ -3,11 +3,29 @@ import { canReadSickLedger, requireLeaveCeo, requireLeaveUser } from "@/lib/leav
 import { getCalendarSink } from "@/lib/leave/notion-sink";
 import { nameMap } from "@/lib/leave/names";
 import { certObjectExists } from "@/lib/leave/cert";
+import { recalcCarryAfter } from "@/lib/leave/carry";
+import { kstToday } from "@/lib/leave/ledger-db";
 import { isLeaveMailPreview, sendLeaveRejectionMail, sendOwnLeaveStatusMail } from "@/lib/leave/mail";
 
 export const runtime = "nodejs";
 const SICK_YEAR_LIMIT = 60; // 비업무 병가 연 통합 60일 (31 인사팀 가정: 넘으면 경고만)
 const COLS = "id, user_id, leave_type, start_on, end_on, days, annual_days, sick_days, sick_pay_ratio, reason, status, notion_page_id, registered_by, cert_path, cert_uploaded_at, sick_approved_at";
+
+async function sumSickYear(admin: Parameters<typeof nameMap>[0], year: string, userId?: string) {
+  const sum = new Map<string, number>();
+  const pageSize = 200;
+  for (let offset = 0; ; offset += pageSize) {
+    const query = admin.from("leave_requests").select("user_id, sick_days")
+      .eq("leave_type", "sick_other").eq("status", "confirmed")
+      .gte("start_on", `${year}-01-01`).lte("start_on", `${year}-12-31`)
+      .order("id").range(offset, offset + pageSize - 1);
+    if (userId) query.eq("user_id", userId);
+    const { data, error } = await query;
+    if (error) throw error;
+    for (const row of data) sum.set(row.user_id, (sum.get(row.user_id) ?? 0) + Number(row.sick_days ?? 0));
+    if (data.length < pageSize) return sum;
+  }
+}
 
 /** 병가 대장 조회 권한은 최종 승인 권한과 별개다. */
 export async function GET(request: NextRequest) {
@@ -19,13 +37,11 @@ export async function GET(request: NextRequest) {
   const { data, error } = await gate.admin.from("leave_requests").select(COLS).in("leave_type", ["sick_work", "sick_other"]).eq("status", "confirmed").order("start_on", { ascending: false }).limit(200);
   if (error) return NextResponse.json({ error: "병가 기록을 불러오지 못했습니다." }, { status: 500 });
   const rows = data ?? [];
-  const names = await nameMap(gate.admin, rows.map((r) => String(r.user_id)));
-  // 사람별 올해 비업무 병가 합
-  const year = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 4);
-  const sum = new Map<string, number>();
-  for (const r of rows) {
-    if (r.leave_type === "sick_other" && String(r.start_on).startsWith(year)) sum.set(String(r.user_id), (sum.get(String(r.user_id)) ?? 0) + Number(r.sick_days ?? 0));
-  }
+  const [names, sum] = await Promise.all([
+    nameMap(gate.admin, rows.map((r) => String(r.user_id))),
+    sumSickYear(gate.admin, kstToday().slice(0, 4)).catch(() => null)
+  ]);
+  if (!sum) return NextResponse.json({ error: "올해 병가 합계를 불러오지 못했습니다." }, { status: 500 });
   return NextResponse.json({
     limit: SICK_YEAR_LIMIT,
     sick: rows.map(({ cert_path, ...r }) => ({ ...r, hasCert: !!cert_path, name: names.get(String(r.user_id)) ?? "", yearSickDays: sum.get(String(r.user_id)) ?? 0 }))
@@ -49,20 +65,33 @@ export async function PATCH(request: NextRequest) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: "id 형식" }, { status: 400 });
   const { data: r } = await gate.admin.from("leave_requests").select(COLS).eq("id", id).eq("status", "confirmed").in("leave_type", ["sick_work", "sick_other"]).maybeSingle();
   if (!r) return NextResponse.json({ error: "병가 신청을 찾지 못했습니다." }, { status: 404 });
+  const today = kstToday();
+  const recalc = async () => {
+    try {
+      await recalcCarryAfter(gate.admin, r.user_id, r.start_on, today, true);
+      return {};
+    } catch (error) {
+      console.error("병가 처리 후 연차 이월 재계산 실패", { id, error });
+      return { warning: "병가 처리 결과는 저장했지만 연차 이월을 다시 계산하지 못했습니다." };
+    }
+  };
 
   if (body.action === "reject") {
     const note = typeof body.note === "string" ? body.note.trim().slice(0, 300) : "";
     if (!note) return NextResponse.json({ error: "반려 사유를 적어 주세요." }, { status: 400 });
     const { data, error } = await gate.admin.from("leave_requests").update({
       status: "rejected", decided_by: gate.user.id, decided_at: new Date().toISOString(), decision_note: note
-    }).eq("id", id).eq("status", "confirmed").is("sick_approved_at", null).select("id").maybeSingle();
+    }).eq("id", id).eq("status", "confirmed").eq("start_on", r.start_on).eq("end_on", r.end_on)
+      .is("sick_approved_at", null).select("id").maybeSingle();
     if (error) return NextResponse.json({ error: "반려 결과를 저장하지 못했습니다." }, { status: 500 });
     if (!data) return NextResponse.json({ error: "이미 처리된 신청입니다." }, { status: 409 });
+    const carry = await recalc();
     const sink = getCalendarSink();
     if (sink.mode === "notion" && r.notion_page_id) await sink.cancel(String(r.notion_page_id)).catch(() => undefined);
     const mailSent = await sendLeaveRejectionMail(gate.admin, r.user_id, id, r.leave_type, r.start_on, note).catch(() => false);
-    return NextResponse.json({ ok: true, status: "rejected", mailPreview: isLeaveMailPreview(), mailSent });
+    return NextResponse.json({ ok: true, status: "rejected", mailPreview: isLeaveMailPreview(), mailSent, ...carry });
   }
+  if (r.end_on >= today) return NextResponse.json({ error: "병가 종료일 다음 날부터 최종 승인할 수 있습니다." }, { status: 400 });
   if (!r.cert_path) return NextResponse.json({ error: "사후 진단서가 아직 올라오지 않았습니다. 병가가 끝난 뒤 본인이 사후 진단서를 올려야 승인할 수 있습니다.", code: "cert_required" }, { status: 400 });
   if (!(await certObjectExists(gate.admin, String(r.cert_path)))) return NextResponse.json({ error: "올라온 사후 진단서 파일을 열 수 없습니다. 본인이 다시 올려야 승인할 수 있습니다.", code: "cert_missing" }, { status: 400 });
   const total = Number(r.days);
@@ -82,6 +111,7 @@ export async function PATCH(request: NextRequest) {
   if (error) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
 
   if (!approved) return NextResponse.json({ error: "이미 처리된 신청입니다." }, { status: 409 });
+  const carry = await recalc();
 
   // 연 60일 한도 경고 (비업무 병가)
   let warnLimit = false;
@@ -107,5 +137,5 @@ export async function PATCH(request: NextRequest) {
     }
   }
   const mailSent = !r.sick_approved_at && await sendOwnLeaveStatusMail(gate.admin, String(r.user_id), id, String(r.leave_type), String(r.start_on), String(r.end_on), "대표이사 최종 승인").catch(() => false);
-  return NextResponse.json({ ok: true, annualDays: annual, sickDays: sick, payRatio: ratio, yearSickDays: yearSick, warnLimit, notion, mailPreview: isLeaveMailPreview(), mailSent });
+  return NextResponse.json({ ok: true, annualDays: annual, sickDays: sick, payRatio: ratio, yearSickDays: yearSick, warnLimit, notion, mailPreview: isLeaveMailPreview(), mailSent, ...carry });
 }
