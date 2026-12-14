@@ -1,5 +1,6 @@
 "use client";
 
+import { FOUNDATION_DAY_LABEL } from "@/lib/leave/holidays";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { dateShort, fmt, type AnnualOverview, type PublicLeave } from "@/lib/leave/annual";
 import { AUTO_BIRTHDAY_REASON } from "@/lib/leave/birthday";
@@ -320,7 +321,7 @@ export function MyLeaveView({ data, reload, initialKind, initialItem }: { data: 
         <article className="history-event">
           <div className="stack">
             <div className="row ledger-controls">
-              <h2><button type="button" className="text-link ledger-link-button" aria-haspopup="dialog" onClick={() => openDetail(item.id)}>{item.sick ? "병가" : leaveLabel(item.kind)}</button></h2>
+              <h2><button type="button" className="text-link ledger-link-button" aria-haspopup="dialog" onClick={() => openDetail(item.id)}>{item.sick ? "병가" : item.kind === "company_holiday" && item.reason === FOUNDATION_DAY_LABEL ? FOUNDATION_DAY_LABEL : leaveLabel(item.kind)}</button></h2>
               <span className={"badge " + status[1]}>{status[0]}</span>
               {debitLabel ? <span className="badge tint">{debitLabel}</span> : null}
             </div>

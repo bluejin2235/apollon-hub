@@ -1,5 +1,5 @@
 /* 연차대장 디자인 시스템 — 시안 design.css 를 .lv 안으로 옮긴 것. 시안: Z:\13 Working\연차대장\UI설계\01_연차반차\design.css */
-.lv{--bg:#f7f7fa;--ink:#20202b;--accent:#5942cb;--success:#18714e;--warning:#9a421f;--muted:#666674;--line:#e5e5ed;--paper:#fff;--soft:#efeff4;--tint:#efebff;--green:#e8f5ee;--amber:#fff1e9;--radius:16px;--shadow:0 8px 24px #20202b0a}
+.lv{--bg:#f7f7fa;--holiday-bg:#eaf4ff;--ink:#20202b;--accent:#5942cb;--success:#18714e;--warning:#9a421f;--muted:#666674;--line:#e5e5ed;--paper:#fff;--soft:#efeff4;--tint:#efebff;--green:#e8f5ee;--amber:#fff1e9;--radius:16px;--shadow:0 8px 24px #20202b0a}
 .lv *{box-sizing:border-box}
 .lv{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 Pretendard,"맑은 고딕",sans-serif;}
 .lv button,.lv a{font:inherit}
@@ -76,8 +76,7 @@
 .lv .days{gap:1px;background:var(--line);border:1px solid var(--line);border-radius:8px;overflow:hidden}
 .lv .day{border:0;background:var(--paper);color:var(--ink);min-width:0;min-height:64px;padding:8px;display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;font-weight:650}
 .lv .day.selcal{min-height:56px;align-items:center;justify-content:center}
-.lv .day.holiday,.lv .day.out{background:var(--bg);color:var(--muted)}
-.lv .day.out{color:#777783}
+.lv .day.out{background:var(--bg)}
 .lv .day.blocked{background:var(--amber);color:var(--warning)}
 .lv .day.range{background:var(--tint);color:var(--accent)}
 .lv .day.selected{background:var(--accent);color:white}
@@ -241,7 +240,11 @@
 .lv .leave-table button strong{white-space:nowrap}
 .lv h2,.lv h3{font-weight:700}.lv dl,.lv dd,.lv ol,.lv ul{margin:0}.lv ol,.lv ul{padding:0}.lv ol.flow,.lv ol.history-list{padding:0}.lv img,.lv svg{max-width:none}
 .lv .btn{background:var(--accent)}.lv .btn.alt{background:var(--paper)}.lv .btn:disabled{background:var(--soft)}.lv .btn.danger{background:var(--warning)}.lv .btn.danger-outline{background:var(--paper)}
-.lv .day{background:var(--paper)}.lv .day.holiday,.lv .day.out{background:var(--bg)}.lv .day.blocked{background:var(--amber)}.lv .day.range{background:var(--tint)}.lv .day.selected{background:var(--accent)}.lv .day.conflict{background:var(--warning)}
+.lv .day.holiday,.lv .day.holiday[aria-disabled=true]{background:var(--holiday-bg);color:var(--ink)}
+.lv .day.holiday:hover:not([aria-disabled=true]):not(.selected):not(.conflict){background:var(--holiday-bg)}
+.lv .day.holiday.selected{box-shadow:inset 0 0 0 2px var(--accent)}
+.lv .day.holiday.blocked,.lv .day.holiday.conflict{box-shadow:inset 0 0 0 2px var(--warning)}
+.lv .day.out,.lv .day.out .date{color:#777783}
 .lv .field{background:var(--paper)}
 .lv .nav a,.lv .nav button{display:flex;align-items:center;gap:8px;padding:12px;border-radius:8px;color:var(--muted);font-weight:650;width:100%;text-align:left}
 .lv .nav button:hover{background:var(--tint);color:var(--accent)}

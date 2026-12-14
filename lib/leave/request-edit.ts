@@ -1,3 +1,5 @@
+import { findLeaveOverlap } from "./request-overlap";
+import { loadLedgerHolidays } from "./ledger-db";
 import { NextResponse } from "next/server";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { leaveMailLive } from "@/lib/leave/mail";
@@ -102,6 +104,7 @@ export async function editLeave(admin: SupabaseClient, user: Pick<User, "id" | "
   const changes: Record<string, unknown> = {};
   let days: number | null;
   let annualDays: number | null = null;
+  let holidays: Set<string> | undefined;
   if (kind === "menstrual") {
     if (!(await menstrualEligible(admin, targetId))) return menstrualForbidden();
     if (!isMenstrualDateAllowed(startOn, today)) return NextResponse.json({ error: MENSTRUAL_DATE_RANGE }, { status: 400 });
@@ -113,9 +116,9 @@ export async function editLeave(admin: SupabaseClient, user: Pick<User, "id" | "
     if (cur.menstrual_portion !== undefined || body.portion !== undefined) changes.menstrual_portion = portion;
     days = portion === "full" ? 1 : 0.5;
   } else {
-    const { data: hol, error } = await admin.from("leave_holidays").select("holiday_on");
+    const { data: hol, error } = await loadLedgerHolidays(admin);
     if (error) return NextResponse.json({ error: "휴일을 확인하지 못했습니다." }, { status: 500 });
-    const holidays = new Set((hol ?? []).map((h) => String(h.holiday_on)));
+    holidays = new Set((hol ?? []).map((h) => String(h.holiday_on)));
     if (kind === "congrats") {
       const birth = cur.congrats_kind === "birth_spouse";
       if (birth && body.eventOn !== undefined && body.eventOn !== cur.event_on) {
@@ -161,8 +164,7 @@ export async function editLeave(admin: SupabaseClient, user: Pick<User, "id" | "
   if (days === null) return NextResponse.json({ error: "쉴 수 있는 평일이 없거나 날짜가 맞지 않습니다." }, { status: 400 });
   if (!ceo && startOn < today) return NextResponse.json({ error: "변경할 시작일은 오늘 이후여야 합니다." }, { status: 403 });
   if (deducts) annualDays = days;
-  const { data: dup, error: duplicateError } = await admin.from("leave_requests").select("id").eq("user_id", targetId)
-    .in("status", ["confirmed", "requested"]).neq("id", id).lte("start_on", endOn).gte("end_on", startOn).limit(1);
+  const { data: dup, error: duplicateError } = await findLeaveOverlap(admin, targetId, startOn, endOn, id, holidays);
   if (duplicateError) return NextResponse.json({ error: "겹치는 휴가를 확인하지 못했습니다." }, { status: 500 });
   if (dup.length) return NextResponse.json({ error: "같은 날짜에 이미 신청한 휴가가 있습니다." }, { status: 409 });
 

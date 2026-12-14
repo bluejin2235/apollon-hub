@@ -3,7 +3,8 @@ import { addDays, refreshDaysForHours, refreshExpiresOn } from "./calc";
 import { activeWeekendStatus, validLeaveDate } from "./edit";
 
 export const LEAVE_REFRESH_12H_FROM = "2026-10-20";
-export const LEAVE_AUTO_BIRTHDAY_TEST_USERS: ReadonlySet<string> = new Set(["7eed06d3-a7c3-45b8-bf77-9b0666b179bd"]);
+export const LEAVE_TEST_USER_IDS: ReadonlySet<string> = new Set(["7eed06d3-a7c3-45b8-bf77-9b0666b179bd"]);
+export const isLeaveStaffId = (id: unknown) => !LEAVE_TEST_USER_IDS.has(String(id));
 
 export const SICK_LEDGER_READER = { name: "양진영", dept: "임원", position: "이사", hireDate: "2020-06-11" } as const;
 
@@ -37,6 +38,11 @@ export const NOTION_TYPE: Record<LeaveType, string> = {
 const dow = (d: string): number => new Date(`${d}T00:00:00Z`).getUTCDay(); // 0 일 · 6 토
 export const isWeekend = (d: string): boolean => dow(d) === 0 || dow(d) === 6;
 export const isLeaveOffDay = (date: string, holidays: ReadonlySet<string>) => isWeekend(date) || holidays.has(date);
+
+export function businessDayOnOrBefore(date: string, holidays: ReadonlySet<string>): string {
+  while (isLeaveOffDay(date, holidays)) date = addDays(date, -1);
+  return date;
+}
 
 export function validLeaveRange(startOn: string, endOn: string) {
   return validLeaveDate(startOn) && validLeaveDate(endOn) && startOn <= endOn &&

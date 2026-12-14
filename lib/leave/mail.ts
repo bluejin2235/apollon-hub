@@ -1,3 +1,4 @@
+import { isLeaveStaffId } from "./rules";
 import { loadWeekendApprovals } from "./weekend-approver";
 import { nameMap } from "./names";
 import { kstToday } from "./ledger-db";
@@ -179,8 +180,8 @@ export async function sendLeaveConfirmedMail(
 }
 
 export async function ceoRecipient(admin: SupabaseClient) {
-  const { data } = await admin.from("leave_staff").select("user_id").eq("position", "대표").limit(1).maybeSingle();
-  return { ...await recipientOf(admin, data?.user_id), ceo: true };
+  const { data } = await admin.from("leave_staff").select("user_id").eq("position", "대표");
+  return { ...await recipientOf(admin, data?.find((row) => isLeaveStaffId(row.user_id))?.user_id), ceo: true };
 }
 
 type NegativeBalance = Omit<import("./ledger-db").AnnualRequestApproval, "status">;
@@ -194,6 +195,7 @@ function negativeBalanceRows(balance: NegativeBalance) {
 
 export async function notifyNegativeRequest(admin: SupabaseClient, userId: string, id: string, type: string, startOn: string, endOn: string, balance: NegativeBalance & { days: number }): Promise<void> {
   if (!leaveMailLive() || !hasLeaveMailSender()) return;
+  if (!isLeaveStaffId(userId)) return;
   const [to, owner] = await Promise.all([ceoRecipient(admin), recipientOf(admin, userId)]);
   const title = "마이너스 연차 승인 요청";
   const period = startOn === endOn ? fmtMailDate(startOn) : `${fmtMailDate(startOn)} ~ ${fmtMailDate(endOn)}`;
@@ -240,11 +242,16 @@ export async function sendProjectAddedMail(admin: SupabaseClient, authorId: stri
       .order("user_id").range(offset, offset + pageSize - 1);
     if (error) throw new Error("프로젝트 추가 메일을 받을 재직자를 확인하지 못했습니다.");
     if (staff.length === 0) break;
+    const recipients = staff.filter((row) => isLeaveStaffId(row.user_id));
+    if (!recipients.length) {
+      if (staff.length < pageSize) break;
+      continue;
+    }
     const { data: profiles, error: profileError } = await admin.from("profiles").select("id, name, email")
-      .in("id", staff.map((row) => row.user_id));
+      .in("id", recipients.map((row) => row.user_id));
     if (profileError) throw new Error("프로젝트 추가 메일 수신 주소를 확인하지 못했습니다.");
     const byId = new Map(profiles.map((row) => [row.id, row]));
-    for (const row of staff) {
+    for (const row of recipients) {
       const profile = byId.get(row.user_id);
       const email = profile?.email?.trim();
       if (!email) continue;
@@ -323,7 +330,7 @@ type WeekendRow = { id: string; user_id: string; work_on: string; project: strin
 async function recipientOf(admin: SupabaseClient, id: string | null | undefined) {
   if (!id) return { email: "", name: "", ceo: false };
   const { data: p } = await admin.from("profiles").select("email, name").eq("id", id).maybeSingle();
-  const email = String(p?.email ?? "").trim();
+  const email = isLeaveStaffId(id) ? String(p?.email ?? "").trim() : "";
   const { data: staff } = isLeaveMailPreview() && email
     ? await admin.from("leave_staff").select("position").eq("user_id", id).maybeSingle()
     : { data: null };
@@ -348,7 +355,7 @@ async function weekendCircle(admin: SupabaseClient, w: WeekendRow, decision: boo
   const ids = new Set([...ceoIds, ...weekendNotificationIds(staff.data?.leader_id, staff.data?.part_leader_id, approval.projectSvId)]);
   const cdId = w.cd_id ?? approval.projectCdId;
   if (decision && cdId) ids.add(cdId);
-  const people = await Promise.all([...ids].map(async (id) => ({
+  const people = await Promise.all([...ids].filter(isLeaveStaffId).map(async (id) => ({
     ...await recipientOf(admin, id), ceo: ceoIds.has(id), inbox: ceoIds.has(id) || (!decision && id === approval.approverId)
   })));
   const recipients = new Map<string, { email: string; name: string; inbox: boolean; ceo: boolean }>();
@@ -360,7 +367,7 @@ async function weekendCircle(admin: SupabaseClient, w: WeekendRow, decision: boo
 }
 
 export async function notifyWeekendRequest(admin: SupabaseClient, w: WeekendRow, reason: string): Promise<boolean> {
-  if (!leaveMailLive() || !hasLeaveMailSender()) return false;
+  if (!isLeaveStaffId(w.user_id) || !leaveMailLive() || !hasLeaveMailSender()) return false;
   const [{ name }, { approval, recipients }] = await Promise.all([recipientOf(admin, w.user_id), weekendCircle(admin, w, false)]);
   const body = `<p style="font-size:14px;line-height:1.7;margin:0 0 12px;">${escapeHtml(name)} 님이 휴일 근무 사전 신청을 보냈습니다.</p>`;
   const approverName = approval.approverId ? approval.approverName :
@@ -373,7 +380,7 @@ export async function notifyWeekendRequest(admin: SupabaseClient, w: WeekendRow,
 }
 
 export async function sendWeekendDecisionMail(admin: SupabaseClient, w: WeekendRow, approved: boolean, note: string | null, reviewerId: string): Promise<boolean> {
-  if (!leaveMailLive()) return false;
+  if (!isLeaveStaffId(w.user_id) || !leaveMailLive()) return false;
   const [applicant, circle, reviewer] = await Promise.all([
     recipientOf(admin, w.user_id),
     weekendCircle(admin, w, true).catch(() => null),
@@ -403,13 +410,13 @@ export async function sendWeekendDecisionMail(admin: SupabaseClient, w: WeekendR
 }
 
 export async function notifyWeekendReportReview(admin: SupabaseClient, w: WeekendRow & Record<string, unknown>): Promise<boolean> {
-  if (!leaveMailLive() || !hasLeaveMailSender()) return false;
+  if (!isLeaveStaffId(w.user_id) || !leaveMailLive() || !hasLeaveMailSender()) return false;
   const approval = (await loadWeekendApprovals(admin, [{ ...w, status: "reported" }])).get(w.id)!;
   const ceo = approval.approverId ? null : await admin.from("leave_staff").select("user_id").eq("position", "대표");
   const ids = approval.approverId ? [approval.approverId] : (ceo?.data ?? []).map((row) => String(row.user_id));
   const owner = await recipientOf(admin, w.user_id);
   const title = "휴일 근무 보고 " + approval.stageLabel;
-  const messages = await Promise.all(ids.map(async (id): Promise<LeaveMailMessage> => {
+  const messages = await Promise.all(ids.filter(isLeaveStaffId).map(async (id): Promise<LeaveMailMessage> => {
     const to = await recipientOf(admin, id);
     const body = weekendRows(w, owner.name, [[approval.stage === "first" ? "1차 승인자" : "최종 승인자", to.name || approval.approverName]]);
     return [{ ...to, ceo: to.ceo || !approval.approverId }, "[연차대장] " + title, title, fmtMailDate(w.work_on), body, inboxPath("weekendReport", w.id), "보고 확인하기"];

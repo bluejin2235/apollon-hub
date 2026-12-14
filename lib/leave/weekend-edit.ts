@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { activeWeekendStatus, canRequestChange, changeRequestUnavailable, validLeaveDate } from "./edit";
 import { refreshDaysForHours, refreshExpiresOn } from "./calc";
 import { recalcCarryAfter } from "./carry";
-import { isMissingLeaveColumn, kstToday } from "./ledger-db";
+import { isMissingLeaveColumn, kstToday, loadLedgerHolidays } from "./ledger-db";
 import { getCalendarSink } from "./notion-sink";
 import { isWeekend } from "./rules";
 
@@ -30,13 +30,14 @@ export async function changeWeekend(admin: SupabaseClient, actor: string, ceo: b
     if (!validLeaveDate(workOn)) return NextResponse.json({ error: "근무일을 올바르게 입력해 주세요." }, { status: 400 });
     if (!ceo && workOn < today) return NextResponse.json({ error: "변경할 근무일은 오늘 이후여야 합니다." }, { status: 403 });
     if (!reason) return NextResponse.json({ error: "근무 사유를 적어 주세요." }, { status: 400 });
+    const year = Number(workOn.slice(0, 4));
     const [holiday, duplicate] = await Promise.all([
-      admin.from("leave_holidays").select("holiday_on").eq("holiday_on", workOn).maybeSingle(),
+      loadLedgerHolidays(admin, year, year),
       admin.from("leave_weekend_work").select("id").eq("user_id", row.user_id).eq("work_on", workOn)
         .neq("id", id).in("status", ["requested", "approved", "reported", "done"]).limit(1)
     ]);
     if (holiday.error || duplicate.error) return NextResponse.json({ error: "근무일을 확인하지 못했습니다." }, { status: 500 });
-    if (!isWeekend(workOn) && !holiday.data) return NextResponse.json({ error: "등록된 휴일이나 토·일에만 근무를 신청할 수 있습니다." }, { status: 400 });
+    if (!isWeekend(workOn) && !holiday.data.some((row) => row.holiday_on === workOn)) return NextResponse.json({ error: "공휴일, 전사 휴무일 또는 토·일에만 근무를 신청할 수 있습니다." }, { status: 400 });
     if (duplicate.data.length) return NextResponse.json({ error: "같은 날 이미 신청했습니다." }, { status: 409 });
   }
   const changes = cancel ? { status: "cancelled" } : {

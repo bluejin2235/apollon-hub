@@ -1,3 +1,4 @@
+import { loadLedgerHolidays } from "@/lib/leave/ledger-db";
 import { NextRequest, NextResponse } from "next/server";
 import { requireLeaveUser } from "@/lib/leave/access";
 import { validLeaveDate } from "@/lib/leave/edit";
@@ -17,7 +18,7 @@ export async function GET(request: NextRequest) {
   try {
     const [rows, holidays] = await Promise.all([
       loadSickYear(gate.admin, gate.user.id, start.slice(0, 4)),
-      gate.admin.from("leave_holidays").select("holiday_on").gte("holiday_on", start).lte("holiday_on", end)
+      loadLedgerHolidays(gate.admin)
     ]);
     if (holidays.error) throw holidays.error;
     const accumulated = accumulatedSickDays(rows);

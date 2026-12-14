@@ -1,5 +1,6 @@
 "use client";
 
+import { FOUNDATION_DAY_LABEL } from "@/lib/leave/holidays";
 import { useSubmitLock } from "@/hooks/use-submit-lock";
 import { useEffect, useState } from "react";
 import { AUTO_BIRTHDAY_REASON } from "@/lib/leave/birthday";
@@ -81,6 +82,7 @@ export function MyLeaveDetail({ item, today, initialMode, openReport, onRefresh,
   const { pending: busy, run: withLock } = useSubmitLock();
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const foundation = item.kind === "company_holiday" && item.reason === FOUNDATION_DAY_LABEL;
   const birthday = item.kind === "birthday_half";
   const upcoming = item.startOn >= today;
   const canEdit = item.editable && upcoming && !birthday;
@@ -152,13 +154,14 @@ export function MyLeaveDetail({ item, today, initialMode, openReport, onRefresh,
             : "근무 보고를 보냈습니다. 대표 확인을 기다리고 있습니다."
         )} /> : null}
       </> : <div className="details"><dl className="facts">
-        <div><dt>종류</dt><dd>{leaveLabel(item.kind)}{birthday ? " · 오후" : ""}</dd></div>
+        <div><dt>종류</dt><dd>{foundation ? FOUNDATION_DAY_LABEL : leaveLabel(item.kind)}{birthday ? " · 오후" : ""}</dd></div>
         <div><dt>기간</dt><dd>{rangeFull(item.startOn, item.endOn)}</dd></div>
         <div><dt>일수</dt><dd>{displayDays(item.days)}</dd></div>
         <div><dt>상태</dt><dd><span className={`badge ${item.status === "cancelled" ? "" : item.status === "rejected" ? "warn" : item.status === "requested" ? "tint" : "good"}`}>{item.status === "cancelled" ? "취소" : item.status === "rejected" ? "반려" : item.status === "requested" ? "대표 승인 대기" : upcoming ? "예정" : "완료"}</span></dd></div>
       </dl></div>}
       {birthday ? <p className="notice">{item.reason === AUTO_BIRTHDAY_REASON ? "자동 등록됨 · " : ""}연차 차감 없음 · 같은 해 근무일로 날짜를 바꾸려면 사유를 적어 수정 요청을 보내 주세요. 대표가 승인하면 반영됩니다.</p> : null}
-      {item.reason && !(birthday && item.reason === AUTO_BIRTHDAY_REASON) && !item.sick && !item.weekend ? <p className="private-reason">{item.reason}</p> : null}
+      {foundation ? <p className="notice">연차 차감 없음</p> : null}
+      {item.reason && !foundation && !(birthday && item.reason === AUTO_BIRTHDAY_REASON) && !item.sick && !item.weekend ? <p className="private-reason">{item.reason}</p> : null}
       {item.note ? <p className="notice">{item.status === "rejected" ? "반려 사유 · " : ""}{item.note}</p> : null}
       {item.changeRejectNote ? <p className="notice">수정 요청 반려 사유 · {item.changeRejectNote}</p> : null}
       {message ? <p role="status" className="toast">{message}</p> : null}

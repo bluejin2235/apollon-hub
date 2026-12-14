@@ -1,5 +1,8 @@
+import { isLeaveStaffId } from "./rules";
+import { FOUNDATION_DAY_KIND, FOUNDATION_DAY_LABEL } from "./holidays";
+import { effectiveBirthdayDates } from "./birthday";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { isMissingLeaveColumn, kstToday, loadDoneWeekendWork, loadLedger, loadLeaveProjectLabels, type LedgerReads } from "@/lib/leave/ledger-db";
+import { isMissingLeaveColumn, kstToday, loadDoneWeekendWork, loadLedger, loadLedgerHolidays, loadLeaveProjectLabels, type LedgerReads } from "@/lib/leave/ledger-db";
 import { nameMap } from "@/lib/leave/names";
 import { publicLeaveKind, type PublicLeave } from "@/lib/leave/annual";
 import { congratsReason } from "@/lib/leave/congrats";
@@ -67,9 +70,9 @@ export type PublicLegacyResponse = {
   })[];
 };
 
-function publicDaily({ kind, startOn, endOn, days }: LegacyDaily) {
+function publicDaily({ kind, startOn, endOn, days, title }: LegacyDaily) {
   const publicKind = publicLeaveKind(kind);
-  return { kind: publicKind, startOn, endOn, ...(publicKind === "off" ? {} : { days }) };
+  return { kind: publicKind, startOn, endOn, ...(kind === "company_holiday" && title === FOUNDATION_DAY_LABEL ? { title } : {}), ...(publicKind === "off" ? {} : { days }) };
 }
 
 const n = (v: unknown): number | null => (v === null || v === undefined || v === "" ? null : Number.isFinite(Number(v)) ? Number(v) : null);
@@ -171,25 +174,26 @@ async function loadLegacyYears(admin: SupabaseClient, userId: string, refresh: R
   }
   return base.sort((a, b) => b.year - a.year);
 }
-async function loadRequestDays(admin: SupabaseClient, target: string, privateView: boolean): Promise<Map<number, Map<string, LegacyDaily>>> {
+async function loadRequestDays(admin: SupabaseClient, target: string, privateView: boolean, holidays: ReadonlySet<string>): Promise<Map<number, Map<string, LegacyDaily>>> {
   const byYear = new Map<number, Map<string, LegacyDaily>>();
   const pageSize = 500;
   for (let offset = 0; ; offset += pageSize) {
     const table = admin.from("leave_requests");
     const columns = privateView
       ? table.select("id, leave_type, start_on, end_on, days, reason, congrats_kind, cert_path")
-      : table.select("id, leave_type, start_on, end_on, days");
+      : table.select("id, leave_type, start_on, end_on, days, reason");
     const { data, error } = await columns
       .eq("user_id", target).eq("status", "confirmed").gte("end_on", "2021-01-01")
       .order("start_on").order("id").range(offset, offset + pageSize - 1);
     if (error) throw error;
-    for (const r of data) {
+    for (const row of data) {
+      const r = effectiveBirthdayDates(row, holidays);
       const year = Number(r.start_on.slice(0, 4));
       const daily = byYear.get(year) ?? new Map<string, LegacyDaily>();
       daily.set(String(r.id), {
         requestId: String(r.id),
         kind: r.leave_type,
-        title: "reason" in r ? (r.leave_type === "congrats" ? congratsReason(r.congrats_kind, r.reason) : r.reason) : null,
+        title: privateView ? (r.leave_type === "congrats" ? congratsReason("congrats_kind" in r ? r.congrats_kind : null, r.reason) : r.reason) : null,
         startOn: r.start_on,
         endOn: r.end_on,
         days: Number(r.days),
@@ -205,7 +209,7 @@ async function loadRequestDays(admin: SupabaseClient, target: string, privateVie
 }
 
 /** 지난 연도 화면 자료 (API 와 미리보기가 같이 쓴다). 직원이 아니면 null. */
-export async function buildLegacyResponse(admin: SupabaseClient, target: string, ceo: boolean, privateView: boolean, asOf = kstToday(), ledgerPromise = loadLedger(admin, target, asOf, { includeRequestDetails: true }), ownReads?: { staff: NonNullable<LedgerReads["staff"]>; profile: PromiseLike<{ data: { name: string | null } | null }> }): Promise<LegacyResponse | PublicLegacyResponse | null> {
+export async function buildLegacyResponse(admin: SupabaseClient, target: string, ceo: boolean, privateView: boolean, asOf = kstToday(), ledgerPromise = loadLedger(admin, target, asOf, { includeRequestDetails: true }), ownReads?: { staff: NonNullable<LedgerReads["staff"]>; profile: PromiseLike<{ data: { name: string | null } | null }>; holidays?: LedgerReads["holidays"] }): Promise<LegacyResponse | PublicLegacyResponse | null> {
   const people = async () => {
     if (!ceo && ownReads) {
       const [{ data, error }, profile] = await Promise.all([ownReads.staff, ownReads.profile]);
@@ -215,20 +219,25 @@ export async function buildLegacyResponse(admin: SupabaseClient, target: string,
     const staff = admin.from("leave_staff").select("user_id, dept, position, hire_date");
     const { data, error } = await (ceo ? staff : staff.eq("user_id", target));
     if (error) throw error;
-    const rows = data ?? [];
+    const rows = (data ?? []).filter((row) => row.user_id === target || isLeaveStaffId(row.user_id));
     return { rows, names: await nameMap(admin, rows.map((row) => String(row.user_id))) };
   };
   const refresh = loadLegacyRefresh(admin, target);
   const weekendPromise = loadDoneWeekendWork(admin, target, true);
   const projects = Promise.all([refresh, weekendPromise]).then(([imported, weekend]) =>
     loadLeaveProjectLabels(admin, [...(imported.data ?? []), ...(weekend.data ?? [])]));
-  const [{ rows, names }, years, ledger, requestDaysByYear, weekend, projectFor] = await Promise.all([
+  const holidayRows = Promise.resolve(ownReads?.holidays ?? loadLedgerHolidays(admin));
+  const [{ rows, names }, years, ledger, requestDaysByYear, weekend, projectFor, holidays] = await Promise.all([
     people(),
     loadLegacyYears(admin, target, refresh, projects),
     ledgerPromise.catch(() => null),
-    loadRequestDays(admin, target, privateView),
+    holidayRows.then(({ data, error }) => {
+      if (error) throw error;
+      return loadRequestDays(admin, target, privateView, new Set(data.map((row) => row.holiday_on)));
+    }),
     weekendPromise,
-    projects
+    projects,
+    holidayRows
   ]);
   const all: LegacyPerson[] = rows
     .map((s) => ({
@@ -337,8 +346,18 @@ export async function buildLegacyResponse(admin: SupabaseClient, target: string,
       years.push({ year, source: "legacy", dailyOnly: true, carryIn: null, grant: null, extra: null, companyHoliday: null, refresh: null, monthly: Array.from({ length: 12 }, () => 0), used: 0, remaining: null, memo: "이 해는 신청 원장의 날짜별 기록만 있습니다.", refreshRows, daily });
     }
   }
+  const foundationByYear = new Map((holidays.data ?? []).filter((row) => row.kind === FOUNDATION_DAY_KIND)
+    .map((row) => [Number(row.holiday_on.slice(0, 4)), row.holiday_on]));
+  for (const entry of years) {
+    const date = foundationByYear.get(entry.year);
+    if (!date) continue;
+    entry.daily = entry.daily.filter((row) => row.kind !== "company_holiday" || (row.title !== FOUNDATION_DAY_LABEL && row.startOn !== date));
+    entry.daily.push({ kind: "company_holiday", title: FOUNDATION_DAY_LABEL, startOn: date, endOn: date,
+      days: 0, holidayDays: 0, needsCheck: false, note: null });
+    entry.daily.sort((a, b) => a.startOn.localeCompare(b.startOn));
+  }
   years.sort((a, b) => b.year - a.year);
-  if (privateView) return { person, years, ...(ceo ? { people: all } : {}) };
+  if (privateView) return { person, years, ...(ceo ? { people: all.filter((person) => isLeaveStaffId(person.userId)) } : {}) };
 
   // 공개 응답은 허용한 필드만 새 객체에 담는다.
   return { years: years.filter(({ year }) => year >= 2021).map((entry) => ({

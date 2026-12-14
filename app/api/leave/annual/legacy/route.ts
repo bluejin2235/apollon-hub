@@ -1,3 +1,4 @@
+import { isLeaveStaffId } from "@/lib/leave/rules";
 import { NextRequest, NextResponse } from "next/server";
 import { isLeaveCeo, isLeavePreviewEmail, requireLeaveUser } from "@/lib/leave/access";
 import { buildLegacyResponse } from "@/lib/leave/legacy";
@@ -13,6 +14,7 @@ export async function GET(request: NextRequest) {
   const asked = request.nextUrl.searchParams.get("userId");
   const target = asked || user.id;
   if (asked && !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(asked)) return NextResponse.json({ error: "직원 번호 형식이 올바르지 않습니다." }, { status: 400 });
+  if (target !== user.id && !isLeaveStaffId(target)) return NextResponse.json({ error: "직원 기록을 찾지 못했습니다." }, { status: 404 });
   try {
     const body = await buildLegacyResponse(admin, target, ceo, ceo || target === user.id);
     if (!body) return NextResponse.json({ error: "직원 기록을 찾지 못했습니다." }, { status: 404 });

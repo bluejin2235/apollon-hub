@@ -1,5 +1,5 @@
 import { addDays } from "./calc";
-import { isLeaveOffDay } from "./rules";
+import { businessDayOnOrBefore, isLeaveOffDay } from "./rules";
 
 export const AUTO_BIRTHDAY_REASON = "자동 등록";
 
@@ -11,12 +11,21 @@ export function birthdayOn(year: number, month: number, day: number): string {
 }
 
 export function birthdayRuleDate(year: number, month: number, day: number, holidays: ReadonlySet<string>): string {
-  const birthday = birthdayOn(year, month, day);
-  if (!isLeaveOffDay(birthday, holidays)) return birthday;
-  const weekday = new Date(birthday + "T00:00:00Z").getUTCDay();
-  let d = addDays(birthday, -((weekday + 1) % 7 + 1));
-  while (isLeaveOffDay(d, holidays)) d = addDays(d, -1);
-  return d;
+  return businessDayOnOrBefore(birthdayOn(year, month, day), holidays);
+}
+
+export function effectiveBirthdayDates<T extends { leave_type: string; reason: string | null; start_on: string; end_on: string }>(
+  row: T, holidays: ReadonlySet<string>
+): T {
+  if (row.leave_type !== "birthday_half" || row.reason !== AUTO_BIRTHDAY_REASON) return row;
+  const date = businessDayOnOrBefore(row.start_on, holidays);
+  return { ...row, start_on: date, end_on: date };
+}
+
+export function birthdaySearchEnd(end: string, holidays: ReadonlySet<string>): string {
+  let next = addDays(end, 1);
+  while (isLeaveOffDay(next, holidays)) next = addDays(next, 1);
+  return addDays(next, -1);
 }
 
 export function upcomingBirthday(asOf: string, month: number, day: number, holidays: ReadonlySet<string>) {

@@ -1,3 +1,4 @@
+import { isLeaveStaffId } from "@/lib/leave/rules";
 import { NextRequest, NextResponse } from "next/server";
 import { canReadSickLedger, requireLeaveCeo, requireLeaveUser } from "@/lib/leave/access";
 import { getCalendarSink } from "@/lib/leave/notion-sink";
@@ -36,7 +37,7 @@ export async function GET(request: NextRequest) {
   }
   const { data, error } = await gate.admin.from("leave_requests").select(COLS).in("leave_type", ["sick_work", "sick_other"]).eq("status", "confirmed").order("start_on", { ascending: false }).limit(200);
   if (error) return NextResponse.json({ error: "병가 기록을 불러오지 못했습니다." }, { status: 500 });
-  const rows = data ?? [];
+  const rows = (data ?? []).filter((row) => isLeaveStaffId(row.user_id));
   const [names, sum] = await Promise.all([
     nameMap(gate.admin, rows.map((r) => String(r.user_id))),
     sumSickYear(gate.admin, kstToday().slice(0, 4)).catch(() => null)

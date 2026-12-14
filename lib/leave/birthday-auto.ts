@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { AUTO_BIRTHDAY_REASON, birthdayOn, birthdayRuleDate, staffBirthday } from "./birthday";
-import { loadLedgerStaff } from "./ledger-db";
+import { loadLedgerHolidays, loadLedgerStaff } from "./ledger-db";
 import { findLeaveOverlap } from "./request-overlap";
-import { LEAVE_AUTO_BIRTHDAY_TEST_USERS } from "./rules";
+import { LEAVE_TEST_USER_IDS } from "./rules";
 
 function allStaffEnabled() {
   const deployment = process.env.VERCEL_ENV;
@@ -14,7 +14,7 @@ function allStaffEnabled() {
 export function autoBirthdayAllowed(userId: string) {
   const deployment = process.env.VERCEL_ENV;
   const production = deployment ? deployment === "production" : process.env.NODE_ENV === "production";
-  return production ? allStaffEnabled() : LEAVE_AUTO_BIRTHDAY_TEST_USERS.has(userId);
+  return production ? allStaffEnabled() : LEAVE_TEST_USER_IDS.has(userId);
 }
 
 // 수동 신청과 자동 등록이 같은 직원·생일 연도의 기본 키를 사용한다.
@@ -60,14 +60,11 @@ async function planBirthdays(admin: SupabaseClient, userId: string, asOf: string
   return plans;
 }
 
-async function birthdayHolidays(admin: SupabaseClient) {
-  const holidays = new Set<string>();
-  for (let offset = 0; ; offset += 500) {
-    const { data, error } = await admin.from("leave_holidays").select("holiday_on").order("holiday_on").range(offset, offset + 499);
-    if (error) throw error;
-    for (const row of data) holidays.add(row.holiday_on);
-    if (data.length < 500) return holidays;
-  }
+async function birthdayHolidays(admin: SupabaseClient, asOf: string) {
+  const year = Number(asOf.slice(0, 4));
+  const { data, error } = await loadLedgerHolidays(admin, year - 1, year + 1);
+  if (error) throw error;
+  return new Set(data.map((row) => row.holiday_on));
 }
 
 type BirthdayResult = "created" | "skipped" | "overlap" | "failed";
@@ -92,7 +89,7 @@ async function insertBirthday(admin: SupabaseClient, plan: BirthdayPlan, asOf: s
 
 export async function ensureAutoBirthday(admin: SupabaseClient, userId: string, asOf: string) {
   if (!autoBirthdayAllowed(userId)) return [];
-  const plans = await planBirthdays(admin, userId, asOf, await birthdayHolidays(admin));
+  const plans = await planBirthdays(admin, userId, asOf, await birthdayHolidays(admin, asOf));
   const results = [];
   for (const plan of plans) {
     results.push({ ...plan, result: await insertBirthday(admin, plan, asOf) });
@@ -111,10 +108,10 @@ export async function previewAutoBirthdays(admin: SupabaseClient, asOf: string) 
       if (data.length < 500) break;
     }
   } else {
-    userIds.push(...[...LEAVE_AUTO_BIRTHDAY_TEST_USERS].filter(autoBirthdayAllowed));
+    userIds.push(...[...LEAVE_TEST_USER_IDS].filter(autoBirthdayAllowed));
   }
   if (!userIds.length) return [];
-  const holidays = await birthdayHolidays(admin);
+  const holidays = await birthdayHolidays(admin, asOf);
   const plans: BirthdayPlan[] = [];
   for (let i = 0; i < userIds.length; i += 20) {
     const batch = await Promise.all(userIds.slice(i, i + 20).map((id) => planBirthdays(admin, id, asOf, holidays)));

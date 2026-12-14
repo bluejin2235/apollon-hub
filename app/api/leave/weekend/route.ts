@@ -4,10 +4,10 @@ import { loadWeekendApprovals, weekendApproval, weekendProjectSv } from "@/lib/l
 import { canManageLeaveProjects, isLeaveCeo, requireLeaveUser, requireOwnLeaveHistoryUser } from "@/lib/leave/access";
 import { projectLabel } from "@/components/leave-annual/project-codes";
 import { changeRequestUnavailable, loadOwnChangeResults } from "@/lib/leave/edit";
-import { isWeekend, SV_POSITIONS } from "@/lib/leave/rules";
+import { isLeaveStaffId, isWeekend, SV_POSITIONS } from "@/lib/leave/rules";
 import { isLeaveMailPreview, notifyWeekendRequest } from "@/lib/leave/mail";
 import { LEAVE_PAGE_SIZE, leaveYearPage } from "@/lib/leave/annual";
-import { isMissingLeaveColumn, kstToday, loadLeaveProjectLabels } from "@/lib/leave/ledger-db";
+import { isMissingLeaveColumn, kstToday, loadLedgerHolidays, loadLeaveProjectLabels } from "@/lib/leave/ledger-db";
 
 export const runtime = "nodejs";
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -55,10 +55,11 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ mine: await withProject(gate.admin, data.slice(0, LEAVE_PAGE_SIZE), true), hasMore: data.length > LEAVE_PAGE_SIZE }, { headers: { "Cache-Control": "private, no-store" } });
   }
   const cand = await gate.admin.from("leave_staff").select("user_id, position, dept").in("position", SV_POSITIONS);
-  const ids = (cand.data ?? []).map((c) => c.user_id as string);
+  const candidates = (cand.data ?? []).filter((row) => isLeaveStaffId(row.user_id));
+  const ids = candidates.map((c) => c.user_id as string);
   const names = ids.length ? await gate.admin.from("profiles").select("id, name").in("id", ids) : { data: [] as { id: string; name: string }[] };
   const nameOf = new Map((names.data ?? []).map((p) => [p.id, p.name]));
-  const svCandidates = (cand.data ?? []).map((c) => ({ id: c.user_id as string, name: nameOf.get(c.user_id as string) ?? "", position: c.position as string }));
+  const svCandidates = candidates.map((c) => ({ id: c.user_id as string, name: nameOf.get(c.user_id as string) ?? "", position: c.position as string }));
   const mine = await gate.admin.from("leave_weekend_work").select("*")
     .eq("user_id", gate.user.id).order("work_on", { ascending: false }).limit(100);
   const forApproval = (await canManageLeaveProjects(gate.admin, gate.user))
@@ -66,9 +67,10 @@ export async function GET(request: NextRequest) {
       .in("status", ["requested", "reported"]).order("work_on").limit(100)
     : { data: [] as Record<string, unknown>[], error: null };
   if (mine.error || forApproval.error) return NextResponse.json({ error: "근무 기록을 불러오지 못했습니다." }, { status: 500 });
-  const approvals = await loadWeekendApprovals(gate.admin, forApproval.data ?? []);
+  const approvalRows = (forApproval.data ?? []).filter((row) => isLeaveStaffId(row.user_id));
+  const approvals = await loadWeekendApprovals(gate.admin, approvalRows);
   // 기존 신청 화면은 사전 승인과 최종 승인만 지원한다.
-  const actionable = (forApproval.data ?? []).filter((row) => {
+  const actionable = approvalRows.filter((row) => {
     const stage = approvals.get(String(row.id))?.stage;
     return stage === "pre" || stage === "final";
   });
@@ -88,8 +90,10 @@ export async function POST(request: NextRequest) {
   const workOn = String(body.workOn ?? "");
   const reason = String(body.reason ?? "").trim().slice(0, 300);
   if (!DATE_RE.test(workOn)) return NextResponse.json({ error: "날짜 형식" }, { status: 400 });
-  const { data: hol } = await gate.admin.from("leave_holidays").select("holiday_on").eq("holiday_on", workOn).maybeSingle();
-  if (!isWeekend(workOn) && !hol) return NextResponse.json({ error: "토·일, 법정 공휴일·대체공휴일, 전사연휴(휴일 표에 등록된 날)에만 신청할 수 있습니다 (취업규칙 43조)." }, { status: 400 });
+  const year = Number(workOn.slice(0, 4));
+  const { data: holidays, error: holidayError } = await loadLedgerHolidays(gate.admin, year, year);
+  if (holidayError) return NextResponse.json({ error: "근무일을 확인하지 못했습니다." }, { status: 500 });
+  if (!isWeekend(workOn) && !holidays.some((row) => row.holiday_on === workOn)) return NextResponse.json({ error: "토·일, 법정 공휴일·대체공휴일, 전사 휴무일에만 신청할 수 있습니다 (취업규칙 43조)." }, { status: 400 });
   if (!reason) return NextResponse.json({ error: "근무 사유를 적어 주세요." }, { status: 400 });
   const ceo = await isLeaveCeo(gate.admin, gate.user);
   if (workOn < kstToday() && !ceo) return NextResponse.json({ error: "지난 날짜는 신청할 수 없습니다. 대표에게 요청해 주세요." }, { status: 400 });

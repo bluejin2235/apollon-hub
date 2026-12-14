@@ -1,3 +1,5 @@
+import { findLeaveOverlap } from "@/lib/leave/request-overlap";
+import { loadLedgerHolidays } from "@/lib/leave/ledger-db";
 import { NextRequest, NextResponse } from "next/server";
 import { requireLeaveCeo } from "@/lib/leave/access";
 import { isLeaveMailPreview, sendChangeResultMail } from "@/lib/leave/mail";
@@ -79,13 +81,13 @@ export async function POST(request: NextRequest) {
           if (newStartOn.slice(0, 4) !== orig.start_on.slice(0, 4)) {
             return NextResponse.json({ error: "원래 사용일과 같은 해의 날짜를 선택해 주세요." }, { status: 400 });
           }
-          const { data: holidays, error } = await gate.admin.from("leave_holidays").select("holiday_on");
+          const { data: holidays, error } = await loadLedgerHolidays(gate.admin);
           if (error) return NextResponse.json({ error: "휴일을 확인하지 못했습니다." }, { status: 500 });
-          if (requestDays("birthday_half", newStartOn, newStartOn, new Set(holidays.map((row) => row.holiday_on))) === null) {
+          const holidayDates = new Set(holidays.map((row) => row.holiday_on));
+          if (requestDays("birthday_half", newStartOn, newStartOn, holidayDates) === null) {
             return NextResponse.json({ error: "생일 반차는 근무일로만 바꿀 수 있습니다." }, { status: 400 });
           }
-          const overlap = await gate.admin.from("leave_requests").select("id").eq("user_id", cur.user_id)
-            .in("status", ["confirmed", "requested"]).neq("id", orig.id).lte("start_on", newStartOn).gte("end_on", newStartOn).limit(1);
+          const overlap = await findLeaveOverlap(gate.admin, cur.user_id, newStartOn, newStartOn, orig.id, holidayDates);
           if (overlap.error) return NextResponse.json({ error: "겹치는 일정을 확인하지 못했습니다." }, { status: 500 });
           if (overlap.data.length) return NextResponse.json({ error: "같은 날짜에 이미 신청한 휴가가 있습니다." }, { status: 409 });
         }

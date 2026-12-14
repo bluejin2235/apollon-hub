@@ -1,9 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { kstToday, loadLedger, loadLedgerStaff, sampleLedger, type LeaveLedger, type LedgerReads } from "@/lib/leave/ledger-db";
-import { staffBirthday } from "@/lib/leave/birthday";
+import { kstToday, loadLedger, loadLedgerHolidays, loadLedgerStaff, sampleLedger, type LeaveLedger, type LedgerReads } from "@/lib/leave/ledger-db";
+import { birthdaySearchEnd, effectiveBirthdayDates, staffBirthday } from "@/lib/leave/birthday";
 import { nameMap } from "@/lib/leave/names";
 import { addDays, summarizeLedger } from "@/lib/leave/calc";
-import { isWeekend, type LeaveType } from "@/lib/leave/rules";
+import { isLeaveStaffId, isWeekend, type LeaveType } from "@/lib/leave/rules";
 import { LIST_TYPES, type AnnualOverview, type AnnualTeam, type MyLeave, type PendingLeave, type StaffBalance, type StaffRecords, type TeamEvent } from "@/lib/leave/annual";
 
 const isCalendarKind = (kind: string) => kind !== "refresh" && kind !== "refresh_use";
@@ -46,7 +46,7 @@ export async function buildAnnualPersonal(admin: SupabaseClient, userId: string,
     reads?.staff ?? loadLedgerStaff(admin, userId),
     reads?.profile ?? admin.from("profiles").select("name").eq("id", userId).maybeSingle(),
     minePromise,
-    reads?.holidays ?? admin.from("leave_holidays").select("holiday_on, label, kind"),
+    reads?.holidays ?? loadLedgerHolidays(admin),
     ledgerPromise,
     admin
       .from("leave_requests")
@@ -58,7 +58,8 @@ export async function buildAnnualPersonal(admin: SupabaseClient, userId: string,
   ]);
   if (mineQ.error || holQ.error) return null;
 
-  const pending: PendingLeave[] = (pendQ.data ?? []).map((r) => ({
+  const holidays = new Set(holQ.data.map((row) => row.holiday_on));
+  const pending: PendingLeave[] = (pendQ.data ?? []).map((row) => effectiveBirthdayDates(row, holidays)).map((r) => ({
     id: String(r.id),
     type: r.leave_type as LeaveType,
     startOn: String(r.start_on),
@@ -69,7 +70,7 @@ export async function buildAnnualPersonal(admin: SupabaseClient, userId: string,
     requestReason: r.leave_type === "birthday_half" ? r.reason : null,
     note: (r.decision_note as string | null) ?? null
   }));
-  const mine: MyLeave[] = mineQ.rows.map((r) => ({
+  const mine: MyLeave[] = mineQ.rows.map((row) => effectiveBirthdayDates(row, holidays)).map((r) => ({
     id: String(r.id),
     type: r.leave_type as LeaveType,
     startOn: String(r.start_on),
@@ -169,11 +170,21 @@ export async function buildAnnualPersonal(admin: SupabaseClient, userId: string,
   return body;
 }
 
+async function loadCalendarRequests(admin: SupabaseClient, first: string, last: string, holidayPromise: ReturnType<typeof loadLedgerHolidays>) {
+  const { data, error } = await holidayPromise;
+  if (error) throw error;
+  const holidays = new Set(data.map((row) => row.holiday_on));
+  const through = birthdaySearchEnd(last, holidays);
+  const rows = await readAll((from, to) => admin.from("leave_requests")
+    .select("id, user_id, leave_type, start_on, end_on, days, reason").eq("status", "confirmed")
+    .gte("end_on", first).lte("start_on", through).order("id").range(from, to));
+  return rows.filter((row) => isLeaveStaffId(row.user_id))
+    .map((row) => effectiveBirthdayDates(row, holidays)).filter((row) => row.end_on >= first && row.start_on <= last);
+}
+
 export async function buildCalendarMonth(admin: SupabaseClient, first: string, last: string): Promise<TeamEvent[]> {
   const [requests, imported] = await Promise.all([
-    readAll((from, to) => admin.from("leave_requests")
-      .select("id, user_id, leave_type, start_on, end_on, days").eq("status", "confirmed")
-      .gte("end_on", first).lte("start_on", last).order("id").range(from, to)),
+    loadCalendarRequests(admin, first, last, loadLedgerHolidays(admin)),
     readAll((from, to) => admin.from("leave_legacy_daily")
       .select("user_id, person_name, kind, start_on, end_on, days").neq("kind", "company_holiday")
       .gte("end_on", first).lte("start_on", last).order("id").range(from, to))
@@ -190,7 +201,7 @@ export async function buildCalendarMonth(admin: SupabaseClient, first: string, l
   const key = (event: TeamEvent) => JSON.stringify([event.userId, event.kind, event.startOn, event.endOn, event.days]);
   const existing = new Set(events.map(key));
   for (const row of imported) {
-    if (!isCalendarKind(row.kind)) continue;
+    if (!isLeaveStaffId(row.user_id) || !isCalendarKind(row.kind)) continue;
     const event: TeamEvent = {
       date: row.start_on, startOn: row.start_on, endOn: row.end_on,
       ...(row.kind === "menstrual" ? {} : { days: Number(row.days) }),
@@ -206,11 +217,15 @@ export async function buildAnnualTeam(admin: SupabaseClient, asOf = kstToday(), 
   const firstDate = addDays(asOf, -62);
   const lastDate = addDays(asOf, 400);
   const firstRecordDate = [firstDate, year + "-01-01"].sort()[0];
-  const [teamRows, staffRows, usageRows] = await Promise.all([
-    includeCalendar ? readAll((from, to) => admin.from("leave_requests").select("id, user_id, leave_type, start_on, end_on, days").eq("status", "confirmed").gte("end_on", firstRecordDate).lte("start_on", lastDate).order("id").range(from, to)) : [],
+  const holidayPromise = loadLedgerHolidays(admin);
+  const [teamRows, allStaffRows, usageRows, holidayRows] = await Promise.all([
+    includeCalendar ? loadCalendarRequests(admin, firstRecordDate, lastDate, holidayPromise) : [],
     readAll((from, to) => admin.from("leave_staff").select("user_id, dept, birthday_month, birthday_day, leave_date").order("user_id").range(from, to)),
-    readAll((from, to) => admin.from("leave_legacy_usage").select("user_id, year, carry_in, grant_days, refresh, monthly, remaining").gte("year", 2021).lt("year", year).order("id").range(from, to))
+    readAll((from, to) => admin.from("leave_legacy_usage").select("user_id, year, carry_in, grant_days, refresh, monthly, remaining").gte("year", 2021).lt("year", year).order("id").range(from, to)),
+    holidayPromise
   ]);
+  if (holidayRows.error) throw holidayRows.error;
+  const staffRows = allStaffRows.filter((row) => isLeaveStaffId(row.user_id));
   const activeStaff = staffRows.filter((row) => !row.leave_date);
   const staffIds = activeStaff.map((row) => String(row.user_id));
   const nameIds = [...new Set([...staffRows, ...teamRows].map((row) => String(row.user_id)))];
@@ -222,7 +237,7 @@ export async function buildAnnualTeam(admin: SupabaseClient, asOf = kstToday(), 
     Promise.all(Array.from({ length: Math.min(8, staffIds.length) }, async () => {
       while (next < staffIds.length) {
         const id = staffIds[next++];
-        ledgers.set(id, await loadLedger(admin, id, asOf));
+        ledgers.set(id, await loadLedger(admin, id, asOf, { reads: { holidays: holidayPromise } }));
       }
     }))
   ]);

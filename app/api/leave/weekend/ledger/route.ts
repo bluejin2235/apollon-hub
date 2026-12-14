@@ -1,3 +1,4 @@
+import { isLeaveStaffId } from "@/lib/leave/rules";
 import { NextRequest, NextResponse } from "next/server";
 import { projectLabel } from "@/components/leave-annual/project-codes";
 import { requireLeaveUser } from "@/lib/leave/access";
@@ -28,7 +29,7 @@ async function loadWeekendRows(
     if (employee) query.eq("user_id", employee);
     const { data, error } = await query.order("id").range(offset, offset + batchSize - 1);
     if (error) throw error;
-    rows.push(...data);
+    rows.push(...data.filter((row) => isLeaveStaffId(row.user_id)));
     if (data.length < batchSize) return rows;
   }
 }

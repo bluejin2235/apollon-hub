@@ -19,6 +19,9 @@ const { loadLedger } = ledgerModule;
 const { recalcCarryAfter } = await import("../../lib/leave/carry.ts");
 const rules = await import("../../lib/leave/rules.ts");
 const calc = await import("../../lib/leave/calc.ts");
+const birthday = await import("../../lib/leave/birthday.ts");
+const overview = await import("../../lib/leave/overview.ts");
+const { findLeaveOverlap } = await import("../../lib/leave/request-overlap.ts");
 hooks.deregister();
 
 const today = "2026-12-14";
@@ -100,6 +103,7 @@ test("신청 경로에서 마이너스 동의 없이 7일을 확정", async () =
     "@/lib/leave/calc": calc,
     "@/lib/leave/carry": { recalcCarryAfter },
     "@/lib/leave/rules": rules,
+    "@/lib/leave/birthday": birthday,
     "@/lib/leave/menstrual": {},
     "@/lib/leave/annual": {},
     "@/lib/leave/edit": {},
@@ -164,4 +168,66 @@ test("소급 재계산은 전년도 사용분만 차감하여 이월", async () 
   assert.deepEqual(admin.calls.filter((call) => call.mutation).map((call) => ({
     year: call.mutation.year, kind: call.mutation.kind, days: call.mutation.days
   })), [{ year: 2027, kind: "carryover", days: 12 }]);
+});
+
+test("창립기념일을 근무일에서 제외하고 장부에서는 차감하지 않는다", async () => {
+  const admin = fixture();
+  const { data } = await ledgerModule.loadLedgerHolidays(admin, 2022, 2027);
+  const dates = new Set(data.map((row) => row.holiday_on));
+  const foundation = data.filter((row) => row.kind === "foundation");
+  assert.deepEqual(foundation.map((row) => row.holiday_on), [
+    "2022-06-10", "2023-06-09", "2024-06-11", "2025-06-11", "2026-06-11", "2027-06-11"
+  ]);
+  assert.ok(foundation.every((row) => row.days === 0 && row.label === "창립기념일"));
+  assert.equal(rules.requestDays("annual", "2027-06-10", "2027-06-14", dates), 2);
+  assert.equal(rules.requestDays("half_pm", "2027-06-11", "2027-06-11", dates), null);
+  const ledger = await loadLedger(admin, userId, today);
+  assert.ok(!ledger.uses.some((use) => use.id.startsWith("h:") && dates.has(use.date)));
+
+  const collision = fakeDb({ leave_holidays: [
+    { holiday_on: "2026-06-11", label: "공휴일", days: 1, kind: "public" },
+    { holiday_on: "2027-06-11", label: "창립기념일", days: 1, kind: "company" }
+  ] });
+  const { data: merged } = await ledgerModule.loadLedgerHolidays(collision, 2026, 2027);
+  assert.deepEqual(merged.map(({ holiday_on, days }) => [holiday_on, days]), [
+    ["2026-06-10", 0], ["2026-06-11", 1], ["2027-06-11", 0]
+  ]);
+});
+
+test("공통의 전사 달력 일정은 제외하고 본인 생일 반차는 앞 근무일에 표시한다", async () => {
+  const [testId] = rules.LEAVE_TEST_USER_IDS;
+  const row = { id: "birthday", user_id: testId, leave_type: "birthday_half", status: "confirmed",
+    start_on: "2027-06-11", end_on: "2027-06-11", event_on: "2027-06-11", days: 0.5, reason: birthday.AUTO_BIRTHDAY_REASON };
+  const tables = {
+    leave_staff: [{ user_id: testId, hire_date: "2020-06-11", leave_date: null }],
+    leave_requests: [row],
+    profiles: [{ id: testId, name: "공통" }]
+  };
+  const admin = fakeDb(tables);
+  const originalFrom = admin.from;
+  admin.from = (table) => {
+    const query = originalFrom(table);
+    const values = (key, matches) => (tables[table] ?? []).map((entry) => entry[key]).filter(matches);
+    query.lt = (key, value) => query.in(key, values(key, (entry) => entry < value));
+    query.lte = (key, value) => query.in(key, values(key, (entry) => entry <= value));
+    query.or = (condition) => {
+      assert.equal(condition, "status.in.(requested,rejected),and(status.eq.cancelled,leave_type.eq.birthday_half)");
+      return query.in("status", ["requested", "rejected", "cancelled"]);
+    };
+    return query;
+  };
+  assert.equal(rules.isLeaveStaffId(testId), false);
+  assert.equal(rules.isLeaveStaffId(userId), true);
+  const calendar = await overview.buildCalendarMonth(admin, "2027-06-01", "2027-06-30");
+  assert.deepEqual(calendar, []);
+  const team = await overview.buildAnnualTeam(admin, today);
+  assert.deepEqual(team.everyone, []);
+  assert.deepEqual(team.team, []);
+  const own = await overview.buildAnnualPersonal(admin, testId, "공통", today);
+  assert.equal(own.me.userId, testId);
+  assert.deepEqual([own.mine[0].startOn, own.mine[0].endOn, own.mine[0].birthdayEventOn],
+    ["2027-06-10", "2027-06-10", "2027-06-11"]);
+  assert.equal((await findLeaveOverlap(admin, testId, "2027-06-10", "2027-06-10")).data[0].id, row.id);
+  assert.deepEqual((await findLeaveOverlap(admin, testId, "2027-06-11", "2027-06-11")).data, []);
+  assert.ok(!admin.calls.some((call) => call.mutation));
 });

@@ -1,3 +1,4 @@
+import { isLeaveStaffId } from "./rules";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { NextRequest, NextResponse } from "next/server";
 import { EXCLUDED_TEAM_EMAIL, escapeHtml } from "@/lib/mail/hub-email";
@@ -46,7 +47,7 @@ export async function runRefreshExpiry(admin: SupabaseClient) {
       .gt("refresh_days", 0)
       .order("id").range(offset, offset + pageSize - 1);
     if (error) return NextResponse.json({ error: "만료 예정 리프레시를 읽지 못했습니다." }, { status: 500 });
-    for (const row of data) users.add(String(row.user_id));
+    for (const row of data) if (isLeaveStaffId(row.user_id)) users.add(String(row.user_id));
     if (data.length < pageSize) break;
   }
 
@@ -87,8 +88,9 @@ export async function runSickCert(admin: SupabaseClient) {
   const live = leaveMailLive();
   let sent = 0;
   const batch = cronMailBatch();
-  const reviewer = live && data?.length ? await ceoRecipient(admin) : null;
-  for (const r of data ?? []) {
+  const targets = (data ?? []).filter((row) => isLeaveStaffId(row.user_id));
+  const reviewer = live && targets.length ? await ceoRecipient(admin) : null;
+  for (const r of targets) {
     if (!live) continue;
     const { data: p } = await admin.from("profiles").select("email, name").eq("id", r.user_id as string).maybeSingle();
     const email = p?.email?.trim().toLowerCase();
@@ -109,7 +111,7 @@ export async function runSickCert(admin: SupabaseClient) {
     });
   }
   await batch.flush();
-  return NextResponse.json({ ok: true, live, targets: (data ?? []).length, sent });
+  return NextResponse.json({ ok: true, live, targets: targets.length, sent });
 }
 
 export async function runWeekendReport(admin: SupabaseClient) {
@@ -121,7 +123,8 @@ export async function runWeekendReport(admin: SupabaseClient) {
   const live = leaveMailLive();
   let sent = 0;
   const batch = cronMailBatch();
-  for (const w of data ?? []) {
+  const targets = (data ?? []).filter((row) => isLeaveStaffId(row.user_id));
+  for (const w of targets) {
     if (!live) continue;
     if (!(await claimMail(admin, `wkrep:${w.id}`))) continue;
     const message = await weekendReportRequestMail(admin, w as { id: string; user_id: string; work_on: string; project: string | null; sv_id: string | null });
@@ -136,7 +139,7 @@ export async function runWeekendReport(admin: SupabaseClient) {
     });
   }
   await batch.flush();
-  return NextResponse.json({ ok: true, live, targets: (data ?? []).length, sent });
+  return NextResponse.json({ ok: true, live, targets: targets.length, sent });
 }
 
 export async function runPromotion(admin: SupabaseClient, modeParam: string | null = null, manualTest = false) {
@@ -154,6 +157,7 @@ export async function runPromotion(admin: SupabaseClient, modeParam: string | nu
   const oneYearAgo = `${Number(today.slice(0, 4)) - 1}${today.slice(4)}`;
   const targets: { userId: string; name: string; email: string; remaining: number }[] = [];
   for (const s of staff ?? []) {
+    if (!isLeaveStaffId(s.user_id)) continue;
     if (s.leave_date && String(s.leave_date) <= today) continue;
     if (String(s.hire_date) > oneYearAgo) continue; // 1년 미만: 48조 2항 별도 결정 대기
     const { data: prof } = await admin.from("profiles").select("name, email").eq("id", s.user_id as string).maybeSingle();

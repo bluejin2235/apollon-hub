@@ -1,3 +1,5 @@
+import { isLeaveStaffId } from "@/lib/leave/rules";
+import { effectiveBirthdayDates } from "@/lib/leave/birthday";
 import { after, NextRequest, NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { leaveMailLive, notifyNegativeRequest, sendOwnLeaveStatusMail } from "@/lib/leave/mail";
@@ -105,7 +107,7 @@ export async function GET(request: NextRequest) {
     if (isMissingLeaveColumn(result.error, "menstrual_portion")) result = await load(false);
     const { data, error } = result;
     if (error) return NextResponse.json({ error: "연차 기록을 불러오지 못했습니다." }, { status: 500 });
-    const rows = data.slice(0, LEAVE_PAGE_SIZE);
+    const rows = await withEffectiveBirthdays(gate.admin, data.slice(0, LEAVE_PAGE_SIZE));
     const ids = rows.filter((row) => activeLeaveStatus(row.status)).map((row) => row.id);
     const changes = await loadOwnChangeResults(gate.admin, gate.user.id, "request_id", ids);
     if (changes.error && !changeRequestUnavailable(changes.error)) return NextResponse.json({ error: "수정 요청을 불러오지 못했습니다." }, { status: 500 });
@@ -122,7 +124,7 @@ export async function GET(request: NextRequest) {
   const { data, error } = result;
   if (error && (congrats || id)) return NextResponse.json({ error: "경조 휴가 내역을 불러오지 못했습니다." }, { status: 500 });
   if (error) return NextResponse.json({ requests: [] });
-  const rows = await Promise.all((data ?? []).map(async (row) => {
+  const rows = await Promise.all((await withEffectiveBirthdays(gate.admin, data ?? [])).map(async (row) => {
     if (!id || !row.cert_path) return row;
     const { data: file } = await gate.admin.storage.from(CERT_BUCKET).info(row.cert_path).catch(() => ({ data: null }));
     const info = file as { userMetadata?: { originalName?: unknown }; metadata?: { originalName?: unknown } } | null;
@@ -135,6 +137,16 @@ export async function GET(request: NextRequest) {
   const changes = await loadOwnChangeResults(gate.admin, gate.user.id, "request_id", [id]);
   if (changes.error && !changeRequestUnavailable(changes.error)) return NextResponse.json({ error: "수정 요청을 불러오지 못했습니다." }, { status: 500 });
   return NextResponse.json({ requests: rows.map((row) => ({ change_requested: false, ...row, ...changes.results.get(row.id) })) }, { headers: { "Cache-Control": "private, no-store" } });
+}
+
+async function withEffectiveBirthdays<T extends { leave_type: string; reason: string | null; start_on: string; end_on: string }>(
+  admin: Parameters<typeof loadLedgerHolidays>[0], rows: T[]
+): Promise<T[]> {
+  if (!rows.some((row) => row.leave_type === "birthday_half")) return rows;
+  const { data, error } = await loadLedgerHolidays(admin);
+  if (error) return rows;
+  const holidays = new Set(data.map((row) => row.holiday_on));
+  return rows.map((row) => effectiveBirthdayDates(row, holidays));
 }
 
 /**
@@ -173,7 +185,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "이 신청을 대신 등록할 권한이 없습니다." }, { status: 403 });
     }
     const { data: t } = await gate.admin.from("leave_staff").select("user_id").eq("user_id", forUserId).maybeSingle();
-    if (!t) return NextResponse.json({ error: "대신 신청할 직원을 찾지 못했습니다." }, { status: 400 });
+    if (!t || !isLeaveStaffId(forUserId)) return NextResponse.json({ error: "대신 신청할 직원을 찾지 못했습니다." }, { status: 400 });
     targetId = forUserId;
   }
 
@@ -231,7 +243,7 @@ export async function POST(request: NextRequest) {
   if (days === null) return NextResponse.json({ error: "쉴 수 있는 평일이 없거나 날짜가 맞지 않습니다 (반차는 하루만)." }, { status: 400 });
 
   // 겹치는 신청 막기
-  const { data: dup, error: overlapError } = await findLeaveOverlap(gate.admin, targetId, startOn, endOn);
+  const { data: dup, error: overlapError } = await findLeaveOverlap(gate.admin, targetId, startOn, endOn, undefined, holidays);
   if (overlapError) return NextResponse.json({ error: "겹치는 신청을 확인하지 못했습니다." }, { status: 500 });
   if (dup && dup.length > 0) return NextResponse.json({ error: "같은 날짜에 이미 신청한 연차가 있습니다." }, { status: 409 });
 

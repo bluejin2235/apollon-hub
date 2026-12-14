@@ -1,3 +1,4 @@
+import { FOUNDATION_DAY_KIND, withFoundationDays } from "./holidays";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { projectLabel } from "@/components/leave-annual/project-codes";
 import { isLeaveOffDay } from "./rules";
@@ -97,8 +98,15 @@ export async function loadLedgerStaff(admin: SupabaseClient, userId: string) {
   return { ...legacy, data: legacy.data ? { ...legacy.data, birth_date: null } : null };
 }
 
-export function loadLedgerHolidays(admin: SupabaseClient) {
-  return admin.from("leave_holidays").select("holiday_on, label, days, kind");
+export async function loadLedgerHolidays(admin: SupabaseClient, firstYear = 2021, lastYear = 2099) {
+  const rows = [];
+  for (let offset = 0; ; offset += 500) {
+    const { data, error } = await admin.from("leave_holidays").select("holiday_on, label, days, kind")
+      .order("holiday_on").range(offset, offset + 499);
+    if (error) return { data: null, error };
+    rows.push(...data);
+    if (data.length < 500) return { data: withFoundationDays(rows, firstYear, lastYear), error: null };
+  }
 }
 
 export type LedgerReads = {
@@ -215,7 +223,7 @@ export async function loadLedger(admin: SupabaseClient, userId: string, asOf: st
       return datedUses(split || (!!opts.approval && annual));
     }),
     // 전사연휴는 재직 기간에만 자동 차감한다.
-    ...(h.data ?? []).filter((x) => x.kind !== "public" && hire && x.holiday_on >= hire && (!leave || x.holiday_on <= leave))
+    ...(h.data ?? []).filter((x) => x.kind !== "public" && x.kind !== FOUNDATION_DAY_KIND && hire && x.holiday_on >= hire && (!leave || x.holiday_on <= leave))
       .map((x) => ({ id: `h:${x.holiday_on}`, date: String(x.holiday_on), days: n(x.days) }))
   ];
   const approval = opts.approval;
