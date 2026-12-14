@@ -3,6 +3,8 @@
 import { fetchReadJson, fetchWithTimeout } from "@/components/leave-annual/fetch-timeout";
 // 연차대장 공통 부품 (시안: UI설계/01_연차반차/00_디자인시스템). 스타일은 app/leave/annual/leave-ui.css (.lv 안에서만 적용).
 import Link from "next/link";
+import { supabase } from "@/lib/supabase/client";
+import { canAccessLeave } from "@/lib/leave/preview";
 import { MobileSubNav } from "@/components/portal/MobileSubNav";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { WEEK, dateFull, fmt, monthGrid, type AnnualOverview, type AnnualTeam, type CalCell } from "@/lib/leave/annual";
@@ -159,6 +161,15 @@ export function Shell({ active, data, crumb, children }: { active: NavKey | null
   const [menuVisit, setMenuVisit] = useState(0);
   const resetMenu = () => setMenuVisit((visit) => visit + 1);
   const [inboxCount, setInboxCount] = useState(0);
+  // 대표 관리 메뉴: 대표 화면(/leave/admin)과 같은 기준(운영 기준 허용 메일)으로만 보인다. 실제 접근은 서버가 다시 막는다.
+  const [showAdmin, setShowAdmin] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    void supabase.auth.getSession().then(({ data }) => {
+      if (alive) setShowAdmin(canAccessLeave({ email: data.session?.user?.email }, "production"));
+    }).catch(() => undefined);
+    return () => { alive = false; };
+  }, []);
   useEffect(() => {
     if (window.location.pathname.startsWith("/leave-preview")) return;
     let controller: AbortController | undefined;
@@ -185,7 +196,8 @@ export function Shell({ active, data, crumb, children }: { active: NavKey | null
           { href: "/leave/annual/new", label: "연차 신청", icon: <Icon name="plus" /> },
           { href: "/leave/annual/history", label: "내 연차", icon: <Icon name="list" /> },
           { href: "/leave/annual/inbox", label: inboxCount > 0 ? `메시지함 ${inboxCount}건` : "메시지함", icon: <Icon name="inbox" /> },
-          { href: "/leave/annual/rules", label: "연차 규정", icon: <Icon name="file" /> }
+          { href: "/leave/annual/rules", label: "연차 규정", icon: <Icon name="file" /> },
+          ...(showAdmin ? [{ href: "/leave/admin", label: "대표 관리", icon: <Icon name="check" /> }] : [])
         ]}
       />
       <aside className="side">
@@ -214,6 +226,12 @@ export function Shell({ active, data, crumb, children }: { active: NavKey | null
             <Icon name="file" />
             연차 규정
           </Link>
+          {showAdmin ? (
+            <Link href="/leave/admin" onNavigate={resetMenu}>
+              <Icon name="check" />
+              대표 관리
+            </Link>
+          ) : null}
         </nav>
       </aside>
       <div>
