@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireLeaveCeo } from "@/lib/leave/access";
 import { annualAllocation, carryoverExpiresOn, yearEndCarry } from "@/lib/leave/calc";
 import { recalcCarry } from "@/lib/leave/carry";
-import { loadLedger } from "@/lib/leave/ledger-db";
+import { employedAtYearStart, loadLedger } from "@/lib/leave/ledger-db";
 
 export const runtime = "nodejs";
 
@@ -36,7 +36,7 @@ export async function POST(request: NextRequest) {
   const skipped: string[] = [];
   for (const s of staff ?? []) {
     const id = String(s.user_id);
-    if (s.leave_date && String(s.leave_date) < `${year}-01-01`) continue; // 이미 퇴사
+    if (!employedAtYearStart(s.leave_date, year)) continue;
     const annual = annualAllocation(String(s.hire_date), year);
     if (annual === null) skipped.push(id);
     // 지난해 말 기준 남은 「올해분(annual)」이 이월. 이월분 자체는 다시 이월하지 않는다 (법무 확인 대기 — 가정)

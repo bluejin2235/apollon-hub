@@ -28,6 +28,8 @@ export type LegacyDaily = {
   holidayDays: number | null;
   needsCheck: boolean;
   note: string | null;
+  requestId?: string;
+  splitUse?: boolean;
   certificateRequestId?: string;
 };
 
@@ -185,6 +187,7 @@ async function loadRequestDays(admin: SupabaseClient, target: string, privateVie
       const year = Number(r.start_on.slice(0, 4));
       const daily = byYear.get(year) ?? new Map<string, LegacyDaily>();
       daily.set(String(r.id), {
+        requestId: String(r.id),
         kind: r.leave_type,
         title: "reason" in r ? (r.leave_type === "congrats" ? congratsReason(r.congrats_kind, r.reason) : r.reason) : null,
         startOn: r.start_on,
@@ -253,22 +256,26 @@ export async function buildLegacyResponse(admin: SupabaseClient, target: string,
     });
     refreshByYear.set(year, entries);
   }
+  const consumedRequestIds = new Set<string>();
+  const requestUsesByYear = new Map<number, LegacyDaily[]>();
   if (ledger) {
     const monthly = Array.from({ length: 12 }, () => 0);
     const daily: LegacyDaily[] = [];
     for (const use of ledger.uses) {
-      if (use.date.slice(0, 4) !== String(thisYear)) continue;
-      monthly[+use.date.slice(5, 7) - 1] += use.days;
+      const year = Number(use.date.slice(0, 4));
       const source = use.id.slice(0, 2);
       const requestId = use.id.slice(2);
       const request = source === "r:" || source === "s:" ? ledger.requestsById?.get(requestId) : undefined;
       const requestDay = requestDaysByYear.get(Number(request?.startOn.slice(0, 4)))?.get(requestId);
       const split = request && request.startOn.slice(0, 4) !== request.endOn.slice(0, 4);
+      if (year !== thisYear && !split) continue;
+      if (year === thisYear) monthly[+use.date.slice(5, 7) - 1] += use.days;
+      if (requestDay) consumedRequestIds.add(requestId);
       if (requestDay && !split) {
         daily.push(requestDay);
         continue;
       }
-      daily.push({
+      const entry: LegacyDaily = {
         kind: request?.kind ?? (source === "h:" ? "company_holiday" : source === "d:" ? "carried_debt" : "other"),
         title: requestDay?.title ?? null,
         startOn: use.date,
@@ -276,8 +283,17 @@ export async function buildLegacyResponse(admin: SupabaseClient, target: string,
         days: use.days,
         holidayDays: null,
         needsCheck: false,
-        note: requestDay?.note ?? null
-      });
+        note: requestDay?.note ?? null,
+        ...(request ? { requestId } : {}),
+        ...(split ? { splitUse: true } : {}),
+        ...(requestDay?.certificateRequestId ? { certificateRequestId: requestDay.certificateRequestId } : {})
+      };
+      if (year === thisYear) daily.push(entry);
+      else {
+        const entries = requestUsesByYear.get(year) ?? [];
+        entries.push(entry);
+        requestUsesByYear.set(year, entries);
+      }
     }
     const { carryGiven, carryUsed, carryRemain, carryExpired, grant, grantUsed, grantRemain, refreshGiven, used, remaining } = ledger.currentBalance ?? summarizeLedger(ledger, String(thisYear));
     const imported = years.findIndex((entry) => entry.year === thisYear);
@@ -303,8 +319,12 @@ export async function buildLegacyResponse(admin: SupabaseClient, target: string,
       daily: [...daily, ...(previous?.daily ?? [])]
     });
   }
-  for (const year of new Set([...requestDaysByYear.keys(), ...refreshByYear.keys()])) {
-    const daily = [...(requestDaysByYear.get(year)?.values() ?? [])];
+  for (const year of new Set([...requestDaysByYear.keys(), ...requestUsesByYear.keys(), ...refreshByYear.keys()])) {
+    const daily = [
+      ...(requestUsesByYear.get(year) ?? []),
+      ...[...(requestDaysByYear.get(year)?.entries() ?? [])]
+        .filter(([id]) => !consumedRequestIds.has(id)).map(([, row]) => row)
+    ];
     const refreshRows = refreshByYear.get(year) ?? [];
     if (!daily.length && !refreshRows.length) continue;
     const entry = years.find((item) => item.year === year);

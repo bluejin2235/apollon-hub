@@ -43,6 +43,9 @@ function datedAnnualUses(id: string, start: string, end: string, days: number, h
 
 export const kstToday = (): string => new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
 
+export const employedAtYearStart = (leaveDate: string | null, year: string | number): boolean =>
+  !leaveDate || leaveDate >= `${year}-01-01`;
+
 export function isMissingLeaveColumn(error: { code: string; message: string } | null, ...columns: string[]): boolean {
   return !!error && (error.code === "42703" || error.code === "PGRST204") &&
     columns.some((column) => error.message.includes(column));
@@ -114,16 +117,11 @@ export async function loadDoneWeekendWork(admin: SupabaseClient, userId: string,
   return result;
 }
 
-function buildUngrantedYear(lots: LotInput[], uses: UseInput[], start: string, splitYears: ReadonlySet<string>) {
+function buildUngrantedYear(lots: LotInput[], uses: UseInput[], start: string) {
   const year = start.slice(0, 4);
   const priorEnd = `${Number(year) - 1}-12-31`;
   const priorUses = uses.filter((use) => use.date <= priorEnd);
-  const priorLots = lots.filter((lot) => lot.grantedOn <= priorEnd).map((lot) => {
-    const lotYear = lot.grantedOn.slice(0, 4);
-    const end = lotYear + "-12-31";
-    return lot.kind === "annual" && splitYears.has(lotYear) && (!lot.expiresOn || lot.expiresOn > end)
-      ? { ...lot, expiresOn: end } : lot;
-  });
+  const priorLots = lots.filter((lot) => lot.grantedOn <= priorEnd);
   const { carry, debt } = yearEndCarry(buildLedger(priorLots, priorUses, priorEnd, {
     debtSettledBefore: priorUses.filter((use) => use.id.startsWith("d:")).map((use) => use.date).sort().at(-1)
   }));
@@ -150,8 +148,13 @@ function buildUngrantedYear(lots: LotInput[], uses: UseInput[], start: string, s
   const ledgerOn = (date: string, extra: UseInput[] = []) =>
     buildLedger(available, [...appliedUses, ...extra], date, { debtSettledBefore: start });
   return {
+    carriedDebt: debt,
     balanceOn(date: string): UngrantedYearBalance {
       return { carry: carry - debt, used, remaining: ledgerOn(date).totalRemaining, uses: entries };
+    },
+    remainingOn(date: string) {
+      const throughDate = appliedUses.filter((use) => use.date <= date);
+      return buildLedger(available, throughDate, date, { debtSettledBefore: start }).totalRemaining;
     },
     addedDebt(date: string, extra: UseInput[]) {
       return Math.max(0, ledgerOn(date, extra).debt - ledgerOn(date).debt);
@@ -177,11 +180,11 @@ export async function loadLedger(admin: SupabaseClient, userId: string, asOf: st
   const hire = st.data?.hire_date ? String(st.data.hire_date) : null;
   const leave = st.data?.leave_date ? String(st.data.leave_date) : null;
   const holidays = new Set((h.data ?? []).map((row) => String(row.holiday_on)));
-  const splitYears = new Set<string>();
   const nextYear = String(Number(asOf.slice(0, 4)) + 1);
   const nextStart = nextYear + "-01-01";
   const nextEnd = nextYear + "-12-31";
-  const projectNextYear = !opts.cutoff && !grants.some((grant) => String(grant.year) === nextYear) &&
+  const projectNextYear = !opts.cutoff && employedAtYearStart(leave, nextYear) &&
+    !grants.some((grant) => String(grant.year) === nextYear) &&
     (opts.includeNextYearBalance || (opts.approval && !opts.approval.firstYear && opts.approval.endOn >= nextStart && opts.approval.date <= nextEnd));
   const projectionRequests: UseInput[] = [];
   const confirmedUses: UseInput[] = [
@@ -195,18 +198,18 @@ export async function loadLedger(admin: SupabaseClient, userId: string, asOf: st
       const end = x.end_on ?? x.start_on;
       const split = (sick || x.leave_type === "annual") && crossesYear(x.start_on, end);
       // 병가의 연차 차감분은 별도 날짜가 없으므로 앞 근무일부터 배정한다.
-      if (split) {
-        for (let year = Number(x.start_on.slice(0, 4)); year < Number(end.slice(0, 4)); year++) {
-          splitYears.add(String(year));
-        }
-      }
       const annual = x.leave_type === "annual" && Number.isInteger(days);
       const datedUses = (dateIndividually: boolean) => {
         const dated = datedAnnualUses(id, x.start_on, end, days, holidays, !dateIndividually);
         const remaining = days - dated.reduce((sum, use) => sum + use.days, 0);
         if (remaining <= 0) return dated;
         // 확정 뒤 휴일이 추가되어도 이미 저장된 차감 일수는 보존한다.
-        return split ? [{ id, date: x.start_on, days: remaining }, ...dated] : [{ id, date: x.start_on, days }];
+        if (!split) return [{ id, date: x.start_on, days }];
+        if (dated[0]?.date === x.start_on) {
+          dated[0].days += remaining;
+          return dated;
+        }
+        return [{ id, date: x.start_on, days: remaining }, ...dated];
       };
       if (projectNextYear) projectionRequests.push(...datedUses(split || (annual && x.start_on >= nextStart)));
       return datedUses(split || (!!opts.approval && annual));
@@ -228,6 +231,7 @@ export async function loadLedger(admin: SupabaseClient, userId: string, asOf: st
     const years = new Set([asOf, ...confirmedUses.map((use) => use.date), ...extra.map((use) => use.date), ...original.map((use) => use.date),
       ...(replacement ? [replacement.date] : [])].map((date) => Number(date.slice(0, 4))));
     for (const year of years) {
+      if (!employedAtYearStart(leave, year)) continue;
       if (grants.some((grant) => grant.year === year && grant.kind === "annual")) continue;
       const days = annualAllocation(hire, year);
       if (days != null) grants.push({ id: `virtual:${year}`, kind: "annual", year, days, granted_on: `${year}-01-01`, expires_on: `${year}-12-31` });
@@ -271,20 +275,19 @@ export async function loadLedger(admin: SupabaseClient, userId: string, asOf: st
   const cut = !!opts.cutoff;
   const balanceYear = asOf.slice(0, 4);
   const yearEnd = balanceYear + "-12-31";
-  // 연말을 넘긴 예약의 다음 해 차감은 올해 잔여에 합산하지 않는다.
-  const through = cut ? asOf : !approval && splitYears.has(balanceYear) ? yearEnd : null;
+  const through = cut ? asOf : null;
   const debtDates = grants.filter((x) => x.kind === "carried_debt").map((x) => String(x.granted_on)).filter((d) => !through || d <= through).sort();
   const settledBefore = debtDates.length > 0 ? debtDates[debtDates.length - 1] : null; // 이월 마이너스가 있으면 그 날 이전 사용의 마이너스는 이월분이 대신 센다
   const lotsUsed = (cut ? lots.filter((lot) => lot.grantedOn <= asOf) : lots).map((lot) => {
     const year = lot.grantedOn.slice(0, 4);
-    if (lot.kind !== "annual" || (!(approval && !cut) && !splitYears.has(year))) return lot;
+    if (lot.kind !== "annual" || !approval || cut) return lot;
     const expiresOn = year + "-12-31";
     return lot.expiresOn && lot.expiresOn <= expiresOn ? lot : { ...lot, expiresOn };
   });
   const projectionInputs = projectNextYear
     ? [...projectionRequests, ...uses.filter((use) => use.id.startsWith("d:") || use.id.startsWith("h:"))]
     : [];
-  const projection = projectNextYear ? buildUngrantedYear(lots, projectionInputs, nextStart, splitYears) : null;
+  const projection = projectNextYear ? buildUngrantedYear(lots, projectionInputs, nextStart) : null;
   const baseUses = through ? uses.filter((use) => use.date <= through) : uses;
   const finalUses = replacement
     ? [...baseUses.filter((use) => use.id !== `r:${replacement.id}` && use.id !== `s:${replacement.id}`), replacement]
@@ -323,15 +326,16 @@ export async function loadLedger(admin: SupabaseClient, userId: string, asOf: st
   const comparisonDebt = approval ? buildLedger(lotsUsed, projectedUses, asOf).debt : 0;
   // 계산용 부여는 장부 표시에만 쓰고, 실제로 부여된 연도와 이미 생긴 월차만 자동 확정한다.
   function assess(proposal: ApprovalUse, dated: UseInput[], confirmed = false) {
-    const eligible = dated.filter((use) => confirmed || proposal.firstYear || annualGrants.some((grant) =>
-      String(grant.year) === use.date.slice(0, 4) && grant.granted_on <= use.date));
+    const eligible = dated.filter((use) => confirmed || (employedAtYearStart(leave, use.date.slice(0, 4)) &&
+      (proposal.firstYear || annualGrants.some((grant) =>
+        String(grant.year) === use.date.slice(0, 4) && grant.granted_on <= use.date))));
     const nextUses = projection && !proposal.firstYear ? dated.filter((use) => use.date.startsWith(nextYear)) : [];
     const nextDays = nextUses.reduce((sum, use) => sum + use.days, 0);
     const otherUses = eligible.filter((use) => !nextUses.includes(use));
     const nextDate = nextUses[0]?.date;
     const priorProposalUses = otherUses.filter((use) => use.date < nextStart);
     const nextBalance = nextDate && priorProposalUses.length
-      ? buildUngrantedYear(lots, [...projectionInputs, ...priorProposalUses], nextStart, splitYears)
+      ? buildUngrantedYear(lots, [...projectionInputs, ...priorProposalUses], nextStart)
       : projection;
     const nextDebt = nextDate && nextBalance ? nextBalance.addedDebt(nextDate, nextUses) : 0;
     const forced = proposal.days - nextDays - otherUses.reduce((sum, use) => sum + use.days, 0);
@@ -370,12 +374,13 @@ export async function loadLedger(admin: SupabaseClient, userId: string, asOf: st
       // 장부 표시용 가상 부여는 아직 쓸 수 있는 잔여에 넣지 않는다.
       const availableLots = lotsUsed.filter((lot) => approval.firstYear ||
         !lot.id.startsWith(`g:virtual:${requestYear}`));
-      const forecast = requestYear === nextYear ? projection?.balanceOn(approval.date) : undefined;
-      const remainingBefore = forecast?.remaining ??
-        buildLedger(availableLots, yearUses, approval.date, { debtSettledBefore: settlement }).totalRemaining;
-      if (forecast) carriedDebt = Math.max(0, -forecast.carry);
+      const forecast = requestYear === nextYear ? projection : null;
+      const canReceiveGrant = employedAtYearStart(leave, requestYear);
+      const remainingBefore = forecast?.remainingOn(approval.date) ?? (canReceiveGrant
+        ? buildLedger(availableLots, yearUses, approval.date, { debtSettledBefore: settlement }).totalRemaining : 0);
+      if (forecast) carriedDebt = forecast.carriedDebt;
       const balanceShortfall = Math.max(0, approval.days - Math.max(remainingBefore, 0));
-      const addedDebt = Math.max(balanceShortfall, forecast ? decision?.negative ?? 0 : 0);
+      const addedDebt = forecast ? negativeDays : balanceShortfall;
       requestBalance = {
         status: addedDebt > 0 ? "requested" : "confirmed",
         balanceYear: requestYear, remainingBefore, negativeDays: addedDebt,

@@ -168,7 +168,7 @@ async function loadYear<T>(url: string, field: "requests" | "mine", year: number
 }
 
 const needsAction = (item: TimelineItem, today: string) => Boolean(
-  (item.sick && !item.sick.sick_approved_at && (item.sick.cert_path || item.endOn < today)) ||
+  (item.sick && !item.sick.sick_approved_at && (item.sick.cert_path || item.sick.end_on < today)) ||
   (item.weekend && (item.weekend.status === "reported" || (item.weekend.status === "approved" && item.startOn <= today)))
 );
 
@@ -254,15 +254,34 @@ export function MyLeaveView({ data, reload, initialKind, initialItem }: { data: 
     year
   ])].sort((a, b) => b - a);
   const keyOf = (item: PublicLeave) => [groupOf(item.kind), item.startOn, item.endOn, item.days].join("/");
+  const originalsById = new Map(items.map((item) => [item.id, item]));
   const keys = new Set(items.filter((item) => item.days != null).map((item) => keyOf({ ...item, days: Number(item.days) })));
+  const splitRequestIds = new Set(record?.years.flatMap((entry) =>
+    entry.daily.flatMap((row) => row.splitUse && row.requestId ? [row.requestId] : [])));
+  const splitUses = new Map<string, Pick<TimelineItem, "startOn" | "endOn"> & { days: number }>();
   for (const [index, row] of (legacy?.daily ?? []).entries()) {
-    if (year === current && ["annual", "half"].includes(groupOf(row.kind))) continue;
-    if (!keys.has(keyOf(row))) items.push({ ...row, id: "기록-" + year + "-" + index, reason: row.title });
+    if (row.splitUse && row.requestId && originalsById.has(row.requestId)) {
+      const use = splitUses.get(row.requestId);
+      splitUses.set(row.requestId, {
+        startOn: use && use.startOn < row.startOn ? use.startOn : row.startOn,
+        endOn: use && use.endOn > row.endOn ? use.endOn : row.endOn,
+        days: (use?.days ?? 0) + row.days
+      });
+      continue;
+    }
+    if (row.requestId ? originalsById.has(row.requestId) : keys.has(keyOf(row))) continue;
+    if (!row.requestId && year === current && ["annual", "half"].includes(groupOf(row.kind))) continue;
+    items.push({ ...row, id: "기록-" + year + "-" + index, reason: row.title });
   }
 
+  const timelineItems = items.flatMap((item) => {
+    if (!splitRequestIds.has(item.id) || item.status !== "confirmed") return [item];
+    const use = splitUses.get(item.id);
+    return use ? [{ ...item, ...use }] : [];
+  });
   const overlapsYear = (item: TimelineItem) => item.startOn <= year + "-12-31" && item.endOn >= year + "-01-01";
-  const annualItems = items.filter(overlapsYear);
-  const visible = items.filter((item) =>
+  const annualItems = timelineItems.filter(overlapsYear);
+  const visible = timelineItems.filter((item) =>
     (overlapsYear(item) || needsAction(item, data.asOf)) && item.status !== "cancelled" && (!kind || groupOf(item.kind) === kind)
   ).sort((a, b) => b.startOn.localeCompare(a.startOn));
   const upcoming = visible.filter((item) => item.startOn >= data.asOf);
@@ -270,7 +289,8 @@ export function MyLeaveView({ data, reload, initialKind, initialItem }: { data: 
   const detail = items.find((item) => item.id === selected);
   const refresh = async () => { await Promise.all([load(), reload()]); };
   const renderItem = (item: TimelineItem) => {
-    const debit = item.startOn <= current + "-12-31" && item.endOn >= current + "-01-01"
+    const canEditDirectly = item.kind !== "birthday_half" && (originalsById.get(item.id)?.startOn ?? item.startOn) >= data.asOf;
+    const debit = year === current && item.startOn <= current + "-12-31" && item.endOn >= current + "-01-01"
       ? item.kind === "company_holiday"
         ? data.holidayDebits?.[item.startOn]
         : item.status === "confirmed" ? data.requestDebits?.[item.id] : undefined
@@ -306,8 +326,8 @@ export function MyLeaveView({ data, reload, initialKind, initialItem }: { data: 
             </div>
             <div><p>{shortPeriod(item.startOn, item.endOn)}{item.kind === "birthday_half" ? " · 오후 · 연차 차감 없음" : ""}</p>{item.kind === "birthday_half" && item.reason === AUTO_BIRTHDAY_REASON ? <p className="small muted">자동 등록됨</p> : null}{item.days != null ? <strong>{fmt(item.days)}</strong> : null}</div>
           </div>
-          {item.editable && ((item.kind !== "birthday_half" && item.startOn >= data.asOf) || canRequestChange(item.status, !!item.weekend)) ? <div className="actions">
-            {item.kind !== "birthday_half" && item.startOn >= data.asOf ? <>
+          {item.editable && (canEditDirectly || canRequestChange(item.status, !!item.weekend)) ? <div className="actions">
+            {canEditDirectly ? <>
               <button type="button" className="btn alt" aria-haspopup="dialog" onClick={() => openDetail(item.id, "edit")}>수정</button>
               <button type="button" className="btn danger-outline" aria-haspopup="dialog" onClick={() => openDetail(item.id, "cancel")}>취소</button>
             </> : item.changeRequested ? <span className="small muted">수정 요청 처리 대기</span> :
