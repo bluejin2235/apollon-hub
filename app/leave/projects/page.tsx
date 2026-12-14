@@ -6,7 +6,8 @@ import "../annual/leave-mobile.css";
 import "../annual/leave-layout.css";
 import "@/components/leave-annual/ledger-tabs.css";
 import "./project-sheet.css";
-import { Icon, Shell, Title } from "@/components/leave-annual/base";
+import Link from "next/link";
+import { Icon, Title } from "@/components/leave-annual/base";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { nextProjectCode, PROJECT_TYPES } from "@/components/leave-annual/project-codes";
 
@@ -19,9 +20,11 @@ type Project = {
   note: string | null;
   sv_user_id: string | null;
   cd_user_id: string | null;
+  sv_name: string;
+  cd_name: string;
 };
 
-type Staff = { id: string; name: string; position: string | null };
+type Staff = { id: string; name: string };
 
 const statusTones: Record<string, string> = {
   상시: "tint",
@@ -31,14 +34,15 @@ const statusTones: Record<string, string> = {
   예정: "warn"
 };
 
-const columns = ["코드", "프로젝트명", "유형", "상태", "SV", "CD", "비고", "삭제"];
+const columns = ["코드", "프로젝트명", "유형", "상태", "SV", "CD", "비고"];
+const assignmentNotice = "SV·CD는 대표이사가 정합니다. 바꾸려면 대표이사에게 요청해 주세요.";
 
 function yearNow() {
   return new Intl.DateTimeFormat("en", { timeZone: "Asia/Seoul", year: "numeric" }).format(new Date()).slice(-2);
 }
 
 function blankProject() {
-  return { year: yearNow(), typeCode: "", name: "", status: "진행중", svUserId: "", cdUserId: "" };
+  return { year: yearNow(), typeCode: "", name: "", status: "진행중" };
 }
 
 async function call(path: string, method?: string, body?: unknown) {
@@ -57,29 +61,10 @@ async function call(path: string, method?: string, body?: unknown) {
   }
 }
 
-function staffOptions(staff: Staff[], value: string) {
-  return [
-    { value: "", label: "미지정" },
-    ...(value && !staff.some((person) => person.id === value) ? [{ value, label: "기존 담당자" }] : []),
-    ...staff.map((person) => ({ value: person.id, label: person.name }))
-  ];
-}
-
-function StaffSelect({ label, staff, value, onChange }: {
-  label: string; staff: Staff[]; value: string; onChange: (id: string) => void;
-}) {
-  return (
-    <select aria-label={label} className="field" value={value} onChange={(event) => onChange(event.target.value)}>
-      {staffOptions(staff, value).map((option) => (
-        <option key={option.value} value={option.value}>{option.value ? option.label : "선택"}</option>
-      ))}
-    </select>
-  );
-}
-
-function ProjectValue({ label, value, options, onChange, busy, tone }: {
+function ProjectValue({ label, value, display, options, onChange, busy, tone }: {
   label: string;
   value: string;
+  display: string;
   options: { value: string; label: string }[];
   onChange: (value: string) => void;
   busy: boolean;
@@ -87,7 +72,6 @@ function ProjectValue({ label, value, options, onChange, busy, tone }: {
 }) {
   const [editing, setEditing] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  const display = options.find((option) => option.value === value)?.label ?? value;
 
   function finishEditing() {
     setEditing(false);
@@ -109,7 +93,11 @@ function ProjectValue({ label, value, options, onChange, busy, tone }: {
       </button>
       {editing && !busy ? (
         <select
-          ref={(element) => element?.focus()}
+          ref={(element) => {
+            if (!element) return;
+            if (!options.some((option) => option.value === value)) element.selectedIndex = -1;
+            element.focus();
+          }}
           className="field project-edit-field"
           aria-label={label}
           value={value}
@@ -120,7 +108,6 @@ function ProjectValue({ label, value, options, onChange, busy, tone }: {
             if (event.target.value !== value) onChange(event.target.value);
           }}
         >
-          {!options.some((option) => option.value === value) ? <option value={value}>{value}</option> : null}
           {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
         </select>
       ) : null}
@@ -133,6 +120,7 @@ export default function LeaveProjectsPage() {
   const [statuses, setStatuses] = useState<string[]>([]);
   const [staff, setStaff] = useState<Staff[]>([]);
   const [access, setAccess] = useState(false);
+  const [canManage, setCanManage] = useState(false);
   const [canRetry, setCanRetry] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -151,11 +139,12 @@ export default function LeaveProjectsPage() {
     if (!result.ok) {
       setAccess(false);
       setCanRetry(result.status !== 401 && result.status !== 403);
-      setError(result.status === 401 || result.status === 403 ? "대표만 프로젝트 코드를 관리할 수 있습니다." : result.data.error ?? "프로젝트를 불러오지 못했습니다.");
+      setError(result.data.error ?? "프로젝트를 불러오지 못했습니다.");
       return;
     }
     setProjects(result.data.projects);
     setStatuses(result.data.statuses);
+    setCanManage(result.data.canManage === true);
     setError("");
     setAccess(true);
   }, []);
@@ -165,14 +154,14 @@ export default function LeaveProjectsPage() {
   }, [load]);
 
   useEffect(() => {
-    if (!access) return;
+    if (!access || !canManage) return;
     void call("/api/leave/staff").then((result) => {
       if (result.ok) setStaff(result.data.staff ?? []);
       else setNotice(result.data.error ?? "담당자 목록을 불러오지 못했습니다.");
     });
-  }, [access]);
+  }, [access, canManage]);
 
-  const supervisors = staff.filter((person) => ["대표", "이사", "팀장"].includes(person.position ?? ""));
+  const staffOptions = [{ value: "", label: "선택" }, ...staff.map(({ id, name }) => ({ value: id, label: name }))];
   const typeNames = Object.values(PROJECT_TYPES);
   const shown = projects.filter((project) => (
     (!filter.status || project.status === filter.status) &&
@@ -219,8 +208,9 @@ export default function LeaveProjectsPage() {
   const statusOptions = statuses.map((status) => ({ value: status, label: status }));
 
   return (
-    <div className="lv leave-projects">
+    <main className="lv leave-projects mx-auto w-full max-w-7xl px-4 sm:px-6">
       <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.css" />
+      <header className="top"><Link href="/leave/annual" className="text-link project-back">← 연차대장</Link></header>
       {!access ? (
         <div className="content">
           <div className="card stack">
@@ -229,8 +219,8 @@ export default function LeaveProjectsPage() {
           </div>
         </div>
       ) : (
-        <Shell active="projects" data={null} crumb="프로젝트 코드 관리">
-          <Title h="프로젝트 코드 관리" p="SV·CD 미지정 시 대표가 대신 승인합니다." right={(
+        <div className="content">
+          <Title h="프로젝트 코드 관리" p={canManage ? "SV·CD 미지정 시 대표가 대신 승인합니다." : assignmentNotice} right={(
             <button type="button" className="btn" disabled={busy} onClick={() => {
               setDraft(blankProject());
               setFormError("");
@@ -255,7 +245,10 @@ export default function LeaveProjectsPage() {
             {shown.length === 0 ? <p className="muted project-empty">조건에 맞는 프로젝트가 없습니다.</p> : (
               <table className="company-ledger-table project-table" aria-label="프로젝트 코드 목록" role="table">
                 <thead role="rowgroup">
-                  <tr role="row">{columns.map((heading) => <th scope="col" role="columnheader" key={heading}>{heading}</th>)}</tr>
+                  <tr role="row">
+                    {columns.map((heading) => <th scope="col" role="columnheader" key={heading}>{heading}</th>)}
+                    {canManage ? <th scope="col" role="columnheader">삭제</th> : null}
+                  </tr>
                 </thead>
                 {shown.map((project) => (
                   <tbody key={project.id} role="rowgroup">
@@ -265,34 +258,37 @@ export default function LeaveProjectsPage() {
                       <td role="cell" className="project-type"><span className="badge">{project.type}</span></td>
                       <td role="cell">
                         <span className="company-ledger-mobile-label">상태</span>
-                        <ProjectValue label={`${project.name} 상태`} value={project.status} options={statusOptions} tone={statusTones[project.status] ?? ""} busy={busy} onChange={(status) => void updateProject(project.id, { status })} />
+                        {canManage ? <ProjectValue label={`${project.name} 상태`} value={project.status} display={project.status} options={statusOptions} tone={statusTones[project.status] ?? ""} busy={busy} onChange={(status) => void updateProject(project.id, { status })} />
+                          : <span className={`badge ${statusTones[project.status] ?? ""}`}>{project.status}</span>}
                       </td>
                       <td role="cell">
                         <span className="company-ledger-mobile-label">SV</span>
-                        <ProjectValue label={`${project.name} SV`} value={project.sv_user_id ?? ""} options={staffOptions(supervisors, project.sv_user_id ?? "")} busy={busy} onChange={(id) => void updateProject(project.id, { svUserId: id || null })} />
+                        {canManage ? <ProjectValue label={`${project.name} SV`} value={project.sv_user_id ?? ""} display={project.sv_name || "선택"} options={staffOptions} busy={busy} onChange={(id) => void updateProject(project.id, { svUserId: id || null })} />
+                          : project.sv_name || "미지정"}
                       </td>
                       <td role="cell">
                         <span className="company-ledger-mobile-label">CD</span>
-                        <ProjectValue label={`${project.name} CD`} value={project.cd_user_id ?? ""} options={staffOptions(staff, project.cd_user_id ?? "")} busy={busy} onChange={(id) => void updateProject(project.id, { cdUserId: id || null })} />
+                        {canManage ? <ProjectValue label={`${project.name} CD`} value={project.cd_user_id ?? ""} display={project.cd_name || "선택"} options={staffOptions} busy={busy} onChange={(id) => void updateProject(project.id, { cdUserId: id || null })} />
+                          : project.cd_name || "미지정"}
                       </td>
                       <td role="cell" className="muted project-note" data-empty={!project.note}>
                         <span className="company-ledger-mobile-label">비고</span>{project.note}
                       </td>
-                      <td role="cell" className="project-remove">
+                      {canManage ? <td role="cell" className="project-remove">
                         <button type="button" aria-label={`${project.name} 삭제`} title="삭제" disabled={busy} className="project-edit" onClick={() => { setDeleteTarget(project); deleteDialog.current?.showModal(); }}>
                           <Icon name="trash" />
                         </button>
-                      </td>
+                      </td> : null}
                     </tr>
                   </tbody>
                 ))}
               </table>
             )}
           </section>
-        </Shell>
+        </div>
       )}
 
-      <dialog ref={deleteDialog} aria-labelledby="delete-project-title" onClose={() => setDeleteTarget(null)}
+      {canManage ? <dialog ref={deleteDialog} aria-labelledby="delete-project-title" onClose={() => setDeleteTarget(null)}
         className="calendar-dialog project-confirm-dialog stack">
         <h2 id="delete-project-title">프로젝트를 삭제할까요?</h2>
         <p className="details">{deleteTarget ? `${deleteTarget.code}_${deleteTarget.name}` : ""}</p>
@@ -300,7 +296,7 @@ export default function LeaveProjectsPage() {
           <button type="button" className="btn alt" onClick={() => deleteDialog.current?.close()}>돌아가기</button>
           <button type="button" className="btn danger" onClick={() => { if (deleteTarget) void deleteProject(deleteTarget); }}>삭제</button>
         </div>
-      </dialog>
+      </dialog> : null}
       <dialog ref={dialog} aria-labelledby="new-project-title" onCancel={(event) => { if (busy) event.preventDefault(); }} className="calendar-dialog project-create-dialog">
         <form onSubmit={(event) => void createProject(event)} className="stack">
           <h2 id="new-project-title">프로젝트 추가</h2>
@@ -327,10 +323,7 @@ export default function LeaveProjectsPage() {
                 {statuses.map((status) => <option key={status}>{status}</option>)}
               </select>
             </label>
-            <div className="project-form-wide approval-fields">
-              <label>SV <StaffSelect label="SV" staff={supervisors} value={draft.svUserId} onChange={(id) => setDraft({ ...draft, svUserId: id })} /></label>
-              <label>CD <StaffSelect label="CD" staff={staff} value={draft.cdUserId} onChange={(id) => setDraft({ ...draft, cdUserId: id })} /></label>
-            </div>
+            <p className="project-form-wide muted">{assignmentNotice}</p>
           </fieldset>
           {formError ? <p role="alert" className="error">{formError}</p> : null}
           <div className="actions">
@@ -339,6 +332,6 @@ export default function LeaveProjectsPage() {
           </div>
         </form>
       </dialog>
-    </div>
+    </main>
   );
 }

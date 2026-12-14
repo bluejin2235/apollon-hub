@@ -1,5 +1,12 @@
-.lv.leave-projects .content { padding-inline-end: 24px; }
-.lv.leave-projects .nav a { min-height: 45px; white-space: nowrap; }
+.lv.leave-projects { margin-inline: auto; }
+.lv.leave-projects :is(.top, .content) { padding-inline: 0; }
+.lv.leave-projects .project-back {
+  display: inline-flex;
+  align-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  font-size: 13px;
+}
 .project-portal > header :is(a, button) {
   display: inline-flex;
   align-items: center;
@@ -81,22 +88,10 @@
   .lv .project-table .project-type { grid-column: 1 / -1; }
   .lv .project-table .project-note { grid-column: 1 / -1; }
   .lv .project-table .project-note[data-empty="true"] { display: none; }
-  .lv .project-table tbody tr { grid-template-columns: repeat(3, minmax(0, 1fr)) 44px; row-gap: 4px; }
+  .lv .project-table tbody tr { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 4px; }
   .lv .project-table tbody th { grid-area: 2 / 1 / 3 / -1; }
-  .lv .project-table .project-remove { grid-area: 1 / -2 / 2 / -1; width: auto; }
-}
-
-@media (min-width: 768px) and (max-width: 1023px) {
-  .lv.leave-projects .shell { grid-template-columns: 184px minmax(0, 1fr); }
-}
-
-@media (max-width: 767px) {
-  .lv.leave-projects .content { padding-inline-end: 0; }
-  .lv.leave-projects nav[aria-label="서비스 메뉴"] > div {
-    display: grid;
-    grid-template-columns: minmax(62px, 1.2fr) repeat(4, minmax(44px, 1fr)) minmax(92px, 1.6fr);
-  }
-  .lv.leave-projects nav[aria-label="서비스 메뉴"] a { min-width: 44px; }
+  .lv .project-table .project-remove { grid-area: 1 / -2 / 2 / -1; justify-self: end; width: auto; }
+  .lv .project-edit-field { width: 100%; }
 }
 
 @media (max-width: 639px) {

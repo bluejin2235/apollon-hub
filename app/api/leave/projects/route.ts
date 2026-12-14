@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireLeaveCeo, requireLeaveUser } from "@/lib/leave/access";
+import { canAccessLeaveOnServer, canManageLeaveProjects, requireLeaveUser } from "@/lib/leave/access";
 import { nameMap } from "@/lib/leave/names";
 import { isMissingLeaveColumn } from "@/lib/leave/ledger-db";
 import { nextProjectCode, projectLabel, PROJECT_TYPES } from "@/components/leave-annual/project-codes";
@@ -16,7 +16,7 @@ function isMissingFunction(error: { code: string; message: string }, name: strin
 }
 
 export async function HEAD(request: NextRequest) {
-  const gate = await requireLeaveCeo(request);
+  const gate = await requireLeaveUser(request, "projects");
   return new NextResponse(null, {
     status: "error" in gate ? gate.error.status : 204,
     headers: { "Cache-Control": "private, no-store" }
@@ -26,8 +26,11 @@ export async function HEAD(request: NextRequest) {
 /** 프로젝트 리스트 (코드 · 이름 · Type · Status · SV · CD). 휴일 근무 신청 때 이 목록에서 고른다. */
 export async function GET(request: NextRequest) {
   const manage = request.nextUrl.searchParams.get("manage") === "1";
-  const gate = await (manage ? requireLeaveCeo(request) : requireLeaveUser(request));
+  const gate = await requireLeaveUser(request, "projects");
   if ("error" in gate) return gate.error;
+  if (!manage && !canAccessLeaveOnServer(gate.user)) {
+    return NextResponse.json({ error: "프로젝트에 접근할 권한이 없습니다." }, { status: 403 });
+  }
   const query = gate.admin
     .from("hub_projects")
     .select("id, code, name, type, status, note, sv_user_id, cd_user_id, sort_no")
@@ -41,12 +44,13 @@ export async function GET(request: NextRequest) {
     sv_name: p.sv_user_id ? names.get(String(p.sv_user_id)) ?? "" : "",
     cd_name: p.cd_user_id ? names.get(String(p.cd_user_id)) ?? "" : ""
   }));
-  return NextResponse.json({ projects, types: TYPES, statuses: STATUS });
+  const permissions = manage ? { canManage: await canManageLeaveProjects(gate.admin, gate.user) } : {};
+  return NextResponse.json({ projects, types: TYPES, statuses: STATUS, ...permissions });
 }
 
-/** 프로젝트 추가 (대표) */
+/** 로그인한 직원이 담당자 미지정 상태로 프로젝트를 추가한다. */
 export async function POST(request: NextRequest) {
-  const gate = await requireLeaveCeo(request);
+  const gate = await requireLeaveUser(request, "projects");
   if ("error" in gate) return gate.error;
   let b: Record<string, unknown>;
   try {
@@ -62,17 +66,14 @@ export async function POST(request: NextRequest) {
   if (!name) return NextResponse.json({ error: "프로젝트 이름을 적어 주세요." }, { status: 400 });
   if (!/^[BDRME]$/.test(typeCode)) return NextResponse.json({ error: "유형을 골라 주세요." }, { status: 400 });
   if (!STATUS.includes(status)) return NextResponse.json({ error: "상태를 골라 주세요." }, { status: 400 });
-  for (const id of [b.svUserId, b.cdUserId]) {
-    if (id != null && id !== "" && !isUuid(id)) return NextResponse.json({ error: "담당자를 다시 골라 주세요." }, { status: 400 });
-  }
   const args = {
     p_prefix: `A${year}${typeCode}`,
     p_name: name,
     p_type: PROJECT_TYPES[typeCode as keyof typeof PROJECT_TYPES],
     p_status: status,
     p_note: String(b.note ?? "").slice(0, 300) || null,
-    p_sv: b.svUserId || null,
-    p_cd: b.cdUserId || null
+    p_sv: null,
+    p_cd: null
   };
   let useRpc = true;
   for (let attempt = 0; attempt < 4; attempt++) {
@@ -106,8 +107,17 @@ export async function POST(request: NextRequest) {
   return NextResponse.json({ error: "다른 프로젝트가 동시에 등록됐습니다. 다시 시도해 주세요." }, { status: 409 });
 }
 
+async function requireProjectManager(request: NextRequest) {
+  const gate = await requireLeaveUser(request, "projects");
+  if ("error" in gate) return gate;
+  if (!await canManageLeaveProjects(gate.admin, gate.user)) {
+    return { error: NextResponse.json({ error: "대표이사만 수정하거나 삭제할 수 있습니다." }, { status: 403 }) };
+  }
+  return gate;
+}
+
 export async function DELETE(request: NextRequest) {
-  const gate = await requireLeaveCeo(request);
+  const gate = await requireProjectManager(request);
   if ("error" in gate) return gate.error;
   const id = request.nextUrl.searchParams.get("id");
   if (!isUuid(id)) return NextResponse.json({ error: "프로젝트를 다시 골라 주세요." }, { status: 400 });
@@ -143,7 +153,7 @@ export async function DELETE(request: NextRequest) {
 
 /** 프로젝트 고치기: 이름·Status·SV·CD·비고 (대표). 코드는 id 로 찾으므로 겹쳐도 안전하다. */
 export async function PATCH(request: NextRequest) {
-  const gate = await requireLeaveCeo(request);
+  const gate = await requireProjectManager(request);
   if ("error" in gate) return gate.error;
   let b: Record<string, unknown>;
   try {

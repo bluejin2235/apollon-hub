@@ -27,7 +27,7 @@ export default function LeaveLayout({ children }: { children: ReactNode }) {
       <PortalHeader userInfoLine={userInfoLine} onLogout={() => void signOutAndRedirectToLogin()} role={profile?.role} />
       <Frame className={wide ? "pt-14" : "mx-auto max-w-5xl px-4 pb-16 pt-20 sm:px-6"}>
         {/* 오픈 전 미리보기: 대상이 아니면 화면 자체를 보이지 않는다 (데이터는 서버 API 가 따로 막는다) */}
-        {profile && !guardedLedger && pathname !== "/leave/annual/rules" && !leaveAccess ? (
+        {profile && !projects && !guardedLedger && pathname !== "/leave/annual/rules" && !leaveAccess ? (
           <div className="space-y-2">
             <p className="text-sm text-slate-500">{representativePage ? "대표만 볼 수 있는 화면입니다." : "연차대장은 준비 중입니다."}</p>
             <Link className="text-sm underline" href="/leave/annual/rules">연차 규정</Link>

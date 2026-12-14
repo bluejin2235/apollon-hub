@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { canAccessLeave, LEAVE_DEFAULT_PREVIEW_EMAILS } from "./preview";
 import { getApiUser, getServiceSupabase } from "@/lib/auth/get-api-user";
+import { getProfileRole, isWebsiteTesterRole } from "@/lib/auth/website-tester";
+import { kstToday } from "./ledger-db";
 import { SICK_LEDGER_READER } from "./rules";
 
 /**
@@ -26,19 +28,36 @@ export function canAccessLeaveOnServer(user: User): boolean {
 
 export async function requireLeaveUser(
   request: NextRequest,
-  scope?: "ledger" | "ceo"
+  scope?: "ledger" | "ceo" | "projects"
 ): Promise<{ user: User; admin: SupabaseClient } | { error: NextResponse }> {
   const ledger = scope === "ledger";
   const user = await getApiUser(request);
+  if (scope === "projects" && (!user || user.is_anonymous)) {
+    return { error: NextResponse.json({ error: "로그인이 필요합니다." }, { status: 401 }) };
+  }
   if (!user) return { error: NextResponse.json({ error: ledger ? "로그인이 필요합니다." : "Unauthorized" }, { status: 401 }) };
-  const allowed = scope === "ceo" ? isLeavePreviewEmail(user.email) : canAccessLeaveOnServer(user);
+  const allowed = scope === "projects" || (scope === "ceo" ? isLeavePreviewEmail(user.email) : canAccessLeaveOnServer(user));
   if (!allowed && !ledger) return { error: NextResponse.json({ error: "Forbidden" }, { status: 403 }) };
   const admin = getServiceSupabase();
   if (!admin) return { error: NextResponse.json({ error: ledger ? "조회 서비스에 연결하지 못했습니다." : "Server configuration error" }, { status: 500 }) };
+  if (scope === "projects" && !(await isProjectStaff(admin, user.id))) {
+    return { error: NextResponse.json({ error: "프로젝트에 접근할 권한이 없습니다." }, { status: 403 }) };
+  }
   if (!allowed && !(await isSickLedgerReader(admin, user))) {
     return { error: NextResponse.json({ error: "볼 수 있는 권한이 없습니다." }, { status: 403 }) };
   }
   return { user, admin };
+}
+
+async function isProjectStaff(admin: SupabaseClient, userId: string): Promise<boolean> {
+  const role = await getProfileRole(admin, userId);
+  if (!role || isWebsiteTesterRole(role)) return false;
+
+  const { data: staff, error } = await admin.from("leave_staff").select("hire_date, leave_date")
+    .eq("user_id", userId).maybeSingle();
+  const today = kstToday();
+  return !error && !!staff?.hire_date && staff.hire_date <= today &&
+    (!staff.leave_date || staff.leave_date > today);
 }
 
 /** 직원 기초 자료의 이름 연결과 인사 정보가 일치하는 계정만 허용한다. */
@@ -60,6 +79,10 @@ export async function isLeaveCeo(admin: SupabaseClient, user: User): Promise<boo
   // 직원 표에서 직책이 「대표」로 확인될 때만 대표다. 표에 없거나 조회가 실패하면 대표가 아니다 (코덱스 검수 1).
   const { data, error } = await admin.from("leave_staff").select("position").eq("user_id", user.id).maybeSingle();
   return !error && !!data && data.position === "대표";
+}
+
+export async function canManageLeaveProjects(admin: SupabaseClient, user: User): Promise<boolean> {
+  return !user.is_anonymous && isLeavePreviewEmail(user.email) && await isLeaveCeo(admin, user);
 }
 
 /** 대표 전용 API 문. 일반 문(requireLeaveUser)을 통과한 뒤 대표인지 한 번 더 본다. */
