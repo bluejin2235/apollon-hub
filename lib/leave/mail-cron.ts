@@ -97,12 +97,12 @@ export async function runSickCert(admin: SupabaseClient) {
     if (!(await claimMail(admin, key))) continue;
     await batch.send([
       { email, name: p?.name },
-      "[연차대장] 병가 증명서를 올려 주세요",
-      "병가 증명서를 올려 주세요",
+      "[연차대장] 병가 사후 진단서를 올려 주세요",
+      "병가 사후 진단서를 올려 주세요",
       `${String(p?.name ?? "")} 님, ${String(r.start_on)}${r.end_on !== r.start_on ? ` ~ ${String(r.end_on)}` : ""} 병가가 끝났습니다`,
-      `<p style="font-size:14px;line-height:1.7;color:#5A5353;margin:0;">증명서(PDF · JPG · PNG, 10MB 이하)를 올려 주세요. 본인과 대표만 열람합니다. 최종 승인자 ${escapeHtml(reviewer?.name || "대표이사")} 님이 증명서를 확인하고 대면 상담합니다.</p>`,
+      `<p style="font-size:14px;line-height:1.7;color:#5A5353;margin:0;">사후 진단서(PDF · JPG · PNG, 10MB 이하)를 올려 주세요. 본인과 대표만 열람합니다. 최종 승인자 ${escapeHtml(reviewer?.name || "대표이사")} 님이 면담 결과와 사후 진단서를 확인한 뒤 최종 승인합니다.</p>`,
       "/leave/annual/history?" + new URLSearchParams({ id: String(r.id) }),
-      "증명서 올리기"
+      "사후 진단서 올리기"
     ], async (ok) => {
       if (ok) sent++;
       else await releaseMail(admin, key);

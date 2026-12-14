@@ -19,7 +19,7 @@ export function weekendApproval(row: WeekendRecord, projectSvId: string | null, 
     ? hasFirstReview && firstApprover && !row.report_first_approved_at ? "first" : "final"
     : null;
   const approverId = stage === "pre" ? preApprover : stage === "first" ? firstApprover : null;
-  const approverName = approverId ? names.get(approverId) || "프로젝트 에스브이" : "대표이사";
+  const approverName = approverId ? names.get(approverId) || "프로젝트 SV" : "대표이사";
   const stageLabel = stage === "pre" ? "사전 승인 대기" : stage === "first" ? "1차 승인 대기" : stage === "final" ? "최종 승인 대기" : null;
   const firstApprovalMissing = stage === "final" && !hasFirstReview && !!firstApprover;
   return { stage, stageLabel, approverId, approverName, projectSvId, hasFirstReview, firstApprovalMissing };

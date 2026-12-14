@@ -901,7 +901,7 @@ export function DoneView({ kind, startOn, endOn, cost, before, notion, mail, edi
           ) : null}
         </div>
       </section>
-      <div className="actions">
+      <div className="actions ledger-result-actions">
         <Link className="btn alt" href="/leave/annual">
           전사 연차대장
         </Link>

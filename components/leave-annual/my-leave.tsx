@@ -11,7 +11,8 @@ import { LeaveApplyButton, Mark, Title } from "./base";
 import { displayDays, leaveLabel, leaveResponse, shortPeriod, TimelineDate } from "./ledger-ui";
 import { useLegacyRecords } from "./legacy-views";
 import { MyLeaveDetail, type LeaveAction } from "./my-leave-detail";
-import { sickProgress, type MySick } from "./sick-views";
+import type { MySick } from "./sick-views";
+import { sickProgress } from "@/lib/leave/sick-progress";
 import { weekendApprovalStatus, type MyWeekend } from "./weekend-views";
 
 type OwnWeekend = MyWeekend & { change_requested?: boolean; change_reject_note?: string | null };
@@ -261,7 +262,7 @@ export function MyLeaveView({ data, reload, initialKind, initialItem }: { data: 
     const debitLabel = debitSources.length > 1
       ? debitSources.map(({ label, days }) => `${label} ${Number(days.toFixed(2))}`).join(" + ")
       : debit && (debit.carry > 0 ? "이월에서 차감" : "올해분에서 차감");
-    const sick = item.sick && sickProgress(item.sick, data.asOf);
+    const sick = item.sick && sickProgress({ startOn: item.sick.start_on, endOn: item.sick.end_on, hasCert: !!item.sick.cert_path, approved: !!item.sick.sick_approved_at }, data.asOf);
     const status = item.weekend ? (
       item.weekend.status === "approved" && item.startOn <= data.asOf ? ["근무 보고 대기", "tint"] :
       item.weekend.status === "reported" ? [weekendApprovalStatus(item.weekend) || "보고 승인 대기", "tint"] :

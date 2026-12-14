@@ -1,6 +1,7 @@
 "use client";
 
 // 병가 화면 (시안: Z:\13 Working\연차대장\UI설계\05_병가). 화면은 자료를 받아 그리기만 한다.
+import { SICK_STEPS, sickProgress } from "@/lib/leave/sick-progress";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ApplicationFooter, Calendar, Icon, Mark, Title, type CellView } from "./base";
@@ -30,13 +31,17 @@ const SICK_GUIDE = [
     other: "취업규칙상 무급이 원칙이나, 복리후생 차원에서 해당 기간 통상임금의 50% 지급",
   },
 ];
-const FlowSteps = ({ names, at }: { names: string[]; at: number }) => (
+const FlowSteps = ({ names, at, hasCert, approved }: { names: string[]; at: number; hasCert: boolean; approved: boolean }) => (
   <div className="steps sick-history-steps" aria-label="진행 단계">
-    {names.map((n, i) => (
-      <span key={n} className={i < at ? "done" : i === at ? "current" : ""} aria-current={i === at ? "step" : undefined}>
-        {i < at ? <Icon name="check" /> : null} {n}
-      </span>
-    ))}
+    {names.map((name, index) => {
+      const done = approved || (index === 0 && at > 0) || (index === 2 && hasCert);
+      const current = index === at && !done;
+      return (
+        <span key={name} className={done ? "done" : current ? "current" : undefined} aria-current={current ? "step" : undefined}>
+          {done ? <Icon name="check" /> : null} {name}
+        </span>
+      );
+    })}
   </div>
 );
 
@@ -92,7 +97,7 @@ export function SickFormView(p: {
   return (
     <>
       <ProcessCard kind="sick" />
-      <Title h="병가 사전 신청" />
+      <Title h="병가 신청" />
       <div className="sick-form">
         <form
           id="sick-application"
@@ -224,7 +229,7 @@ export function SickDoneView({ kind, startOn, endOn, days, reason }: { id: strin
           <p className="small muted">사유는 본인과 대표만 볼 수 있어요.</p>
         </div>
       </section>
-      <div className="actions">
+      <div className="actions ledger-result-actions">
         <Link className="btn alt" href="/leave/annual">
           전사 연차대장
         </Link>
@@ -248,17 +253,6 @@ export type MySick = {
   cert_path: string | null;
   sick_approved_at: string | null;
 };
-const STEP_NAMES = ["사전 신청", "병가 사용", "사후 진단서 올리기", "대표이사 면담", "최종 승인·일수 배분", "확정"];
-
-export function sickProgress(s: MySick, today: string) {
-  if (s.sick_approved_at) return { at: 5, status: "확정", tone: "good" };
-  // 면담과 최종 승인은 별도 상태 없이 최종 승인 시각으로 함께 기록한다.
-  if (s.cert_path) return { at: 3, status: "대표이사 면담·최종 승인 대기", tone: "tint" };
-  if (today < s.start_on) return { at: 0, status: "사전 신청 완료 · 병가 예정", tone: "tint" };
-  if (today <= s.end_on) return { at: 1, status: "병가 사용 중", tone: "tint" };
-  return { at: 2, status: "병가 사용 종료 · 사후 진단서 대기", tone: "warn" };
-}
-
 export function SickHistory({ items, today, onUpload, uploading, message, embedded }: { embedded?: boolean; items: MySick[]; today: string; onUpload: (id: string, file: File | undefined) => void; uploading: string | null; message: string | null }) {
   const [pick, setPick] = useState<string | null>(null);
   if (items.length === 0) return null;
@@ -271,7 +265,7 @@ export function SickHistory({ items, today, onUpload, uploading, message, embedd
         </p>
       ) : null}
       {items.map((s) => {
-        const { at, status, tone } = sickProgress(s, today);
+        const { at, status, tone } = sickProgress({ startOn: s.start_on, endOn: s.end_on, hasCert: !!s.cert_path, approved: !!s.sick_approved_at }, today);
         const canUpload = !s.sick_approved_at && s.end_on < today;
         const badge = <span className={"badge " + tone}>{status}</span>;
         return (
@@ -288,7 +282,7 @@ export function SickHistory({ items, today, onUpload, uploading, message, embedd
               {badge}
             </div>}
             {s.reason ? <p className="private-reason">사유 {s.reason}</p> : null}
-            <FlowSteps names={STEP_NAMES} at={at} />
+            <FlowSteps names={SICK_STEPS} at={at} hasCert={!!s.cert_path} approved={!!s.sick_approved_at} />
             {s.sick_approved_at ? (
               <p className="notice">
                 <Icon name="check" />

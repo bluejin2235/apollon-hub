@@ -1,5 +1,6 @@
 "use client";
 
+import { sickProgress } from "@/lib/leave/sick-progress";
 import { useSubmitLock } from "@/hooks/use-submit-lock";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
@@ -154,7 +155,7 @@ export default function ApplyPage() {
               <span className="w-24 text-xs">{LEAVE_TYPE_LABEL[r.leave_type]}</span>
               <span className="text-xs text-slate-600">{r.start_on}{r.end_on !== r.start_on ? ` ~ ${r.end_on}` : ""}</span>
               <b>{fmtDays(r.days)}일</b>
-              {r.leave_type.startsWith("sick") ? <span className="text-xs text-slate-500">{r.sick_approved_at ? `대표 승인: 연차 ${fmtDays(r.annual_days ?? 0)} + 병가 ${fmtDays(r.sick_days ?? 0)}` : r.cert_path ? "사후 진단서 올림 · 대표 확인·상담 대기" : r.end_on < today ? "사후 진단서를 올려 주세요" : "병가 진행 중 · 끝난 뒤 사후 진단서 올리기"}{r.reason ? ` · ${r.reason}` : ""}</span> : null}
+              {r.leave_type.startsWith("sick") ? <span className="text-xs text-slate-500">{r.sick_approved_at ? `대표 승인: 연차 ${fmtDays(r.annual_days ?? 0)} + 병가 ${fmtDays(r.sick_days ?? 0)}` : sickProgress({ startOn: r.start_on, endOn: r.end_on, hasCert: !!r.cert_path }, today).status}{r.reason ? ` · ${r.reason}` : ""}</span> : null}
               {r.leave_type.startsWith("sick") && r.status === "confirmed" && !r.sick_approved_at && r.end_on <= today ? <label className="cursor-pointer text-xs text-blue-600 underline">{r.cert_path ? "사후 진단서 다시 올리기" : "사후 진단서 올리기"}<input type="file" className="hidden" accept="application/pdf,image/jpeg,image/png" onChange={(e) => void uploadCert(r.id, e.target.files?.[0])} /></label> : null}
               <span className="text-xs text-slate-400">{r.status === "cancelled" ? "취소됨" : ""}</span>
               {r.status === "confirmed" && r.start_on >= today ? <button className="ml-auto text-xs text-rose-600 underline" disabled={pending} onClick={() => submit(r.id, async () => {
@@ -202,7 +203,7 @@ export default function ApplyPage() {
           <input type="date" className={input} value={sEnd} onChange={(e) => setSEnd(e.target.value)} />
           <input className={`${input} min-w-[12rem] flex-1`} placeholder="사유 (예: 수술, 입원)" value={sReason} onChange={(e) => setSReason(e.target.value)} />
           <button onClick={() => submit("sick", submitSick)} disabled={pending || !sStart || !sReason} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:bg-slate-300">{pendingAction === "sick" ? "보내는 중" : "등록"}</button>
-          <span className="w-full text-xs text-slate-500">신청 때는 사유와 예상 기간만 적습니다. 사후 진단서는 병가가 끝난 뒤 아래 내 신청 목록에서 올립니다 (본인과 대표만 열람). 사후 진단서를 확인하고 대면 상담한 뒤 대표가 최종 승인합니다.</span>
+          <span className="w-full text-xs text-slate-500">신청 때는 사유와 예상 기간만 적습니다. 사후 진단서는 병가가 끝난 뒤 아래 내 신청 목록에서 올립니다 (본인과 대표만 열람). 대표이사는 면담 결과와 사후 진단서를 확인한 뒤 최종 승인합니다.</span>
         </div>
       </section>
 

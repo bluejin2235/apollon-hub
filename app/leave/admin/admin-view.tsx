@@ -1,5 +1,6 @@
 "use client";
 
+import { sickProgress } from "@/lib/leave/sick-progress";
 import Link from "next/link";
 import { fetchWithTimeout } from "@/components/leave-annual/fetch-timeout";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -365,7 +366,8 @@ export default function LeaveAdminView() {
       </section>
 
       <section className="rounded-xl border border-slate-200 bg-white p-4">
-        <h2 className="text-sm font-bold">병가 최종 승인 (병가가 끝난 뒤 본인이 증명서를 올림 → 대표가 증명서 확인 · 대면 상담 → 연차 + 병가로 나눠 승인)</h2>
+        <h2 className="text-sm font-bold">병가 최종 승인</h2>
+        <p className="mt-2 text-xs text-slate-600">대표이사 면담 결과와 사후 진단서를 확인하고 병가·연차 일수를 확정하세요.</p>
         {sick.length === 0 ? <p className="mt-2 text-xs text-slate-400">등록된 병가가 없습니다.</p> : null}
         <ul className="mt-2 divide-y divide-slate-100 text-sm">
           {sick.map((x) => {
@@ -379,11 +381,11 @@ export default function LeaveAdminView() {
                 <span className="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto">
                   연차<input className={`${input} w-16`} value={v.a} onChange={(e) => setSplit({ ...split, [x.id]: { ...v, a: e.target.value } })} />
                   병가<input className={`${input} w-16`} value={v.s} onChange={(e) => setSplit({ ...split, [x.id]: { ...v, s: e.target.value } })} />
-                  {x.hasCert ? <button onClick={() => void viewCert(x.id)} className="rounded-lg border border-slate-300 px-3 py-2 text-xs min-h-11">증명서 보기</button> : <span className="text-xs text-amber-700">증명서 없음</span>}
+                  {x.hasCert ? <button onClick={() => void viewCert(x.id)} className="whitespace-nowrap rounded-lg border border-slate-300 px-3 py-2 text-xs min-h-11">사후 진단서 보기</button> : <span className="text-xs text-amber-700">증명서 없음</span>}
                   <button onClick={() => void saveSplit(x)} disabled={!x.hasCert} className="min-h-11 rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white disabled:bg-slate-300">{x.sick_approved_at ? "수정 저장" : "최종 승인"}</button>
                 </span>
                 <span className="w-full text-xs text-slate-400">
-                  {x.sick_approved_at ? `승인함: 연차 ${fmtDays(x.annual_days ?? 0)} + 병가 ${fmtDays(x.sick_days ?? 0)}` : x.hasCert ? "증명서가 올라왔습니다 · 확인 대기" : "증명서 첨부 대기"}
+                  {x.sick_approved_at ? `승인함: 연차 ${fmtDays(x.annual_days ?? 0)} + 병가 ${fmtDays(x.sick_days ?? 0)}` : sickProgress({ startOn: x.start_on, endOn: x.end_on, hasCert: x.hasCert }, new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" })).status}
                   {x.leave_type === "sick_other" ? ` · 올해 비업무 병가 합 ${x.yearSickDays}일 / 한도 ${limit}일` : ""}
                 </span>
               </li>

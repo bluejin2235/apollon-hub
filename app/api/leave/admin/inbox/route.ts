@@ -1,14 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { canReviewWeekend, loadWeekendApprovals } from "@/lib/leave/weekend-approver";
 import { canManageLeaveProjects, isLeaveCeo, requireLeaveCeo, requireLeaveUser } from "@/lib/leave/access";
-import { isMissingLeaveColumn, kstToday, loadLeaveProjectLabels } from "@/lib/leave/ledger-db";
+import { isMissingLeaveColumn, kstToday, loadLeaveProjectLabels, loadLedger } from "@/lib/leave/ledger-db";
 import { changeRequestUnavailable } from "@/lib/leave/edit";
 import { accumulatedSickDays, exceedsSickYearLimit, loadSickYear } from "@/lib/leave/sick-limit";
 import { nameMap } from "@/lib/leave/names";
 import { congratsReason } from "@/lib/leave/congrats";
 
 import { createNotionEvent, mailConfirmed } from "@/lib/leave/request-confirmation";
-import { sendLeaveRejectionMail } from "@/lib/leave/mail";
+import { isLeaveMailPreview, sendLeaveRejectionMail } from "@/lib/leave/mail";
 import { findLeaveOverlap } from "@/lib/leave/request-overlap";
 import { recalcCarryAfter } from "@/lib/leave/carry";
 
@@ -174,6 +174,14 @@ export async function GET(request: NextRequest) {
   } catch {
     return NextResponse.json({ error: "병가 누적 일수를 확인하지 못했습니다." }, { status: 500 });
   }
+  const today = kstToday();
+  const negativeItems = await Promise.all((negative.data ?? []).map(async (row) => {
+    const ledger = await loadLedger(a, row.user_id, today, {
+      extraUses: [{ id: row.id, date: row.start_on, days: Number(row.days) }]
+    }).catch(() => null);
+    const negativeDays = ledger ? Math.max(0, ledger.debt - (ledger.debtBase ?? 0)) : null;
+    return { ...row, negativeDays };
+  }));
   const reqIds = (ch.data ?? []).flatMap((c) => c.request_id ? [String(c.request_id)] : []);
   const weekendIds = (ch.data ?? []).flatMap((c) => c.weekend_id ? [String(c.weekend_id)] : []);
   const orig = reqIds.length ? await a.from("leave_requests").select("id, leave_type, start_on, end_on, days").in("id", reqIds) : { data: [] as { id: string; leave_type: string; start_on: string; end_on: string; days: number }[] };
@@ -187,7 +195,7 @@ export async function GET(request: NextRequest) {
   const who = new Map((staff.data ?? []).map((s) => [String(s.user_id), [s.dept, s.position].filter(Boolean).join(" ")]));
   const person = (id: unknown) => ({ name: names.get(String(id)) ?? "", title: who.get(String(id)) ?? "" });
   return NextResponse.json({
-    negative: (negative.data ?? []).map((r) => ({ id: r.id, ...person(r.user_id), startOn: r.start_on, endOn: r.end_on, leaveType: r.leave_type, days: r.days, reason: "급여 공제 동의" })),
+    negative: negativeItems.map((r) => ({ id: r.id, ...person(r.user_id), startOn: r.start_on, endOn: r.end_on, leaveType: r.leave_type, days: r.days, negativeDays: r.negativeDays, reason: "급여 공제 동의" })),
     birthday: (bd.data ?? []).map((r) => ({ id: r.id, ...person(r.user_id), startOn: r.start_on, days: r.days, reason: r.reason ?? "" })),
     sick: (sick.data ?? []).map((r) => ({ id: r.id, ...person(r.user_id), leaveType: r.leave_type, startOn: r.start_on, endOn: r.end_on, days: r.days, reason: r.reason ?? "", hasCert: !!r.cert_path, overLimit: overLimit.has(r.id) })),
     congrats: (congrats.data ?? []).map((r) => ({ id: r.id, ...person(r.user_id), startOn: r.start_on, endOn: r.end_on, days: r.days, reason: congratsReason(r.congrats_kind, r.reason) })),
@@ -235,12 +243,12 @@ export async function POST(request: NextRequest) {
   if (error) return NextResponse.json({ error: "처리 결과를 저장하지 못했습니다." }, { status: 500 });
   if (!changed) return NextResponse.json({ error: "이미 처리되었거나 수정된 신청입니다." }, { status: 409 });
   if (!approve) {
-    await sendLeaveRejectionMail(admin, row.user_id, id, row.leave_type, row.start_on, note).catch(() => undefined);
-    return NextResponse.json({ ok: true, status });
+    const mailSent = await sendLeaveRejectionMail(admin, row.user_id, id, row.leave_type, row.start_on, note).catch(() => false);
+    return NextResponse.json({ ok: true, status, mailPreview: isLeaveMailPreview(), mailSent });
   }
   const today = kstToday();
   if (row.start_on < today.slice(0, 4) + "-01-01") await recalcCarryAfter(admin, row.user_id, row.start_on, today);
   const notion = await createNotionEvent(admin, row.user_id, null, row.leave_type, row.start_on, row.end_on, id);
-  await mailConfirmed(admin, row.user_id, id, row.leave_type, row.start_on, row.end_on, Number(row.days), false, notion, true);
-  return NextResponse.json({ ok: true, status, notion });
+  const mailSent = await mailConfirmed(admin, row.user_id, id, row.leave_type, row.start_on, row.end_on, Number(row.days), false, notion, true);
+  return NextResponse.json({ ok: true, status, notion, mailPreview: isLeaveMailPreview(), mailSent });
 }

@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useState } from "react";
 import { LeaveApplyButton, Title, useAnnual, useCrumb } from "./base";
-import { RulesLink } from "./ledger-ui";
 import { OverviewView } from "./views";
 import { SickLedger, WeekendLedger } from "./ledger-tabs";
 import "./ledger-tabs.css";
@@ -30,10 +29,7 @@ export function AnnualLedger({ tab, canSeeSick, kind }: { tab: LedgerTab; canSee
   return (
     <div className="overview">
       <Title h="전사 연차대장" right={tab === "calendar" ? (
-        <div className="actions ledger-controls">
-          <LeaveApplyButton remaining={data.balance.remaining} />
-          <RulesLink />
-        </div>
+        <LeaveApplyButton remaining={data.balance.remaining} />
       ) : undefined} />
       <LedgerTabs tab={tab} canSeeSick={canSeeSick} />
       {tab === "calendar" ? (

@@ -161,15 +161,23 @@ export function Shell({ active, data, crumb, children }: { active: NavKey | null
   const resetMenu = () => setMenuVisit((visit) => visit + 1);
   const [inboxCount, setInboxCount] = useState(0);
   useEffect(() => {
-    if (typeof window === "undefined" || window.location.pathname.startsWith("/leave-preview")) return;
-    const controller = new AbortController();
-    void (async () => {
-      const d = await fetchReadJson<{ count: number }>("/api/leave/admin/inbox?scope=count", { credentials: "same-origin", signal: controller.signal }).catch(() => null);
-      if (controller.signal.aborted) return;
-      setCanUseInbox(!!d);
-      setInboxCount(d?.count ?? 0);
-    })();
-    return () => controller.abort();
+    if (window.location.pathname.startsWith("/leave-preview")) return;
+    let controller: AbortController | undefined;
+    const refresh = async () => {
+      controller?.abort();
+      const current = new AbortController();
+      controller = current;
+      const result = await fetchReadJson<{ count: number }>("/api/leave/admin/inbox?scope=count", { credentials: "same-origin", signal: current.signal, cache: "no-store" }).catch(() => null);
+      if (current.signal.aborted || !result) return;
+      setCanUseInbox(true);
+      setInboxCount(result.count);
+    };
+    void refresh();
+    window.addEventListener("leave-inbox-updated", refresh);
+    return () => {
+      controller?.abort();
+      window.removeEventListener("leave-inbox-updated", refresh);
+    };
   }, [active]);
   return (
     <div className="shell">
@@ -179,7 +187,7 @@ export function Shell({ active, data, crumb, children }: { active: NavKey | null
           { href: "/leave/annual", label: "전사 연차대장", icon: <Icon name="overview" /> },
           { href: "/leave/annual/new", label: "연차 신청", icon: <Icon name="plus" /> },
           { href: "/leave/annual/history", label: "내 연차", icon: <Icon name="list" /> },
-          ...(canUseInbox ? [{ href: "/leave/annual/inbox", label: inboxCount > 0 ? `승인함 ${inboxCount}` : "승인함", icon: <Icon name="inbox" /> }] : []),
+          ...(canUseInbox ? [{ href: "/leave/annual/inbox", label: inboxCount > 0 ? `승인함 ${inboxCount}건` : "승인함", icon: <Icon name="inbox" /> }] : []),
           { href: "/leave/annual/rules", label: "연차 규정", icon: <Icon name="file" /> }
         ]}
       />

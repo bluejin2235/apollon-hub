@@ -3,7 +3,6 @@
 import { fetchWithTimeout } from "@/components/leave-annual/fetch-timeout";
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { KIND_TEXT, dateShort, fmt } from "@/lib/leave/annual";
-import Link from "next/link";
 
 const LABELS: Record<string, string> = {
   ...KIND_TEXT, annual: "연차", half: "반차", sick: "병가", sick_work: "업무상 병가",
@@ -53,10 +52,6 @@ export function LedgerDialog({ title, children, onClose, drawer, compact, wide, 
       <div className="stack ledger-dialog-body">{children}</div>
     </dialog>
   );
-}
-
-export function RulesLink() {
-  return <Link className="btn alt" href="/leave/annual/rules">연차 규정</Link>;
 }
 
 export async function leaveResponse<T>(url: string, init?: RequestInit): Promise<T> {

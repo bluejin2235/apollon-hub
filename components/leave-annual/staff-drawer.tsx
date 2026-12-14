@@ -21,7 +21,7 @@ export function StaffDrawer({ person, current, year, onClose }: {
       const { url } = await leaveResponse<{ url: string }>("/api/leave/sick-cert?" + new URLSearchParams({ id }));
       window.open(url, "_blank", "noopener");
     } catch {
-      setError("증명서를 열지 못했습니다.");
+      setError("사후 진단서를 열지 못했습니다.");
     }
   }
   const { record, retry } = useLegacyRecords<LegacyResponse | PublicLegacyResponse>(person.userId);
@@ -63,7 +63,7 @@ export function StaffDrawer({ person, current, year, onClose }: {
                 <h3>{item.kind === "off" ? "휴무" : leaveLabel(item.kind)}</h3>
                 <div><p>{shortPeriod(item.startOn, item.endOn)}</p>{item.days != null ? <strong>{fmt(item.days)}</strong> : null}</div>
                 {"title" in item && item.title ? <p>{item.title}</p> : null}
-                {"certificateRequestId" in item && item.certificateRequestId ? <button type="button" className="text-link" onClick={() => void openCertificate(item.certificateRequestId)}>증명서 보기</button> : null}
+                {"certificateRequestId" in item && item.certificateRequestId ? <button type="button" className="text-link ledger-nowrap" onClick={() => void openCertificate(item.certificateRequestId)}>사후 진단서 보기</button> : null}
                 {"note" in item && item.note ? <p className="small muted">{item.note}</p> : null}
               </article>
             </li>

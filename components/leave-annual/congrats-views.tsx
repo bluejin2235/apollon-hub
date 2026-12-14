@@ -328,7 +328,7 @@ export function CongratsDoneView({ row, startOn, endOn, days, notion, mail }: { 
           </dl>
         </div>
       </section>
-      <div className="actions">
+      <div className="actions ledger-result-actions">
         <Link className="btn alt" href="/leave/annual">
           전사 연차대장
         </Link>

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireLeaveCeo } from "@/lib/leave/access";
 import { getCalendarSink } from "@/lib/leave/notion-sink";
-import { sendBirthdayDecisionMail } from "@/lib/leave/mail";
+import { isLeaveMailPreview, sendBirthdayDecisionMail } from "@/lib/leave/mail";
 import { LEAVE_TYPE_LABEL } from "@/lib/leave/rules";
 
 export const runtime = "nodejs";
@@ -54,6 +54,6 @@ export async function POST(request: NextRequest) {
       notion = "failed";
     }
   }
-  await sendBirthdayDecisionMail(gate.admin, String(cur.user_id), id, String(cur.start_on), approve, note, notion).catch(() => undefined);
-  return NextResponse.json({ ok: true, status: approve ? "confirmed" : "rejected", notion });
+  const mailSent = await sendBirthdayDecisionMail(gate.admin, String(cur.user_id), id, String(cur.start_on), approve, note, notion).catch(() => false);
+  return NextResponse.json({ ok: true, status: approve ? "confirmed" : "rejected", notion, mailPreview: isLeaveMailPreview(), mailSent });
 }

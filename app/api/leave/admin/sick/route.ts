@@ -3,7 +3,7 @@ import { canReadSickLedger, requireLeaveCeo, requireLeaveUser } from "@/lib/leav
 import { getCalendarSink } from "@/lib/leave/notion-sink";
 import { nameMap } from "@/lib/leave/names";
 import { certObjectExists } from "@/lib/leave/cert";
-import { sendLeaveRejectionMail, sendOwnLeaveStatusMail } from "@/lib/leave/mail";
+import { isLeaveMailPreview, sendLeaveRejectionMail, sendOwnLeaveStatusMail } from "@/lib/leave/mail";
 
 export const runtime = "nodejs";
 const SICK_YEAR_LIMIT = 60; // 비업무 병가 연 통합 60일 (31 인사팀 가정: 넘으면 경고만)
@@ -60,8 +60,8 @@ export async function PATCH(request: NextRequest) {
     if (!data) return NextResponse.json({ error: "이미 처리된 신청입니다." }, { status: 409 });
     const sink = getCalendarSink();
     if (sink.mode === "notion" && r.notion_page_id) await sink.cancel(String(r.notion_page_id)).catch(() => undefined);
-    await sendLeaveRejectionMail(gate.admin, r.user_id, id, r.leave_type, r.start_on, note).catch(() => undefined);
-    return NextResponse.json({ ok: true, status: "rejected" });
+    const mailSent = await sendLeaveRejectionMail(gate.admin, r.user_id, id, r.leave_type, r.start_on, note).catch(() => false);
+    return NextResponse.json({ ok: true, status: "rejected", mailPreview: isLeaveMailPreview(), mailSent });
   }
   if (!r.cert_path) return NextResponse.json({ error: "사후 진단서가 아직 올라오지 않았습니다. 병가가 끝난 뒤 본인이 사후 진단서를 올려야 승인할 수 있습니다.", code: "cert_required" }, { status: 400 });
   if (!(await certObjectExists(gate.admin, String(r.cert_path)))) return NextResponse.json({ error: "올라온 사후 진단서 파일을 열 수 없습니다. 본인이 다시 올려야 승인할 수 있습니다.", code: "cert_missing" }, { status: 400 });
@@ -105,8 +105,6 @@ export async function PATCH(request: NextRequest) {
       notion = "failed";
     }
   }
-  if (!r.sick_approved_at) {
-    await sendOwnLeaveStatusMail(gate.admin, String(r.user_id), id, String(r.leave_type), String(r.start_on), String(r.end_on), "최종 승인").catch(() => false);
-  }
-  return NextResponse.json({ ok: true, annualDays: annual, sickDays: sick, payRatio: ratio, yearSickDays: yearSick, warnLimit, notion });
+  const mailSent = !r.sick_approved_at && await sendOwnLeaveStatusMail(gate.admin, String(r.user_id), id, String(r.leave_type), String(r.start_on), String(r.end_on), "대표이사 최종 승인").catch(() => false);
+  return NextResponse.json({ ok: true, annualDays: annual, sickDays: sick, payRatio: ratio, yearSickDays: yearSick, warnLimit, notion, mailPreview: isLeaveMailPreview(), mailSent });
 }

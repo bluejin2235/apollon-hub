@@ -6,7 +6,7 @@ import { isMissingLeaveColumn, kstToday } from "@/lib/leave/ledger-db";
 import { refreshDaysForHours, refreshExpiresOn } from "@/lib/leave/calc";
 import { completeWeekend } from "@/lib/leave/rules";
 import { canReviewWeekend, loadWeekendApprovals } from "@/lib/leave/weekend-approver";
-import { notifyWeekendReportReview, claimMail, sendWeekendDecisionMail, sendWeekendReportResultMail } from "@/lib/leave/mail";
+import { isLeaveMailPreview, notifyWeekendReportReview, claimMail, sendWeekendDecisionMail, sendWeekendReportResultMail } from "@/lib/leave/mail";
 
 export const runtime = "nodejs";
 type Ctx = { params: Promise<{ id: string }> };
@@ -56,10 +56,9 @@ export async function POST(request: NextRequest, ctx: Ctx) {
     const { data: decided, error } = await pendingRequest.select("id").maybeSingle();
     if (error) return NextResponse.json({ error: "저장하지 못했습니다." }, { status: 500 });
     if (!decided) return NextResponse.json({ error: "이미 처리된 신청입니다." }, { status: 409 });
-    if (await claimMail(admin, `wk:${id}:${approved ? "approve" : "reject"}`)) {
-      await sendWeekendDecisionMail(admin, mailRow, approved, approved ? null : note, me).catch(() => undefined);
-    }
-    return NextResponse.json({ ok: true, status });
+    const mailSent = await claimMail(admin, `wk:${id}:${approved ? "approve" : "reject"}`) &&
+      await sendWeekendDecisionMail(admin, mailRow, approved, approved ? null : note, me).catch(() => false);
+    return NextResponse.json({ ok: true, status, mailPreview: isLeaveMailPreview(), mailSent });
   }
 
   if (first || final) {
@@ -80,8 +79,8 @@ export async function POST(request: NextRequest, ctx: Ctx) {
       const result = await pendingReport({ report_first_approved_at: now });
       if (result.error) return NextResponse.json({ error: "1차 승인 결과를 저장하지 못했습니다." }, { status: 500 });
       if (!result.data) return NextResponse.json({ error: "이미 처리되었거나 변경된 보고입니다." }, { status: 409 });
-      await notifyWeekendReportReview(admin, { ...mailRow, report_first_approved_at: now }).catch(() => undefined);
-      return NextResponse.json({ ok: true, status: "reported" });
+      const mailSent = await notifyWeekendReportReview(admin, { ...mailRow, report_first_approved_at: now }).catch(() => false);
+      return NextResponse.json({ ok: true, status: "reported", mailPreview: isLeaveMailPreview(), mailSent });
     }
     if (action === "reject_report" || action === "reject_first_report") {
       const result = await pendingReport({
@@ -90,8 +89,8 @@ export async function POST(request: NextRequest, ctx: Ctx) {
       });
       if (result.error) return NextResponse.json({ error: "반려 결과를 저장하지 못했습니다." }, { status: 500 });
       if (!result.data) return NextResponse.json({ error: "이미 처리되었거나 변경된 보고입니다." }, { status: 409 });
-      await sendWeekendReportResultMail(admin, mailRow, false, note).catch(() => undefined);
-      return NextResponse.json({ ok: true, status: "approved" });
+      const mailSent = await sendWeekendReportResultMail(admin, mailRow, false, note).catch(() => false);
+      return NextResponse.json({ ok: true, status: "approved", mailPreview: isLeaveMailPreview(), mailSent });
     }
     const reportedHours = Number(w.hours ?? 0);
     const requestedHours = body.recognizedHours === undefined ? reportedHours : body.recognizedHours;
@@ -127,9 +126,10 @@ export async function POST(request: NextRequest, ctx: Ctx) {
         notion = "failed";
       }
     }
-    if (await claimMail(admin, `wk:${id}:done`)) await sendWeekendReportResultMail(admin, { ...mailRow, hours: reportedHours, recognized_hours: recognizedHours, refresh_days: refreshDays, expires_on: expiresOn }, true, null).catch(() => undefined);
+    const mailSent = await claimMail(admin, `wk:${id}:done`) &&
+      await sendWeekendReportResultMail(admin, { ...mailRow, hours: reportedHours, recognized_hours: recognizedHours, refresh_days: refreshDays, expires_on: expiresOn }, true, null).catch(() => false);
     return NextResponse.json({
-      ok: true, status: "done", recognizedHours, refreshDays, expiresOn, notion,
+      ok: true, status: "done", recognizedHours, refreshDays, expiresOn, notion, mailPreview: isLeaveMailPreview(), mailSent,
       ...(approval?.firstApprovalMissing ? { warning: "1차 승인 기록 없음" } : {})
     });
   }

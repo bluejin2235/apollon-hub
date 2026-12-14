@@ -33,7 +33,7 @@ type LinkedItem = {
   recognizedHours?: number | null;
   expiresOn?: string | null; annualDays?: number | null; sickDays?: number | null;
 };
-const STATUS: Record<string, string> = { confirmed: "확정", cancelled: "취소", requested: "승인 대기", approved: "승인", rejected: "반려", reported: "보고 완료", done: "처리 완료", open: "처리 대기", changed: "날짜 변경 완료", report_rejected: "보고 반려", sick_approved: "병가 최종 승인" };
+const STATUS: Record<string, string> = { confirmed: "확정", cancelled: "취소", requested: "승인 대기", approved: "승인", rejected: "반려", reported: "보고 완료", done: "처리 완료", open: "처리 대기", changed: "날짜 변경 완료", report_rejected: "보고 반려", sick_approved: "대표이사 최종 승인" };
 
 function Inner({ linkedId, linkedTab }: { linkedId: string; linkedTab: string }) {
   const { data } = useAnnual();
@@ -134,12 +134,24 @@ function Inner({ linkedId, linkedTab }: { linkedId: string; linkedTab: string })
   async function run(fn: () => Promise<Done | string>) {
     setBusy(true);
     setError(null);
-    const r = await fn();
-    setBusy(false);
-    if (typeof r === "string") return setError(r);
-    setDone(r);
+    try {
+      const result = await fn();
+      if (typeof result === "string") return setError(result);
+      setDone(result);
+      window.dispatchEvent(new Event("leave-inbox-updated"));
+    } catch {
+      setError("처리 결과를 확인하지 못했습니다. 승인함을 다시 확인해 주세요.");
+    } finally {
+      setBusy(false);
+    }
   }
-  const mailStep = { h: "본인에게 결과 메일", s: "연차대장 오픈 뒤 발송 · 미리보기 단계", ok: false };
+  const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" });
+  const mailStep = (result: Record<string, unknown>, h = "본인에게 결과 메일") => ({
+    h,
+    s: result.mailSent ? (result.mailPreview ? "발송됨 (미리보기: 시험 주소)" : "발송됨")
+      : result.mailPreview ? "시험 주소로 발송하지 못했습니다" : "발송되지 않음",
+    ok: result.mailSent === true
+  });
 
   /* ---------- 화면 ---------- */
   if (done) return <InboxDoneView {...done} onBack={back} />;
@@ -153,7 +165,7 @@ function Inner({ linkedId, linkedTab }: { linkedId: string; linkedTab: string })
           const r = await call(negative ? "/api/leave/admin/inbox" : "/api/leave/birthday/decide", { method: "POST", body: JSON.stringify({ id: item.id, action: approve ? "approve" : "reject", note }) });
           if (!r.ok) return String(r.d.error ?? "처리하지 못했습니다");
           const notionStatus = r.d.notion === "created" ? "등록됨" : r.d.notion === "skipped" ? "노션 등록은 오픈 뒤" : "노션 등록에 실패했습니다. 대표에게 알려 주세요.";
-          return { rejected: !approve, title: (negative ? "마이너스 신청을" : "생일 반차를") + (approve ? " 승인했어요" : " 반려했어요"), sub: `${item.name} 님의 신청을 처리했습니다.`, steps: [{ h: approve ? "승인 처리" : "반려 처리", s: "처리됨", ok: true }, ...(approve ? [{ h: "노션 통합 캘린더 등록", s: notionStatus, ok: r.d.notion === "created" }] : []), mailStep] };
+          return { rejected: !approve, title: (negative ? "마이너스 신청을" : "생일 반차를") + (approve ? " 승인했어요" : " 반려했어요"), sub: `${item.name} 님의 신청을 처리했습니다.`, steps: [{ h: approve ? "승인 처리" : "반려 처리", s: "처리됨", ok: true }, ...(approve ? [{ h: "노션 통합 캘린더 등록", s: notionStatus, ok: r.d.notion === "created" }] : []), mailStep(r.d)] };
         });
       return <BirthdayReviewView item={item} note={note} onNote={setNote} busy={busy} error={error} onApprove={() => decide(true)} onReject={() => decide(false)} onBack={back} />;
     }
@@ -164,12 +176,13 @@ function Inner({ linkedId, linkedTab }: { linkedId: string; linkedTab: string })
       return (
         <SickReviewView
           item={item}
+          today={today}
           note={note}
           onNote={setNote}
           onReject={() => void run(async () => {
             const r = await call("/api/leave/admin/sick", { method: "PATCH", body: JSON.stringify({ id: item.id, action: "reject", note }) });
             if (!r.ok) return String(r.d.error ?? "반려하지 못했습니다.");
-            return { rejected: true, title: "병가 사전 신청을 반려했어요", sub: item.name, steps: [{ h: "반려 처리", s: "처리됨", ok: true }, mailStep] };
+            return { rejected: true, title: "병가 신청을 반려했어요", sub: item.name, steps: [{ h: "반려 처리", s: "처리됨", ok: true }, mailStep(r.d)] };
           })}
           sickDays={sickDays}
           onSick={setSickDays}
@@ -191,7 +204,7 @@ function Inner({ linkedId, linkedTab }: { linkedId: string; linkedTab: string })
               const r = await call("/api/leave/admin/sick", { method: "PATCH", body: JSON.stringify({ id: item.id, annualDays: Number(annualDays), sickDays: Number(sickDays) }) });
               if (!r.ok) return String(r.d.error ?? "처리하지 못했습니다");
               const notionStatus = r.d.notion === "updated" ? "반영됨" : r.d.notion === "skipped" ? "노션 등록은 오픈 뒤" : "노션 등록에 실패했습니다. 대표에게 알려 주세요.";
-              return { rejected: false, title: "병가를 최종 승인했어요", sub: `${item.name} 님 · 병가 ${sickDays}일 + 연차 ${annualDays}일`, steps: [{ h: "최종 승인", s: "처리됨", ok: true }, { h: "연차대장 반영", s: "반영됨", ok: true }, { h: "노션 통합 캘린더", s: notionStatus, ok: r.d.notion === "updated" }, mailStep] };
+              return { rejected: false, title: "병가를 최종 승인했어요", sub: `${item.name} 님 · 병가 ${sickDays}일 + 연차 ${annualDays}일`, steps: [{ h: "최종 승인", s: "처리됨", ok: true }, { h: "연차대장 반영", s: "반영됨", ok: true }, { h: "노션 통합 캘린더", s: notionStatus, ok: r.d.notion === "updated" }, mailStep(r.d)] };
             })
           }
           onBack={back}
@@ -211,7 +224,7 @@ function Inner({ linkedId, linkedTab }: { linkedId: string; linkedTab: string })
           const r = await call(`/api/leave/weekend/${item.id}`, { method: "POST", body: JSON.stringify({ action, note: approve ? "" : note, recognizedHours }) });
           if (!r.ok) return String(r.d.error ?? "처리하지 못했습니다");
           const recognition = rep && approve && !first ? [{ h: `인정 ${r.d.recognizedHours}시간`, s: `리프레시 ${fmt(Number(r.d.refreshDays))}`, ok: true }] : [];
-          return { rejected: !approve, title: `${rep ? "휴일 근무 보고를" : "휴일 근무 신청을"} ${approve ? "승인" : "반려"}했어요`, sub: `${item.name} 님 · ${item.project}`, steps: [{ h: approve ? "승인 처리" : "반려 처리", s: "처리됨", ok: true }, ...recognition, { h: rep && first && approve ? "대표이사 최종 승인 요청" : rep ? "본인에게 결과 메일" : "신청자와 담당자에게 결과 메일", s: "발송 대기 · 연차대장 오픈 뒤 발송", ok: false }] };
+          return { rejected: !approve, title: `${rep ? "휴일 근무 보고를" : "휴일 근무 신청을"} ${approve ? "승인" : "반려"}했어요`, sub: `${item.name} 님 · ${item.project}`, steps: [{ h: approve ? "승인 처리" : "반려 처리", s: "처리됨", ok: true }, ...recognition, mailStep(r.d, rep && first && approve ? "대표이사 최종 승인 요청" : rep ? "본인에게 결과 메일" : "신청자와 담당자에게 결과 메일")] };
         });
       const previousRejectNote = rep && linkedTab === tab && open === linkedId ? linkedItem?.previousReportRejectNote : null;
       return (
@@ -248,7 +261,7 @@ function Inner({ linkedId, linkedTab }: { linkedId: string; linkedTab: string })
           if (!c.ok) return String(c.d.error ?? "요청을 닫지 못했습니다");
           const kind = weekend ? "휴일 근무" : item.leaveType === "birthday_half" ? "생일 반차" : "연차";
           const t = method === "change" ? `${kind} 날짜를 바꿨어요` : method === "cancel" ? `${kind}를 취소했어요` : "수정 요청을 반려했어요";
-          return { rejected: method === "reject", title: t, sub: `${item.name} 님의 지난 ${kind} 수정 요청을 처리했습니다.`, steps: [{ h: method === "change" ? "날짜 변경" : method === "cancel" ? "취소 처리" : "반려 처리", s: "처리됨", ok: true }, mailStep] };
+          return { rejected: method === "reject", title: t, sub: `${item.name} 님의 지난 ${kind} 수정 요청을 처리했습니다.`, steps: [{ h: method === "change" ? "날짜 변경" : method === "cancel" ? "취소 처리" : "반려 처리", s: "처리됨", ok: true }, mailStep(c.d)] };
         });
       return <ChangeReviewView item={item} data={data} method={method} onMethod={setMethod} ym={cur as [number, number]} onMonth={(y, m) => setYm([y, m])} newDate={newDate} onPick={setNewDate} note={note} onNote={setNote} busy={busy} error={error} onSubmit={submit} onBack={back} />;
     }
@@ -279,7 +292,7 @@ function Inner({ linkedId, linkedTab }: { linkedId: string; linkedTab: string })
       </dl> : loadFailed ? <div className="row ledger-controls"><p role="alert">항목을 불러오지 못했습니다.</p><button className="btn alt" type="button" onClick={() => void load()}>다시 불러오기</button></div> : <p role="status">항목을 찾지 못했습니다.</p>}
     </section>
   );
-  return <InboxListView data={inbox} weekendOnly={weekendOnly} loadFailed={loadFailed} onRetry={() => void load()} tab={tab} onTab={(t) => (setTab(t), reset())} onOpen={pick} />;
+  return <InboxListView data={inbox} today={today} weekendOnly={weekendOnly} loadFailed={loadFailed} onRetry={() => void load()} tab={tab} onTab={(t) => (setTab(t), reset())} onOpen={pick} />;
 }
 
 function linkedPendingItem(inbox: InboxData, tab: InboxTab | undefined, id: string) {

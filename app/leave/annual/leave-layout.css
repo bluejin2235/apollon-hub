@@ -131,3 +131,12 @@
 .lv :is(.btn, .field, .review .input, .text-link.back) { min-height: 44px; min-width: 44px; }
 .lv .text-link.back { display: inline-flex; align-items: center; }
 .lv label:has(> input:is([type="radio"], [type="checkbox"])) { min-height: 44px; min-width: 44px; }
+
+.lv .actions { align-items: center; }
+.lv .notice + .history-tabs { margin-top: 16px; }
+.lv .ledger-result-actions { gap: 12px; margin-top: 16px; }
+.lv :is(.ledger-result-actions .btn, .ledger-nowrap) { white-space: nowrap; }
+.lv .ledger-nowrap { flex: none; }
+.lv .review .rule > .row { flex: 1 1 180px; }
+.lv .review :is(.between, .row):has(.badge) { flex-wrap: wrap; }
+.lv .review .badge, .lv .queue-row .badge { white-space: normal; width: fit-content; }

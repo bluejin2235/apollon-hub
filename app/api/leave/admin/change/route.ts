@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireLeaveCeo } from "@/lib/leave/access";
-import { sendChangeResultMail } from "@/lib/leave/mail";
+import { isLeaveMailPreview, sendChangeResultMail } from "@/lib/leave/mail";
 import { activeLeaveStatus, activeWeekendStatus, validLeaveDate } from "@/lib/leave/edit";
 import { changeWeekend } from "@/lib/leave/weekend-edit";
 import { requestDays } from "@/lib/leave/rules";
@@ -91,6 +91,6 @@ export async function POST(request: NextRequest) {
   const { data: done, error } = await gate.admin.from("leave_change_requests").update({ status: "done", result, result_note: note, handled_at: new Date().toISOString() }).eq("id", id).eq("status", "open").select("id");
   if (error) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
   if (!done || done.length === 0) return NextResponse.json({ error: "다른 처리자가 요청을 먼저 처리했습니다. 승인함을 다시 확인해 주세요." }, { status: 409 });
-  await sendChangeResultMail(gate.admin, String(cur.user_id), String(cur.weekend_id ?? cur.request_id), String(orig?.work_on ?? orig?.start_on ?? ""), result as "changed" | "cancelled" | "rejected", newStartOn || null, note).catch(() => undefined);
-  return NextResponse.json({ ok: true });
+  const mailSent = await sendChangeResultMail(gate.admin, String(cur.user_id), String(cur.weekend_id ?? cur.request_id), String(orig?.work_on ?? orig?.start_on ?? ""), result as "changed" | "cancelled" | "rejected", newStartOn || null, note).catch(() => false);
+  return NextResponse.json({ ok: true, mailPreview: isLeaveMailPreview(), mailSent });
 }

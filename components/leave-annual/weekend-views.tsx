@@ -104,10 +104,10 @@ export function WeekendFormView(p: {
           <dl className="facts">
             <div>
               <dt>사전 승인자</dt>
-              <dd>{proj?.weekend_approver_name ?? (proj?.sv_user_id ? proj.sv_name || "프로젝트 에스브이" : "대표이사")}</dd>
+              <dd>{proj?.weekend_approver_name ?? (proj?.sv_user_id ? proj.sv_name || "프로젝트 SV" : "대표이사")}</dd>
             </div>
             {proj?.cd_user_id ? <div>
-              <dt>시디</dt>
+              <dt>CD</dt>
               <dd>{proj.cd_name || "-"}</dd>
             </div> : null}
           </dl>
@@ -178,7 +178,7 @@ export function WeekendDoneView({ id, mode, date, project, svcd, reason, hours, 
           <li>
             <Mark name="mail" tone={testMailSent ? "good" : "warn"} />
             <div>
-              <h3>{request ? "팀장·파트장·에스브이·대표이사 알림" : "보고 승인자에게 알림"}</h3>
+              <h3>{request ? "팀장·파트장·SV·대표이사 알림" : "보고 승인자에게 알림"}</h3>
               <span className={`${testMailSent ? "success" : "warning"} small`}><Link className="text-link" href={"/leave/annual/mail-preview?" + new URLSearchParams({ kind: "weekend", id })}>{mailStatus}</Link></span>
             </div>
           </li>
@@ -204,7 +204,7 @@ export function WeekendDoneView({ id, mode, date, project, svcd, reason, hours, 
             </div>
             {svcd ? (
               <div>
-                <dt>에스브이 · 시디</dt>
+                <dt>SV · CD</dt>
                 <dd>{svcd}</dd>
               </div>
             ) : null}
@@ -235,7 +235,7 @@ export function WeekendDoneView({ id, mode, date, project, svcd, reason, hours, 
           </div>
         </div>
       </section>
-      <div className="actions">
+      <div className="actions ledger-result-actions">
         <Link className="btn alt" href="/leave/annual">
           전사 연차대장
         </Link>
