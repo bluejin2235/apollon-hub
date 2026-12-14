@@ -45,7 +45,7 @@ export function groupOf(kind: string) {
 }
 
 function BalanceEntry({ label, days, direction }: { label: string; days?: number | null; direction: "add" | "subtract" }) {
-  const value = days == null ? "—" : ((direction === "add") === (days >= 0) ? "+" : "−") + Math.abs(days).toFixed(2);
+  const value = days == null ? "—" : Math.abs(days) < 0.005 ? "0.00" : ((direction === "add") === (days >= 0) ? "+" : "−") + Math.abs(days).toFixed(2);
   return (
     <tr>
       <th scope="row">{label}</th>
