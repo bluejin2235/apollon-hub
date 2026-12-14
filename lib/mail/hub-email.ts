@@ -101,14 +101,41 @@ export function toKstDateTimeString(utcMs: number = Date.now()): string {
   return `${toKstDateString(utcMs)} ${h}:${min} (KST)`;
 }
 
+type HubEmailAction = { href: string; label: string; showAddress?: boolean };
 type HubEmailShellParams = {
   title: string;
   subtitle: string;
   bodyHtml: string;
   headerBg?: string;
   headerLabel?: string;
-  cta?: { href: string; label: string; showAddress?: boolean };
+  cta?: HubEmailAction | HubEmailAction[];
+  variant?: "leave";
 };
+
+function actionTable(actions: HubEmailAction[], color: string) {
+  if (!actions.length) return "";
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="table-layout:fixed;">
+    <tr><td colspan="${actions.length}" height="22"></td></tr>
+    <tr>${actions.map(({ href, label }) => `<td align="center" bgcolor="${color}" style="border:3px solid #fff;border-radius:12px;mso-padding-alt:15px 8px;">
+      <a href="${escapeHtml(href)}" style="display:block;padding:15px 8px;color:#fff;font-size:16px;line-height:22px;font-weight:700;text-decoration:none;">${escapeHtml(label)}</a>
+    </td>`).join("")}</tr>
+    ${actions.some(a => a.showAddress) ? `<tr>${actions.map(a => `<td style="font-size:12px;word-break:break-all;">${a.showAddress ? escapeHtml(a.href) : ""}</td>`).join("")}</tr>` : ""}
+  </table>`;
+}
+
+function leaveShell(params: HubEmailShellParams, actions: HubEmailAction[]) {
+  const purple = "#5942cb";
+  return `<!--[if mso]><table role="presentation" width="600" align="center"><tr><td><![endif]-->
+  <table role="presentation" align="center" width="100%" cellpadding="0" cellspacing="0" bgcolor="#ffffff" style="max-width:600px;margin:auto;table-layout:fixed;border:1px solid #e4e4ec;border-top:5px solid ${purple};border-radius:14px;font-family:Pretendard,-apple-system,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;color:#242438;overflow-wrap:anywhere;">
+    <tr><td style="padding:24px 20px 18px;">
+      <div style="font-size:13px;font-weight:700;color:${purple};">아폴론 허브 &nbsp; / &nbsp; ${escapeHtml(params.headerLabel ?? "연차대장")}</div>
+      <h1 style="font-size:22px;line-height:1.4;letter-spacing:-0.5px;margin:14px 0 0;word-break:keep-all;">${escapeHtml(params.title)}</h1>
+      ${params.subtitle ? `<p style="margin:6px 0 0;font-size:14px;line-height:1.6;color:#626277;word-break:keep-all;">${escapeHtml(params.subtitle)}</p>` : ""}
+    </td></tr>
+    <tr><td style="padding:0 20px 24px;font-size:14px;line-height:1.6;">${params.bodyHtml}${actionTable(actions, purple)}</td></tr>
+    <tr><td align="center" style="padding:16px;border-top:1px solid #ededf3;color:#717184;font-size:12px;">아폴론이머시브웍스 · 연차대장</td></tr>
+  </table><!--[if mso]></td></tr></table><![endif]-->`;
+}
 
 export function buildReactionEmailBody(params: {
   emoji: string;
@@ -143,7 +170,9 @@ export function buildHubEmailShell(params: HubEmailShellParams): string {
   const headerBg = params.headerBg ?? EMAIL_HEADER_DIGEST;
   const headerLabel = params.headerLabel ?? "APOLLON HUB";
 
-  const ctaHtml = params.cta
+  const actions = Array.isArray(params.cta) ? params.cta : params.cta ? [params.cta] : [];
+  if (params.variant === "leave") return leaveShell(params, actions);
+  const ctaHtml = Array.isArray(params.cta) ? actionTable(actions, headerBg) : params.cta
     ? `<div style="text-align: center; margin-top: 24px;">
       <table role="presentation" align="center" border="0" cellpadding="0" cellspacing="0" style="margin: 0 auto;">
         <tr><td align="center" bgcolor="${headerBg}" style="background: ${headerBg}; border-radius: 8px; mso-padding-alt: 12px 32px;">

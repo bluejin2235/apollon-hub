@@ -5,7 +5,7 @@ import { EXCLUDED_TEAM_EMAIL, escapeHtml } from "@/lib/mail/hub-email";
 import { addDays } from "./calc";
 import { fmtDays } from "./format";
 import { kstToday, loadLedger } from "./ledger-db";
-import { ceoRecipient, claimMail, hasLeaveMailSender, isLeaveMailPreview, leaveMailLive, releaseMail, sendLeaveMail, sendLeaveMailBatch, prepareRefreshExpiryMail, weekendReportRequestMail, type LeaveMailMessage } from "./mail";
+import { leaveTable, requestTable, ceoRecipient, claimMail, hasLeaveMailSender, isLeaveMailPreview, leaveMailLive, releaseMail, sendLeaveMail, sendLeaveMailBatch, prepareRefreshExpiryMail, weekendReportRequestMail, type LeaveMailMessage } from "./mail";
 
 export async function runLeaveMailCron(request: NextRequest, run: (admin: SupabaseClient) => Promise<NextResponse>) {
   const cronSecret = process.env.CRON_SECRET;
@@ -60,7 +60,7 @@ export async function runRefreshExpiry(admin: SupabaseClient) {
     for (const lot of ledger?.lots ?? []) {
       if (lot.kind !== "refresh" || !lot.expiresOn || lot.expiresOn < today || lot.expiresOn > through || lot.remaining <= 0) continue;
       targets++;
-      const mail = live ? await prepareRefreshExpiryMail(admin, { id: lot.id.slice(2), userId, expiresOn: lot.expiresOn, remaining: lot.remaining }) : null;
+      const mail = live ? await prepareRefreshExpiryMail(admin, { id: lot.id.slice(2), userId, grantedOn: lot.grantedOn, expiresOn: lot.expiresOn, remaining: lot.remaining }) : null;
       if (mail) await batch.send(mail.message, async (ok) => {
         if (ok) sent++;
         else await releaseMail(admin, mail.key);
@@ -78,7 +78,7 @@ export async function runSickCert(admin: SupabaseClient) {
   const yesterday = addDays(kstToday(), -1);
   const { data, error } = await admin
     .from("leave_requests")
-    .select("id, user_id, start_on, end_on")
+    .select("id, user_id, start_on, end_on, leave_type, days, reason")
     .in("leave_type", ["sick_work", "sick_other"])
     .eq("status", "confirmed")
     .eq("end_on", yesterday)
@@ -95,6 +95,7 @@ export async function runSickCert(admin: SupabaseClient) {
     const { data: p } = await admin.from("profiles").select("email, name").eq("id", r.user_id as string).maybeSingle();
     const email = p?.email?.trim().toLowerCase();
     if (!email || email === EXCLUDED_TEAM_EMAIL) continue;
+    const { data: staff } = await admin.from("leave_staff").select("dept, position").eq("user_id", r.user_id).maybeSingle();
     const key = `cert:${r.id}`;
     if (!(await claimMail(admin, key))) continue;
     await batch.send([
@@ -102,7 +103,9 @@ export async function runSickCert(admin: SupabaseClient) {
       "[연차대장] 병가 사후 진단서를 올려 주세요",
       "병가 사후 진단서를 올려 주세요",
       `${String(p?.name ?? "")} 님, ${String(r.start_on)}${r.end_on !== r.start_on ? ` ~ ${String(r.end_on)}` : ""} 병가가 끝났습니다`,
-      `<p style="font-size:14px;line-height:1.7;color:#5A5353;margin:0;">사후 진단서(PDF · JPG · PNG, 10MB 이하)를 올려 주세요. 본인과 대표만 열람합니다. 최종 승인자 ${escapeHtml(reviewer?.name || "대표이사")} 님이 면담 결과와 사후 진단서를 확인한 뒤 최종 승인합니다.</p>`,
+      `<p style="font-size:14px;line-height:1.7;color:#5A5353;margin:0;">사후 진단서(PDF · JPG · PNG, 10MB 이하)를 올려 주세요. 본인과 대표만 열람합니다. 최종 승인자 ${escapeHtml(reviewer?.name || "대표이사")} 님이 면담 결과와 사후 진단서를 확인한 뒤 최종 승인합니다.</p>` +
+        requestTable({ owner: { name: p?.name, ...staff }, type: r.leave_type, start: r.start_on, end: r.end_on, days: r.days,
+          reason: r.reason, state: "알림", reviewer: reviewer?.name, cert: false }),
       "/leave/annual/history?" + new URLSearchParams({ id: String(r.id) }),
       "사후 진단서 올리기"
     ], async (ok) => {
@@ -117,7 +120,7 @@ export async function runSickCert(admin: SupabaseClient) {
 export async function runWeekendReport(admin: SupabaseClient) {
   // 전날 근무를 승인받고 아직 보고하지 않은 직원에게 안내한다.
   const yesterday = addDays(kstToday(), -1);
-  const { data, error } = await admin.from("leave_weekend_work").select("id, user_id, work_on, project, sv_id").eq("status", "approved").eq("work_on", yesterday).is("report_reminded_at", null);
+  const { data, error } = await admin.from("leave_weekend_work").select("id, user_id, work_on, project, sv_id, reason").eq("status", "approved").eq("work_on", yesterday).is("report_reminded_at", null);
   if (error) return NextResponse.json({ error: "휴일 근무를 읽지 못했습니다" }, { status: 500 });
 
   const live = leaveMailLive();
@@ -152,10 +155,10 @@ export async function runPromotion(admin: SupabaseClient, modeParam: string | nu
   if (!mode) return NextResponse.json({ ok: true, skipped: "촉진 메일 날짜(1월 1일·7월 1일)가 아닙니다" });
   const kind = mode === "jan" ? "carryover" : "annual";
 
-  const { data: staff, error } = await admin.from("leave_staff").select("user_id, hire_date, leave_date");
+  const { data: staff, error } = await admin.from("leave_staff").select("user_id, hire_date, leave_date, dept, position");
   if (error) return NextResponse.json({ error: "직원을 읽지 못했습니다" }, { status: 500 });
   const oneYearAgo = `${Number(today.slice(0, 4)) - 1}${today.slice(4)}`;
-  const targets: { userId: string; name: string; email: string; remaining: number }[] = [];
+  const targets: { userId: string; name: string; email: string; remaining: number; who: string }[] = [];
   for (const s of staff ?? []) {
     if (!isLeaveStaffId(s.user_id)) continue;
     if (s.leave_date && String(s.leave_date) <= today) continue;
@@ -165,7 +168,7 @@ export async function runPromotion(admin: SupabaseClient, modeParam: string | nu
     if (!email || email === EXCLUDED_TEAM_EMAIL) continue;
     const ledger = await loadLedger(admin, s.user_id as string, today).catch(() => null);
     const remaining = (ledger?.lots ?? []).filter((l) => l.kind === kind && l.status === "사용가능").reduce((a, l) => a + l.remaining, 0);
-    if (remaining > 0) targets.push({ userId: s.user_id as string, name: String(prof?.name ?? ""), email, remaining });
+    if (remaining > 0) targets.push({ userId: s.user_id as string, name: String(prof?.name ?? ""), email, remaining, who: [prof?.name, s.dept, s.position].map(v => v || "-").join(" · ") });
   }
 
   if (testMode || !leaveMailLive() || !hasLeaveMailSender()) {
@@ -181,7 +184,8 @@ export async function runPromotion(admin: SupabaseClient, modeParam: string | nu
     await batch.send([t, `[연차 사용 촉진] ${what} ${fmtDays(t.remaining)}일 남았습니다`,
       `${what} 사용 시기를 알려 주세요`,
       `${t.name} 님, 사용하지 않은 ${what}가 ${fmtDays(t.remaining)}일 남았습니다`,
-      `<p style="font-size:14px;line-height:1.7;color:#5A5353;margin:0 0 12px;">취업규칙 제48조 제1항에 따라 ${escapeHtml(what)} 사용을 권유드립니다. 남은 ${escapeHtml(fmtDays(t.remaining))}일의 사용 시기를 정해 <b>${escapeHtml(deadline)}까지</b> 회사에 알려 주세요.${kind === "carryover" ? " 이월 연차는 올해 6월 30일에 소멸합니다." : ""}</p>`,
+      `<p style="font-size:14px;line-height:1.7;color:#5A5353;margin:0 0 12px;">취업규칙 제48조 제1항에 따라 ${escapeHtml(what)} 사용을 권유드립니다. 남은 ${escapeHtml(fmtDays(t.remaining))}일의 사용 시기를 정해 <b>${escapeHtml(deadline)}까지</b> 회사에 알려 주세요.${kind === "carryover" ? " 이월 연차는 올해 6월 30일에 소멸합니다." : ""}</p>` +
+        leaveTable("알림", [["대상자", t.who], ["종류", what], ["기준일", today], ["남은 일수", fmtDays(t.remaining) + "일"], ["회신 기한", deadline], ["사용 기한", kind === "carryover" ? today.slice(0, 4) + "-06-30" : "-"]]),
       `/leave/annual/promotion?mode=${mode}`, "사용 시기 알리기"
     ], async (ok) => {
       if (ok) sent++;
