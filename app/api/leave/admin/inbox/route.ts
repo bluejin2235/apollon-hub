@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireLeaveCeo } from "@/lib/leave/access";
+import { canReviewWeekend, loadWeekendApprovals } from "@/lib/leave/weekend-approver";
+import { canManageLeaveProjects, requireLeaveCeo, requireLeaveUser } from "@/lib/leave/access";
 import { isMissingLeaveColumn, kstToday, loadLeaveProjectLabels } from "@/lib/leave/ledger-db";
 import { changeRequestUnavailable } from "@/lib/leave/edit";
 import { accumulatedSickDays, exceedsSickYearLimit, loadSickYear } from "@/lib/leave/sick-limit";
@@ -17,13 +18,17 @@ export const runtime = "nodejs";
 
 /** 대표 승인함: 대표가 처리할 일을 한 번에 모은다 (생일 예외 · 병가 최종 · 휴일 근무 사전/보고 · 지난 휴가 수정 요청). */
 export async function GET(request: NextRequest) {
-  const gate = await requireLeaveCeo(request);
+  const gate = await requireLeaveUser(request, "weekend-review");
   if ("error" in gate) return gate.error;
   const a = gate.admin;
+  const ceo = await canManageLeaveProjects(a, gate.user);
+  const forbidden = () => NextResponse.json({ error: "이 항목을 볼 권한이 없습니다." }, { status: 403 });
   const id = request.nextUrl.searchParams.get("id");
   if (id) {
-    if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ item: null });
     const tab = request.nextUrl.searchParams.get("tab");
+    const weekendTab = tab === "weekendRequest" || tab === "weekendReport";
+    if (!ceo && !weekendTab) return forbidden();
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ item: null });
     const headers = { "Cache-Control": "private, no-store" };
     const failed = () => NextResponse.json({ error: "항목을 불러오지 못했습니다." }, { headers, status: 500 });
     const empty = () => NextResponse.json({ item: null }, { headers });
@@ -53,15 +58,18 @@ export async function GET(request: NextRequest) {
         status: row.result ?? row.status, reason: row.reason, note: row.result_note
       });
     }
-    if (tab === "weekendRequest" || tab === "weekendReport") {
+    if (weekendTab) {
       const { data: row, error } = await a.from("leave_weekend_work")
         .select("*")
         .eq("id", id).maybeSingle();
       if (error) return failed();
-      if (!row) return empty();
-      const projectFor = await loadLeaveProjectLabels(a, [row]);
+      if (!row) return ceo ? empty() : forbidden();
+      const approval = (await loadWeekendApprovals(a, [row])).get(String(row.id))!;
       const report = tab === "weekendReport";
+      if (!ceo && (!canReviewWeekend(approval, gate.user.id, false) || (report ? approval.stage !== "first" : approval.stage !== "pre"))) return forbidden();
+      const projectFor = await loadLeaveProjectLabels(a, [row]);
       return detail(row.user_id, {
+        stageLabel: approval.stageLabel, approverName: approval.stageLabel ? approval.approverName : null,
         startOn: row.work_on, endOn: row.work_on, project: projectFor(row), reason: row.reason,
         status: report ? row.status === "approved" ? "report_rejected" : row.status
           : row.leader_approved_at || ["reported", "done"].includes(row.status) ? "approved" : row.status,
@@ -88,25 +96,56 @@ export async function GET(request: NextRequest) {
       note: row.decision_note, annualDays: tab === "sick" ? row.annual_days : null, sickDays: tab === "sick" ? row.sick_days : null
     });
   }
+  const pending = [];
+  for (let offset = 0; ; offset += 500) {
+    const { data, error } = await a.from("leave_weekend_work").select("*")
+      .in("status", ["requested", "reported"]).order("work_on").order("id").range(offset, offset + 499);
+    if (error) return NextResponse.json({ error: "휴일 근무 내역을 불러오지 못했습니다." }, { status: 500 });
+    pending.push(...data);
+    if (data.length < 500) break;
+  }
+  const approvals = await loadWeekendApprovals(a, pending);
+  const weekend = pending.filter((row) => canReviewWeekend(approvals.get(String(row.id))!, gate.user.id, ceo));
+  const headers = { "Cache-Control": "private, no-store" };
   if (request.nextUrl.searchParams.get("scope") === "count") {
+    if (!ceo) return NextResponse.json({ count: weekend.length }, { headers });
     const counts = await Promise.all([
       a.from("leave_requests").select("id", { count: "exact", head: true }).eq("leave_type", "birthday_half").eq("status", "requested"),
       a.from("leave_requests").select("id", { count: "exact", head: true }).in("leave_type", ["sick_work", "sick_other"]).eq("status", "confirmed").is("sick_approved_at", null),
-      a.from("leave_weekend_work").select("id", { count: "exact", head: true }).in("status", ["requested", "reported"]),
       a.from("leave_change_requests").select("id", { count: "exact", head: true }).eq("status", "open"),
       a.from("leave_requests").select("id", { count: "exact", head: true }).in("leave_type", NEGATIVE_TYPES).eq("status", "requested")
     ]);
-    if (counts.some(({ error }, i) => error && (i !== 3 || !changeRequestUnavailable(error)))) {
+    if (counts.some(({ error }, i) => error && (i !== 2 || !changeRequestUnavailable(error)))) {
       return NextResponse.json({ error: "승인함 건수를 불러오지 못했습니다." }, { status: 500 });
     }
-    return NextResponse.json({ count: counts.reduce((total, row) => total + (row.count ?? 0), 0) }, {
+    return NextResponse.json({ count: counts.reduce((total, row) => total + (row.count ?? 0), weekend.length) }, {
       headers: { "Cache-Control": "private, no-store" }
     });
   }
-  const [bd, sick, wk, ch, congrats, negative] = await Promise.all([
+  const projectFor = await loadLeaveProjectLabels(a, weekend);
+  const weekendItems = (person: (id: unknown) => { name: string; title: string }) => {
+    const items = weekend.map((row) => {
+      const { stage, stageLabel, approverName } = approvals.get(String(row.id))!;
+      return {
+        id: row.id, ...person(row.user_id), workOn: row.work_on, project: projectFor(row) ?? "",
+        stage, stageLabel, approverName, reason: row.reason ?? "", hours: row.hours,
+        note: row.work_note ?? "", workPlace: row.work_place ?? null, refreshDays: row.refresh_days, expiresOn: row.expires_on
+      };
+    });
+    return {
+      weekendRequest: items.filter((item) => item.stage === "pre"),
+      weekendReport: items.filter((item) => item.stage !== "pre")
+    };
+  };
+  if (!ceo) {
+    const names = await nameMap(a, weekend.map((row) => String(row.user_id)));
+    return NextResponse.json({
+      weekendOnly: true, ...weekendItems((id) => ({ name: names.get(String(id)) ?? "", title: "" }))
+    }, { headers });
+  }
+  const [bd, sick, ch, congrats, negative] = await Promise.all([
     a.from("leave_requests").select("id, user_id, start_on, end_on, days, reason, created_at").eq("leave_type", "birthday_half").eq("status", "requested").order("created_at"),
     a.from("leave_requests").select("id, user_id, leave_type, start_on, end_on, days, reason, cert_path, cert_uploaded_at").in("leave_type", ["sick_work", "sick_other"]).eq("status", "confirmed").is("sick_approved_at", null).order("start_on"),
-    a.from("leave_weekend_work").select("*").in("status", ["requested", "reported"]).order("work_on"),
     a.from("leave_change_requests").select("*").eq("status", "open").order("created_at"),
     a.from("leave_requests").select("id, user_id, start_on, end_on, days, reason, congrats_kind").eq("leave_type", "congrats").eq("status", "confirmed").order("start_on", { ascending: false }),
     a.from("leave_requests").select("id, user_id, leave_type, start_on, end_on, days").in("leave_type", NEGATIVE_TYPES).eq("status", "requested").order("created_at")
@@ -115,7 +154,6 @@ export async function GET(request: NextRequest) {
   if (congrats.error) {
     return NextResponse.json({ error: "경조 연차 내역을 불러오지 못했습니다." }, { status: 500 });
   }
-  if (wk.error) return NextResponse.json({ error: "휴일근무 내역을 불러오지 못했습니다." }, { status: 500 });
   if (ch.error && !changeRequestUnavailable(ch.error)) return NextResponse.json({ error: "수정 요청을 불러오지 못했습니다." }, { status: 500 });
   if (sick.error) return NextResponse.json({ error: "병가 신청을 불러오지 못했습니다." }, { status: 500 });
   const sickYears = new Map<string, Promise<Map<string, number>>>();
@@ -135,7 +173,6 @@ export async function GET(request: NextRequest) {
   } catch {
     return NextResponse.json({ error: "병가 누적 일수를 확인하지 못했습니다." }, { status: 500 });
   }
-  const projectFor = await loadLeaveProjectLabels(a, wk.data ?? []);
   const reqIds = (ch.data ?? []).flatMap((c) => c.request_id ? [String(c.request_id)] : []);
   const weekendIds = (ch.data ?? []).flatMap((c) => c.weekend_id ? [String(c.weekend_id)] : []);
   const orig = reqIds.length ? await a.from("leave_requests").select("id, leave_type, start_on, end_on, days").in("id", reqIds) : { data: [] as { id: string; leave_type: string; start_on: string; end_on: string; days: number }[] };
@@ -143,7 +180,7 @@ export async function GET(request: NextRequest) {
   if (("error" in orig && orig.error) || weekendOriginals?.error) return NextResponse.json({ error: "수정 요청의 원본을 불러오지 못했습니다." }, { status: 500 });
   const weekendDates = new Map(weekendOriginals?.data?.map((row) => [row.id, row.work_on]));
   const origMap = new Map((orig.data ?? []).map((o) => [String(o.id), o]));
-  const uids = [...(negative.data ?? []), ...(bd.data ?? []), ...(sick.data ?? []), ...(wk.data ?? []), ...(ch.data ?? []), ...(congrats.data ?? [])].map((r) => String(r.user_id));
+  const uids = [...(negative.data ?? []), ...(bd.data ?? []), ...(sick.data ?? []), ...weekend, ...(ch.data ?? []), ...(congrats.data ?? [])].map((r) => String(r.user_id));
   const names = await nameMap(a, uids);
   const staff = uids.length ? await a.from("leave_staff").select("user_id, dept, position").in("user_id", Array.from(new Set(uids))) : { data: [] as { user_id: string; dept: string | null; position: string | null }[] };
   const who = new Map((staff.data ?? []).map((s) => [String(s.user_id), [s.dept, s.position].filter(Boolean).join(" ")]));
@@ -153,8 +190,7 @@ export async function GET(request: NextRequest) {
     birthday: (bd.data ?? []).map((r) => ({ id: r.id, ...person(r.user_id), startOn: r.start_on, days: r.days, reason: r.reason ?? "" })),
     sick: (sick.data ?? []).map((r) => ({ id: r.id, ...person(r.user_id), leaveType: r.leave_type, startOn: r.start_on, endOn: r.end_on, days: r.days, reason: r.reason ?? "", hasCert: !!r.cert_path, overLimit: overLimit.has(r.id) })),
     congrats: (congrats.data ?? []).map((r) => ({ id: r.id, ...person(r.user_id), startOn: r.start_on, endOn: r.end_on, days: r.days, reason: congratsReason(r.congrats_kind, r.reason) })),
-    weekendRequest: (wk.data ?? []).filter((r) => r.status === "requested").map((r) => ({ id: r.id, ...person(r.user_id), workOn: r.work_on, project: projectFor(r) ?? "", reason: r.reason ?? "" })),
-    weekendReport: (wk.data ?? []).filter((r) => r.status === "reported").map((r) => ({ id: r.id, ...person(r.user_id), workOn: r.work_on, project: projectFor(r) ?? "", hours: r.hours, note: r.work_note ?? "", workPlace: r.work_place ?? null, refreshDays: r.refresh_days, expiresOn: r.expires_on })),
+    ...weekendItems(person),
     changes: (ch.data ?? []).map((c) => {
       if (c.weekend_id) {
         const date = weekendDates.get(c.weekend_id) ?? "";
@@ -163,7 +199,7 @@ export async function GET(request: NextRequest) {
       const o = origMap.get(String(c.request_id));
       return { id: c.id, requestId: c.request_id, ...person(c.user_id), reason: c.reason ?? "", requestedAt: c.created_at, leaveType: o?.leave_type ?? "annual", startOn: o?.start_on ?? "", endOn: o?.end_on ?? "", days: o?.days ?? 0 };
     })
-  });
+  }, { headers });
 }
 
 /** 마이너스 연차·반차는 대표가 승인한 뒤에만 잔여와 일정에 반영한다. */

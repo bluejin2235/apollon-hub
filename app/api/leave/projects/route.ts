@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { canAccessLeaveOnServer, canManageLeaveProjects, requireLeaveUser } from "@/lib/leave/access";
+import { weekendApproval, weekendProjectSv } from "@/lib/leave/weekend-approver";
 import { nameMap } from "@/lib/leave/names";
 import { isMissingLeaveColumn } from "@/lib/leave/ledger-db";
 import { nextProjectCode, projectLabel, PROJECT_TYPES } from "@/components/leave-annual/project-codes";
@@ -41,6 +42,7 @@ export async function GET(request: NextRequest) {
   const names = await nameMap(gate.admin, ids);
   const projects = (data ?? []).map((p) => ({
     ...p,
+    weekend_approver_name: weekendApproval({ status: "requested", user_id: gate.user.id }, weekendProjectSv(p), names).approverName,
     sv_name: p.sv_user_id ? names.get(String(p.sv_user_id)) ?? "" : "",
     cd_name: p.cd_user_id ? names.get(String(p.cd_user_id)) ?? "" : ""
   }));

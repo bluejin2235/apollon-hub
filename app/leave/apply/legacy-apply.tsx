@@ -16,10 +16,11 @@ type Req = {
   cert_path?: string | null; sick_approved_at?: string | null };
 type Weekend = {
   id: string; user_id: string; work_on: string; reason: string | null; project: string | null; status: string;
+  approval_stage?: string | null; approver_name?: string | null;
   sv_approved_at: string | null; leader_approved_at: string | null; hours: number | null; refresh_days: number | null; expires_on: string | null;
 };
 
-const WSTATUS: Record<string, string> = { requested: "승인 대기", approved: "승인됨 (근무 후 보고 등록)", reported: "보고 등록됨 (대표 승인 대기)", done: "리프레시 지급", rejected: "반려", cancelled: "취소" };
+const WSTATUS: Record<string, string> = { requested: "승인 대기", approved: "승인됨 (근무 후 보고 등록)", reported: "보고 승인 대기", done: "리프레시 지급", rejected: "반려", cancelled: "취소" };
 const input = "rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500";
 
 async function api<T>(url: string, init?: RequestInit): Promise<{ ok: boolean; data: T }> {
@@ -227,7 +228,7 @@ export default function ApplyPage() {
               <div className="flex flex-wrap items-center gap-3">
                 <b>{w.work_on}</b>
                 <span className="text-xs text-slate-600">{w.project ? `[${w.project}] ` : ""}{w.reason}</span>
-                <span className="rounded bg-slate-100 px-2 py-0.5 text-xs">{WSTATUS[w.status] ?? w.status}</span>
+                <span className="rounded bg-slate-100 px-2 py-0.5 text-xs">{[w.approval_stage, w.approver_name].filter(Boolean).join(" · ") || WSTATUS[w.status] || w.status}</span>
                 {w.status === "done" ? <span className="text-xs text-emerald-700">{w.hours}시간 → 리프레시 {fmtDays(w.refresh_days)}일 (소멸 {w.expires_on})</span> : null}
                 {(w.status === "requested" || w.status === "approved") && w.work_on >= today ? <button className="ml-auto text-xs text-rose-600 underline" disabled={pending} onClick={() => submit(w.id, () => act(w.id, "cancel"))}>{pendingAction === w.id ? "보내는 중" : "취소"}</button> : null}
               </div>

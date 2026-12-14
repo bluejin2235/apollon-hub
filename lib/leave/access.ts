@@ -4,6 +4,7 @@ import { canAccessLeave, LEAVE_DEFAULT_PREVIEW_EMAILS } from "./preview";
 import { getApiUser, getServiceSupabase } from "@/lib/auth/get-api-user";
 import { getProfileRole, isWebsiteTesterRole } from "@/lib/auth/website-tester";
 import { kstToday } from "./ledger-db";
+import { isWeekendProjectSv } from "./weekend-approver";
 import { SICK_LEDGER_READER } from "./rules";
 
 /**
@@ -28,7 +29,7 @@ export function canAccessLeaveOnServer(user: User): boolean {
 
 export async function requireLeaveUser(
   request: NextRequest,
-  scope?: "ledger" | "ceo" | "projects"
+  scope?: "ledger" | "ceo" | "projects" | "weekend-review"
 ): Promise<{ user: User; admin: SupabaseClient } | { error: NextResponse }> {
   const ledger = scope === "ledger";
   const user = await getApiUser(request);
@@ -36,12 +37,15 @@ export async function requireLeaveUser(
     return { error: NextResponse.json({ error: "로그인이 필요합니다." }, { status: 401 }) };
   }
   if (!user) return { error: NextResponse.json({ error: ledger ? "로그인이 필요합니다." : "Unauthorized" }, { status: 401 }) };
-  const allowed = scope === "projects" || (scope === "ceo" ? isLeavePreviewEmail(user.email) : canAccessLeaveOnServer(user));
+  const allowed = scope === "projects" || scope === "weekend-review" || (scope === "ceo" ? isLeavePreviewEmail(user.email) : canAccessLeaveOnServer(user));
   if (!allowed && !ledger) return { error: NextResponse.json({ error: "Forbidden" }, { status: 403 }) };
   const admin = getServiceSupabase();
   if (!admin) return { error: NextResponse.json({ error: ledger ? "조회 서비스에 연결하지 못했습니다." : "Server configuration error" }, { status: 500 }) };
   if (scope === "projects" && !(await isProjectStaff(admin, user.id))) {
     return { error: NextResponse.json({ error: "프로젝트에 접근할 권한이 없습니다." }, { status: 403 }) };
+  }
+  if (scope === "weekend-review" && (user.is_anonymous || !(await canManageLeaveProjects(admin, user)) && !(await isWeekendProjectSv(admin, user.id)))) {
+    return { error: NextResponse.json({ error: "승인함을 사용할 권한이 없습니다." }, { status: 403 }) };
   }
   if (!allowed && !(await isSickLedgerReader(admin, user))) {
     return { error: NextResponse.json({ error: "볼 수 있는 권한이 없습니다." }, { status: 403 }) };

@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { NextRequest, NextResponse } from "next/server";
-import { isLeaveCeo, requireLeaveUser } from "@/lib/leave/access";
+import { canReviewWeekend, loadWeekendApprovals, weekendApproval, weekendProjectSv } from "@/lib/leave/weekend-approver";
+import { canManageLeaveProjects, isLeaveCeo, requireLeaveUser } from "@/lib/leave/access";
 import { projectLabel } from "@/components/leave-annual/project-codes";
 import { changeRequestUnavailable, loadOwnChangeResults } from "@/lib/leave/edit";
 import { isWeekend, SV_POSITIONS } from "@/lib/leave/rules";
@@ -13,9 +14,10 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const COLS = "id, user_id, work_on, reason, project, sv_id, status, sv_approved_at, leader_approved_at, hours, work_note, refresh_days, expires_on, created_at, recognized_hours".split(", ");
 
 async function withProject(admin: SupabaseClient, rows: Record<string, unknown>[], mine = false) {
-  const [label, pending] = await Promise.all([
+  const [label, pending, approvals] = await Promise.all([
     loadLeaveProjectLabels(admin, rows),
-    mine && rows.length ? loadOwnChangeResults(admin, String(rows[0].user_id), "weekend_id", rows.map((row) => String(row.id))) : null
+    mine && rows.length ? loadOwnChangeResults(admin, String(rows[0].user_id), "weekend_id", rows.map((row) => String(row.id))) : null,
+    loadWeekendApprovals(admin, rows)
   ]);
   if (pending?.error && !changeRequestUnavailable(pending.error) && !isMissingLeaveColumn(pending.error, "weekend_id")) {
     throw new Error("근무 수정 요청을 불러오지 못했습니다.");
@@ -23,6 +25,8 @@ async function withProject(admin: SupabaseClient, rows: Record<string, unknown>[
   return rows.map((record) => ({
     ...Object.fromEntries(COLS.map((column) => [column, record[column]])),
     project: label(record),
+    approval_stage: approvals.get(String(record.id))?.stageLabel ?? null,
+    approver_name: approvals.get(String(record.id))?.stage ? approvals.get(String(record.id))?.approverName : null,
     recognized_hours: record.status === "done" ? record.recognized_hours ?? record.hours : null,
     ...(mine ? { change_requested: false, ...pending?.results.get(String(record.id)), work_place: record.work_place ?? null, reject_note: record.reject_note, report_reject_note: record.report_reject_note } : {})
   }));
@@ -56,15 +60,17 @@ export async function GET(request: NextRequest) {
   const svCandidates = (cand.data ?? []).map((c) => ({ id: c.user_id as string, name: nameOf.get(c.user_id as string) ?? "", position: c.position as string }));
   const mine = await gate.admin.from("leave_weekend_work").select("*")
     .eq("user_id", gate.user.id).order("work_on", { ascending: false }).limit(100);
-  const forApproval = (await isLeaveCeo(gate.admin, gate.user))
+  const forApproval = (await canManageLeaveProjects(gate.admin, gate.user))
     ? await gate.admin.from("leave_weekend_work").select("*")
-      .in("status", ["requested", "reported"]).neq("user_id", gate.user.id).order("work_on").limit(100)
+      .in("status", ["requested", "reported"]).order("work_on").limit(100)
     : { data: [] as Record<string, unknown>[], error: null };
   if (mine.error || forApproval.error) return NextResponse.json({ error: "근무 기록을 불러오지 못했습니다." }, { status: 500 });
-  return NextResponse.json({ mine: await withProject(gate.admin, mine.data ?? [], true), forApproval: await withProject(gate.admin, forApproval.data ?? []), svCandidates });
+  const approvals = await loadWeekendApprovals(gate.admin, forApproval.data ?? []);
+  const actionable = (forApproval.data ?? []).filter((row) => canReviewWeekend(approvals.get(String(row.id))!, gate.user.id, true));
+  return NextResponse.json({ mine: await withProject(gate.admin, mine.data ?? [], true), forApproval: await withProject(gate.admin, actionable), svCandidates });
 }
 
-/** 휴일 근무 신청: 토·일·법정 공휴일·대체공휴일·전사연휴만. 대표 승인 뒤 근무하고 보고한다. */
+/** 휴일 근무 신청: 토·일·법정 공휴일·대체공휴일·전사연휴만. 사전 승인 뒤 근무하고 보고한다. */
 export async function POST(request: NextRequest) {
   const gate = await requireLeaveUser(request);
   if ("error" in gate) return gate.error;
@@ -83,16 +89,18 @@ export async function POST(request: NextRequest) {
   const ceo = await isLeaveCeo(gate.admin, gate.user);
   if (workOn < kstToday() && !ceo) return NextResponse.json({ error: "지난 날짜는 신청할 수 없습니다. 대표에게 요청해 주세요." }, { status: 400 });
   const projectId = String(body.projectId ?? "");
-  if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(projectId)) {
+  if (projectId && !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(projectId)) {
     return NextResponse.json({ error: "목록에서 프로젝트를 골라 주세요." }, { status: 400 });
   }
-  const { data: selected, error: projectError } = await gate.admin.from("hub_projects")
-    .select("code, name, sv_user_id, cd_user_id").eq("id", projectId).neq("status", "종료").maybeSingle();
+  const { data: selected, error: projectError } = projectId ? await gate.admin.from("hub_projects")
+    .select("*").eq("id", projectId).neq("status", "종료").maybeSingle() : { data: null, error: null };
   if (projectError) return NextResponse.json({ error: "프로젝트를 확인하지 못했습니다." }, { status: 500 });
-  if (!selected) return NextResponse.json({ error: "신청할 수 있는 프로젝트를 다시 골라 주세요." }, { status: 400 });
+  if (projectId && !selected) return NextResponse.json({ error: "신청할 수 있는 프로젝트를 다시 골라 주세요." }, { status: 400 });
 
-  const svId = !ceo && selected.sv_user_id !== gate.user.id ? selected.sv_user_id : null;
-  const cdId = ceo ? null : selected.cd_user_id;
+  const svId = weekendProjectSv(selected ?? undefined);
+  const pre = weekendApproval({ user_id: gate.user.id, status: "requested" }, svId, new Map());
+  const autoApproved = ceo && !pre.approverId;
+  const cdId = selected?.cd_user_id ?? null;
   const { data: dup } = await gate.admin
     .from("leave_weekend_work")
     .select("id")
@@ -105,22 +113,21 @@ export async function POST(request: NextRequest) {
     user_id: gate.user.id,
     work_on: workOn,
     reason,
-    project: projectLabel(selected),
+    project: selected ? projectLabel(selected) : null,
     sv_id: svId,
-    ...(ceo ? { status: "approved", sv_approved_at: new Date().toISOString(), leader_approved_at: new Date().toISOString() } : {})
+    ...(autoApproved ? { status: "approved", sv_approved_at: new Date().toISOString(), leader_approved_at: new Date().toISOString() } : {})
   };
-  const insert = (record: typeof row & { project_id?: string; cd_id?: string | null }) => gate.admin.from("leave_weekend_work").insert(record).select("id").single();
-  const linkedRow = { ...row, project_id: projectId, cd_id: cdId };
+  const insert = (record: typeof row & { project_id?: string | null; cd_id?: string | null }) => gate.admin.from("leave_weekend_work").insert(record).select("id").single();
+  const linkedRow = { ...row, project_id: projectId || null, cd_id: cdId };
   let result = await insert(linkedRow);
-  if (isMissingLeaveColumn(result.error, "cd_id")) result = await insert({ ...row, project_id: projectId });
+  if (isMissingLeaveColumn(result.error, "cd_id")) result = await insert({ ...row, project_id: projectId || null });
   if (isMissingLeaveColumn(result.error, "project_id")) result = await insert(row);
   const { data, error } = result;
   if (error?.code === "23503") return NextResponse.json({ error: "프로젝트 또는 담당자가 변경됐습니다. 다시 골라 주세요." }, { status: 409 });
   if (error?.code === "23505") return NextResponse.json({ error: "같은 날 이미 신청했습니다." }, { status: 409 });
   if (error || !data) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
-  const mailSent = ceo ? false : await notifyWeekendRequest(gate.admin, {
-    id: String(data.id), user_id: gate.user.id, work_on: workOn, project: projectLabel(selected),
-    sv_id: svId, cd_id: cdId
+  const mailSent = autoApproved ? false : await notifyWeekendRequest(gate.admin, {
+    ...linkedRow, id: String(data.id)
   }, reason).catch(() => false);
   return NextResponse.json({ ok: true, id: data.id, mailPreview: isLeaveMailPreview(), mailSent });
 }

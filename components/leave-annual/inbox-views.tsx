@@ -18,10 +18,12 @@ export type BirthdayItem = Person & { id: string; startOn: string; days: number;
 export type CongratsItem = Person & { id: string; startOn: string; endOn: string; days: number; reason: string };
 export type NegativeItem = CongratsItem & { leaveType: string };
 export type SickItem = CongratsItem & { leaveType: string; hasCert: boolean; overLimit: boolean };
-export type WeekendReqItem = Person & { id: string; workOn: string; project: string; reason: string };
-export type WeekendRepItem = Person & { id: string; workOn: string; project: string; hours: number | null; note: string; workPlace?: string | null; refreshDays: number | null; expiresOn: string | null };
+type WeekendStage = { stage?: "pre" | "first" | "final"; stageLabel?: string; approverName?: string };
+export type WeekendReqItem = Person & WeekendStage & { id: string; workOn: string; project: string; reason: string };
+export type WeekendRepItem = Person & WeekendStage & { id: string; workOn: string; project: string; hours: number | null; note: string; workPlace?: string | null; refreshDays: number | null; expiresOn: string | null };
 export type ChangeItem = Person & { id: string; requestId: string; reason: string; requestedAt: string; leaveType: string; startOn: string; endOn: string; days: number };
 export type InboxData = { negative: NegativeItem[]; birthday: BirthdayItem[]; sick: SickItem[]; congrats: CongratsItem[]; weekendRequest: WeekendReqItem[]; weekendReport: WeekendRepItem[]; changes: ChangeItem[] };
+export const WEEKEND_TABS = ["weekendRequest", "weekendReport"] as const;
 export type InboxTab = Exclude<keyof InboxData, "congrats">;
 export const TAB_NAMES: Record<InboxTab, string> = { negative: "마이너스 연차·반차", birthday: "기존 생일 반차 신청", sick: "병가", weekendRequest: "휴일 근무 사전", weekendReport: "휴일 근무 보고", changes: "수정 요청" };
 export const TAB_ORDER: InboxTab[] = ["negative", "changes", "sick", "weekendRequest", "weekendReport", "birthday"];
@@ -51,16 +53,17 @@ const Row = ({ k, v }: { k: string; v: ReactNode }) => (
 const who = (p: Person) => `${p.name}${p.title ? ` · ${p.title}` : ""}`;
 
 /* ===== 01 목록 ===== */
-export function InboxListView({ data, loadFailed, onRetry, tab, onTab, onOpen }: { data: InboxData; loadFailed: boolean; onRetry: () => void; tab: InboxTab; onTab: (t: InboxTab) => void; onOpen: (id: string) => void }) {
+export function InboxListView({ data, weekendOnly = false, loadFailed, onRetry, tab, onTab, onOpen }: { data: InboxData; weekendOnly?: boolean; loadFailed: boolean; onRetry: () => void; tab: InboxTab; onTab: (t: InboxTab) => void; onOpen: (id: string) => void }) {
   if (loadFailed) {
     return (
       <>
-        <Head h="대표 승인함" p="연차대장에 들어온 승인 요청을 확인하고 처리하세요." />
-        <div className="card row ledger-controls"><p role="alert">대표 승인함을 불러오지 못했습니다.</p><button type="button" className="btn alt" onClick={onRetry}>다시 불러오기</button></div>
+        <Head h={weekendOnly ? "휴일 근무 승인함" : "대표 승인함"} p="연차대장에 들어온 승인 요청을 확인하고 처리하세요." />
+        <div className="card row ledger-controls"><p role="alert">승인함을 불러오지 못했습니다.</p><button type="button" className="btn alt" onClick={onRetry}>다시 불러오기</button></div>
       </>
     );
   }
-  const total = TAB_ORDER.reduce((a, t) => a + countOf(data, t), 0);
+  const tabs = weekendOnly ? WEEKEND_TABS : TAB_ORDER;
+  const total = tabs.reduce((a, t) => a + countOf(data, t), 0);
   const noCert = data.sick.filter((s) => !s.hasCert).length;
   const rows: { id: string; p: Person; date: string; core: string; badge: string; warn?: boolean; overLimit?: boolean }[] =
     tab === "negative"
@@ -70,22 +73,22 @@ export function InboxListView({ data, loadFailed, onRetry, tab, onTab, onOpen }:
       : tab === "sick"
         ? data.sick.map((r) => ({ id: r.id, p: r, date: r.startOn === r.endOn ? mdw(r.startOn) : `${md(r.startOn)} ~ ${md(r.endOn)}`, core: `${KIND[r.leaveType] ?? "병가"} · ${fmt(r.days)}`, badge: r.hasCert ? "대표이사 면담" : "사후 진단서 대기", warn: !r.hasCert, overLimit: r.overLimit }))
         : tab === "weekendRequest"
-          ? data.weekendRequest.map((r) => ({ id: r.id, p: r, date: mdw(r.workOn), core: r.project || "프로젝트 없음", badge: "대표 승인 대기" }))
+          ? data.weekendRequest.map((r) => ({ id: r.id, p: r, date: mdw(r.workOn), core: r.project || "프로젝트 없음", badge: [r.stageLabel ?? "사전 승인 대기", r.approverName].filter(Boolean).join(" · ") }))
           : tab === "weekendReport"
-            ? data.weekendReport.map((r) => ({ id: r.id, p: r, date: mdw(r.workOn), core: `${r.project} · 보고 ${r.hours ?? 0}시간`, badge: "보고 승인 대기" }))
+            ? data.weekendReport.map((r) => ({ id: r.id, p: r, date: mdw(r.workOn), core: `${r.project} · 보고 ${r.hours ?? 0}시간`, badge: [r.stageLabel ?? "최종 승인 대기", r.approverName].filter(Boolean).join(" · ") }))
             : data.changes.map((r) => ({ id: r.id, p: r, date: r.startOn ? mdw(r.startOn) : "", core: r.leaveType === "weekend" ? "휴일 근무" : `${KIND[r.leaveType] ?? "연차"} · ${fmt(r.days)}`, badge: "대표 승인 대기" }));
   return (
     <>
-      <Head h="대표 승인함" p="연차대장에 들어온 승인 요청을 확인하고 처리하세요." />
+      <Head h={weekendOnly ? "휴일 근무 승인함" : "대표 승인함"} p="연차대장에 들어온 승인 요청을 확인하고 처리하세요." />
       <div className="notice summary row">
         <Icon name="inbox" />
         <p>
           <strong>전체 대기 {total}건</strong> · 승인 대기 {total - noCert}건{noCert ? ` · 사후 진단서 제출 대기 ${noCert}건` : ""}
         </p>
       </div>
-      <p className="small"><Link className="text-link" href="/leave/annual?kind=congrats">달력에서 경조 보기</Link></p>
+      {!weekendOnly ? <p className="small"><Link className="text-link" href="/leave/annual?kind=congrats">달력에서 경조 보기</Link></p> : null}
       <nav className="history-tabs" aria-label="승인함 종류">
-        {TAB_ORDER.map((t) => (
+        {tabs.map((t) => (
           <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => onTab(t)}>
             {TAB_NAMES[t]} <span className="badge">{countOf(data, t)}</span>
           </button>
@@ -252,6 +255,7 @@ export function WeekendReviewView(p: { kind: "request" | "report"; item: Weekend
   const i = p.item;
   const rep = p.kind === "report" ? (i as WeekendRepItem) : null;
   const req = p.kind === "request" ? (i as WeekendReqItem) : null;
+  const final = !!rep && i.stage !== "first";
   const [input, setInput] = useState(String(rep?.hours ?? 0));
   const recognizedHours = Number(input);
   const validHours = input.trim() !== "" && Number.isFinite(recognizedHours) &&
@@ -259,7 +263,7 @@ export function WeekendReviewView(p: { kind: "request" | "report"; item: Weekend
   return (
     <>
       <Head h="휴일 근무 승인" p="휴일 근무 사전 신청과 근무 보고를 검토하세요." onBack={p.onBack} />
-      <p className="notice">{WEEKEND_RECOGNITION_NOTICE}</p>
+      {final ? <p className="notice">{WEEKEND_RECOGNITION_NOTICE}</p> : null}
       <nav className="history-tabs" aria-label="휴일 근무">
         <a aria-current={p.kind === "request" ? "page" : undefined}>사전 신청</a>
         <a aria-current={p.kind === "report" ? "page" : undefined}>근무 보고</a>
@@ -268,10 +272,11 @@ export function WeekendReviewView(p: { kind: "request" | "report"; item: Weekend
         <section className="card stack">
           <div className="between">
             <h2>{rep ? "휴일 근무 보고" : "휴일 근무 사전 신청"}</h2>
-            <span className="badge tint">{rep ? "보고 승인 대기" : "대표 승인 대기"}</span>
+            <span className="badge tint">{i.stageLabel ?? (rep ? "최종 승인 대기" : "사전 승인 대기")}</span>
           </div>
           <dl className="facts">
             <Row k="신청자" v={who(i)} />
+            <Row k="승인자" v={i.approverName ?? "대표이사"} />
             <Row k="근무일" v={dateFull(i.workOn)} />
             <Row k="프로젝트" v={i.project} />
             {req ? <Row k="사유" v={req.reason} /> : null}
@@ -279,7 +284,7 @@ export function WeekendReviewView(p: { kind: "request" | "report"; item: Weekend
             {rep ? <Row k="업무 내용" v={rep.note} /> : null}
             {rep?.workPlace ? <Row k="근무 장소" v={rep.workPlace} /> : null}
           </dl>
-          {rep ? <>
+          {final ? <>
             <label className="stack input-label">
               인정 근무 시간
               <input className="field" type="number" min={0} max={24} step={0.01} value={input} onChange={(e) => setInput(e.target.value)} disabled={p.busy} aria-invalid={!validHours} />
@@ -289,7 +294,7 @@ export function WeekendReviewView(p: { kind: "request" | "report"; item: Weekend
             </p>
           </> : null}
         </section>
-        <DecideBox mail={rep ? "승인하면 인정 근무 시간으로 리프레시를 계산하고 결과 메일을 보냅니다." : "신청자, 에스브이, 시디, 조직장에게 승인 또는 반려 결과를 보냅니다."} note={p.note} onNote={p.onNote} busy={p.busy} error={p.error} approveDisabled={!!rep && !validHours} onApprove={() => p.onApprove(rep ? recognizedHours : undefined)} onReject={p.onReject} />
+        <DecideBox mail={final ? "승인하면 인정 근무 시간으로 리프레시를 확정합니다." : rep ? "1차 승인하면 대표이사에게 최종 승인 요청을 보냅니다." : "신청자와 관련 담당자에게 결과를 보냅니다."} note={p.note} onNote={p.onNote} busy={p.busy} error={p.error} approveDisabled={final && !validHours} approveLabel={final ? "최종 승인" : rep ? "1차 승인" : "사전 승인"} onApprove={() => p.onApprove(final ? recognizedHours : undefined)} onReject={p.onReject} />
       </div>
     </>
   );

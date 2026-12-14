@@ -1,3 +1,4 @@
+import { loadWeekendApprovals } from "./weekend-approver";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -148,7 +149,7 @@ export async function notifyCeoChangeRequest(admin: SupabaseClient, ownerName: s
 
 
 /* ===== 휴일 근무 메일 (시안 06_휴일근무/08) ===== */
-type WeekendRow = { id: string; user_id: string; work_on: string; project: string | null; sv_id: string | null; cd_id?: string | null; reason?: string | null; hours?: number | null; refresh_days?: number | null; expires_on?: string | null };
+type WeekendRow = { id: string; user_id: string; work_on: string; project: string | null; sv_id: string | null; cd_id?: string | null; project_id?: string | null; reason?: string | null; hours?: number | null; refresh_days?: number | null; expires_on?: string | null };
 
 async function recipientOf(admin: SupabaseClient, id: string | null | undefined) {
   if (!id) return { email: "", name: "" };
@@ -156,50 +157,72 @@ async function recipientOf(admin: SupabaseClient, id: string | null | undefined)
   return { email: String(p?.email ?? "").trim(), name: String(p?.name ?? "") };
 }
 
-/** 알림 받을 사람: 대표 · 프로젝트 SV · 신청자 소속 조직장 (중복 제거) */
-async function weekendCircle(admin: SupabaseClient, w: WeekendRow) {
-  const { data: st } = await admin.from("leave_staff").select("leader_id").eq("user_id", w.user_id).maybeSingle();
-  const { data: ceo } = await admin.from("leave_staff").select("user_id").eq("position", "대표");
-  const ceos = await Promise.all((ceo ?? []).map((row) => recipientOf(admin, row.user_id)));
-  const others = await Promise.all([recipientOf(admin, w.sv_id), recipientOf(admin, w.cd_id), recipientOf(admin, st?.leader_id)]);
-  const recipients = new Map<string, { email: string; name: string; ceo: boolean }>();
-  for (const [people, isCeo] of [[ceos, true], [others, false]] as const) {
-    for (const person of people) {
-      const email = person.email.toLowerCase();
-      if (email && !recipients.has(email)) recipients.set(email, { email, name: person.name, ceo: isCeo });
-    }
-  }
-  return recipients;
-}
-
 const weekendRows = (w: WeekendRow, name: string, extra: string[][] = []): string =>
   `<table style="width:100%;border-collapse:collapse;">${[["신청자", name], ["근무일", fmtMailDate(w.work_on)], ["프로젝트", w.project ?? "-"], ...extra].map(([k, v]) => mailRow(k, v)).join("")}</table>`;
 
-/** 사전 신청이 오면 대표 · SV · 조직장에게 알린다 (대표가 검토). */
+export function weekendNotificationIds(teamLeader: string | null | undefined, partLeader: string | null | undefined, sv: string | null) {
+  return [...new Set([teamLeader, partLeader, sv].filter((id): id is string => !!id))];
+}
+
+async function weekendCircle(admin: SupabaseClient, w: WeekendRow, decision: boolean) {
+  const [staff, ceo, approvals] = await Promise.all([
+    admin.from("leave_staff").select("*").eq("user_id", w.user_id).maybeSingle(),
+    admin.from("leave_staff").select("user_id").eq("position", "대표"),
+    loadWeekendApprovals(admin, [{ ...w, status: "requested" }])
+  ]);
+  const approval = approvals.get(w.id)!;
+  const ceoIds = new Set((ceo.data ?? []).map((row) => String(row.user_id)));
+  const ids = new Set([...ceoIds, ...weekendNotificationIds(staff.data?.leader_id, staff.data?.part_leader_id, approval.projectSvId)]);
+  const cdId = w.cd_id ?? approval.projectCdId;
+  if (decision && cdId) ids.add(cdId);
+  const people = await Promise.all([...ids].map(async (id) => ({
+    ...await recipientOf(admin, id), ceo: ceoIds.has(id), inbox: ceoIds.has(id) || (!decision && id === approval.approverId)
+  })));
+  const recipients = new Map<string, { email: string; name: string; inbox: boolean; ceo: boolean }>();
+  for (const person of people) {
+    const email = person.email.toLowerCase();
+    if (email && (!recipients.has(email) || person.inbox)) recipients.set(email, { ...person, email });
+  }
+  return { approval, recipients };
+}
+
 export async function notifyWeekendRequest(admin: SupabaseClient, w: WeekendRow, reason: string): Promise<boolean> {
   if (!leaveMailLive() || !hasLeaveMailSender()) return false;
-  const { data: prof } = await admin.from("profiles").select("name").eq("id", w.user_id).maybeSingle();
-  const name = String(prof?.name ?? "");
-  const body = `<p style="font-size:14px;line-height:1.7;margin:0 0 12px;">${escapeHtml(name)} 님이 휴일 근무 사전 신청을 보냈습니다. 대표가 신청을 검토합니다.</p>`;
-  const recipients = await weekendCircle(admin, w);
+  const [{ name }, { approval, recipients }] = await Promise.all([recipientOf(admin, w.user_id), weekendCircle(admin, w, false)]);
+  const body = `<p style="font-size:14px;line-height:1.7;margin:0 0 12px;">${escapeHtml(name)} 님이 휴일 근무 사전 신청을 보냈습니다.</p>`;
   let mailSent = false;
   for (const to of recipients.values()) {
-    const sent = await sendLeaveMail(to, "[연차대장] 휴일 근무 사전 신청 알림", "휴일 근무 사전 신청 알림", fmtMailDate(w.work_on), body + weekendRows(w, name, to.ceo ? [["사유", reason]] : []), to.ceo ? inboxPath("weekendRequest", w.id) : "/leave/annual", to.ceo ? "사전 신청 보기" : "전사 연차대장 보기").catch(() => false);
+    const facts = weekendRows(w, name, [["승인자", approval.approverName], ...(to.inbox ? [["사유", reason]] : [])]);
+    const sent = await sendLeaveMail(to, "[연차대장] 휴일 근무 사전 신청 알림", "휴일 근무 사전 신청 알림", fmtMailDate(w.work_on), body + facts, to.inbox ? inboxPath("weekendRequest", w.id) : "/leave/annual", to.inbox ? "사전 신청 보기" : "전사 연차대장 보기").catch(() => false);
     mailSent ||= sent;
   }
   return mailSent;
 }
 
-/** 대표가 사전 신청을 처리하면 신청자 · SV · 조직장 · 대표에게 결과를 알린다. */
 export async function sendWeekendDecisionMail(admin: SupabaseClient, w: WeekendRow, approved: boolean, note: string | null): Promise<void> {
   if (!leaveMailLive()) return;
-  const { data: prof } = await admin.from("profiles").select("name, email").eq("id", w.user_id).maybeSingle();
-  const name = String(prof?.name ?? "");
-  const body = (privateDetails: boolean) => `<p style="font-size:14px;line-height:1.7;margin:0 0 12px;">신청자와 SV·CD·조직장에게 사전 신청 결과를 알려드립니다.</p>${weekendRows(w, name, [["결과", approved ? "승인됨" : "반려됨"], ...(approved ? [["안내", "승인된 날짜에 휴일 근무를 진행해 주세요."]] : note && privateDetails ? [["반려 사유", note]] : [])])}`;
-  const owner = String(prof?.email ?? "").trim().toLowerCase();
-  const recipients = await weekendCircle(admin, w);
-  if (owner && !recipients.has(owner)) recipients.set(owner, { email: owner, name, ceo: false });
-  for (const [addr, recipient] of recipients) await sendLeaveMail(recipient, "[연차대장] 휴일 근무 사전 신청 결과", "휴일 근무 사전 신청 결과", fmtMailDate(w.work_on), body(addr === owner || recipient.ceo), addr === owner ? historyPath(w.id) : recipient.ceo ? inboxPath("weekendRequest", w.id) : "/leave/annual", addr === owner || recipient.ceo ? "신청 결과 보기" : "전사 연차대장 보기");
+  const [{ name, email }, { approval, recipients }] = await Promise.all([recipientOf(admin, w.user_id), weekendCircle(admin, w, true)]);
+  const owner = email.toLowerCase();
+  if (owner && !recipients.has(owner)) recipients.set(owner, { email: owner, name, inbox: false, ceo: false });
+  for (const [addr, recipient] of recipients) {
+    const body = weekendRows(w, name, [["승인자", approval.approverName], ["결과", approved ? "승인됨" : "반려됨"],
+      ...(approved ? [["안내", "승인된 날짜에 휴일 근무를 진행해 주세요."]] : note && (addr === owner || recipient.inbox) ? [["반려 사유", note]] : [])]);
+    await sendLeaveMail(recipient, "[연차대장] 휴일 근무 사전 신청 결과", "휴일 근무 사전 신청 결과", fmtMailDate(w.work_on), body, addr === owner ? historyPath(w.id) : recipient.inbox ? inboxPath("weekendRequest", w.id) : "/leave/annual", addr === owner || recipient.inbox ? "신청 결과 보기" : "전사 연차대장 보기");
+  }
+}
+
+export async function notifyWeekendReportReview(admin: SupabaseClient, w: WeekendRow & Record<string, unknown>): Promise<void> {
+  if (!leaveMailLive() || !hasLeaveMailSender()) return;
+  const approval = (await loadWeekendApprovals(admin, [{ ...w, status: "reported" }])).get(w.id)!;
+  const ceo = approval.approverId ? null : await admin.from("leave_staff").select("user_id").eq("position", "대표");
+  const ids = approval.approverId ? [approval.approverId] : (ceo?.data ?? []).map((row) => String(row.user_id));
+  const owner = await recipientOf(admin, w.user_id);
+  const title = "휴일 근무 보고 " + approval.stageLabel;
+  const body = weekendRows(w, owner.name, [["승인자", approval.approverName]]);
+  await Promise.all(ids.map(async (id) => {
+    const to = await recipientOf(admin, id);
+    await sendLeaveMail({ ...to, ceo: !approval.approverId }, "[연차대장] " + title, title, fmtMailDate(w.work_on), body, inboxPath("weekendReport", w.id), "보고 확인하기");
+  }));
 }
 
 /** 근무일 다음 날까지 보고가 없으면 본인에게 보고를 요청한다 (크론). */

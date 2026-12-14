@@ -5,10 +5,12 @@ import { LEAVE_REFRESH_12H_FROM } from "@/lib/leave/rules";
 import { Title } from "./base";
 
 const refreshFlow = [
-  "근무 요청",
+  "사전 신청",
+  "사전 승인",
   "근무",
   "근무 보고",
-  "대표 인정 시간 입력·승인",
+  "1차 승인",
+  "대표이사 최종 승인·인정 시간 확정",
   "리프레시 부여(다음 날부터 사용)",
   "만료 1개월 전 메일",
   "만료일 지나면 자동 소멸"
@@ -103,6 +105,8 @@ export function RulesView() {
             </li>
           ))}
         </ol>
+        <p>사전 신청은 팀장, 지정된 파트장, 프로젝트 에스브이, 대표이사에게 알립니다. 프로젝트 코드에 지정된 에스브이가 사전 승인합니다. 에스브이가 없거나, 프로젝트를 지정하지 않았거나, 에스브이가 본인인 경우 대표이사가 사전 승인합니다.</p>
+        <p>근무 보고는 사전 승인자가 1차 승인하고 대표이사가 인정 시간을 조정해 최종 승인하면 리프레시가 확정됩니다. 대표이사가 사전 승인한 건은 보고 화면에서 1차 승인과 최종 승인을 한 번에 처리합니다.</p>
         <RulesTable label="리프레시 부여 일수와 기한" headers={["구분", "기준"]} rows={[
           ["4시간 미만", `${refreshDaysForHours(3, LEAVE_REFRESH_12H_FROM)}일`],
           ["4시간 이상 8시간 미만", `${refreshDaysForHours(4, LEAVE_REFRESH_12H_FROM)}일`],

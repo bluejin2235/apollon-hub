@@ -1,0 +1,66 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { nameMap } from "./names";
+
+type WeekendRecord = Record<string, unknown>;
+type Project = { id: string; code: string; name: string; sv_user_id?: string | null; cd_user_id?: string | null };
+
+export function weekendProjectSv(project: Project | undefined): string | null {
+  return project?.sv_user_id ?? null;
+}
+
+export function weekendApproval(row: WeekendRecord, projectSvId: string | null, names: ReadonlyMap<string, string>) {
+  const preApprover = projectSvId !== row.user_id ? projectSvId : null;
+  // 컬럼이 없는 데이터베이스에서는 대표이사가 기존 방식으로 보고를 처리한다.
+  const hasFirstReview = Object.hasOwn(row, "report_first_approved_at");
+  // 사전 승인 당시 기록된 담당자가 보고의 1차 승인자다.
+  const firstApprover = hasFirstReview && typeof row.leader_approved_by === "string" && row.leader_approved_by !== row.user_id
+    ? row.leader_approved_by : null;
+  const stage = row.status === "requested" ? "pre" : row.status === "reported"
+    ? firstApprover && !row.report_first_approved_at ? "first" : "final"
+    : null;
+  const approverId = stage === "pre" ? preApprover : stage === "first" ? firstApprover : null;
+  const approverName = approverId ? names.get(approverId) || "프로젝트 에스브이" : "대표이사";
+  const stageLabel = stage === "pre" ? "사전 승인 대기" : stage === "first" ? "1차 승인 대기" : stage === "final" ? "최종 승인 대기" : null;
+  return { stage, stageLabel, approverId, approverName, projectSvId, hasFirstReview };
+}
+
+export function canReviewWeekend(approval: ReturnType<typeof weekendApproval>, userId: string, ceo: boolean) {
+  return !!approval.stage && (approval.approverId ? approval.approverId === userId : ceo);
+}
+
+export async function loadWeekendApprovals(admin: SupabaseClient, rows: WeekendRecord[]) {
+  const ids = [...new Set(rows.flatMap((row) => typeof row.project_id === "string" ? [row.project_id] : []))];
+  const labels = [...new Set(rows.flatMap((row) => !row.project_id && typeof row.project === "string" ? [row.project] : []))];
+  const keys = labels.map((label) => /^A\d{2}[BDRME]?\d{0,2}(?=_)/.exec(label)?.[0]);
+  const codes = [...new Set(keys.filter((code): code is string => !!code))];
+  const load = async (column: string, values: string[]) => {
+    if (!values.length) return [];
+    const { data, error } = await admin.from("hub_projects").select("*").in(column, values);
+    if (error) throw new Error("프로젝트 승인자를 확인하지 못했습니다.");
+    return data as Project[];
+  };
+  const [linked, coded, named] = await Promise.all([load("id", ids), load("code", codes), load("name", labels.filter((_, i) => !keys[i]))]);
+  const byId = new Map(linked.map((project) => [project.id, project]));
+  const projects = rows.map((row) => {
+    if (typeof row.project_id === "string") return byId.get(row.project_id);
+    const matches = [...coded, ...named].filter((project) => `${project.code}_${project.name}` === row.project || project.name === row.project);
+    return matches.length === 1 ? matches[0] : undefined;
+  });
+  const projectSvIds = projects.map(weekendProjectSv);
+  const approvers = rows.flatMap((row) => typeof row.leader_approved_by === "string" ? [row.leader_approved_by] : []);
+  const staff = approvers.length ? await admin.from("leave_staff").select("user_id, position").in("user_id", [...new Set(approvers)]) : null;
+  if (staff?.error) throw new Error("사전 승인자를 확인하지 못했습니다.");
+  const ceoIds = new Set(staff?.data?.filter((row) => row.position === "대표").map((row) => String(row.user_id)));
+  const names = await nameMap(admin, [...projectSvIds.filter((id): id is string => !!id), ...approvers]);
+  return new Map(rows.map((row, i) => [
+    String(row.id), {
+      ...weekendApproval({ ...row, leader_approved_by: ceoIds.has(String(row.leader_approved_by)) ? null : row.leader_approved_by }, projectSvIds[i], names),
+      projectCdId: projects[i]?.cd_user_id ?? null
+    }
+  ]));
+}
+
+export async function isWeekendProjectSv(admin: SupabaseClient, userId: string): Promise<boolean> {
+  const { data, error } = await admin.from("hub_projects").select("id").eq("sv_user_id", userId).limit(1);
+  return !error && !!data?.length;
+}

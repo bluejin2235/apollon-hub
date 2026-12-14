@@ -327,7 +327,7 @@ function Wizard({ editId, weekend }: { editId: string | null; weekend: boolean }
   if (step === "sform") {
     return <SickFormView data={data} ym={cur} onMonth={(y, m) => setYm([y, m])} kind={sKind} onKind={setSKind} start={sStart} end={sEnd} phase={sPhase} onPhase={setSPhase} onPick={pickSick} days={sCalc ? sCalc.days : null} reason={sReason} onReason={setSReason} saving={saving} error={error} onBack={chooseAgain} onSend={() => submit(sendSick)} />;
   }
-  // 휴일 근무 사전 신청 (순서도 6): 토·일·공휴일·전사연휴만, 프로젝트 SV·CD 자동, 대표 승인
+  // 휴일 근무 사전 신청 (순서도 6): 토·일·공휴일·전사연휴만, 프로젝트 담당자 기준으로 사전 승인
   function enterWeekend() {
     setError(null);
     setWDate(null);
@@ -338,9 +338,8 @@ function Wizard({ editId, weekend }: { editId: string | null; weekend: boolean }
     setStep("wform");
   }
   async function sendWeekend() {
-    const proj = wProjects.find((p) => p.id === wProjectId);
-    if (!wDate || !proj) return;
-    const res = await fetch("/api/leave/weekend", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ workOn: wDate, reason: wReason.trim(), project: proj.name, projectId: proj.id, svId: proj.sv_user_id }) });
+    if (!wDate) return;
+    const res = await fetch("/api/leave/weekend", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ workOn: wDate, reason: wReason.trim(), projectId: wProjectId }) });
     const d = (await res.json().catch(() => ({}))) as { id?: string; error?: string };
     if (!res.ok) return setError(d.error ?? "신청하지 못했습니다");
     finish(d.id);

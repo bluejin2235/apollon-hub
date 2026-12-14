@@ -12,7 +12,7 @@ import { displayDays, leaveLabel, leaveResponse, shortPeriod, TimelineDate } fro
 import { useLegacyRecords } from "./legacy-views";
 import { MyLeaveDetail, type LeaveAction } from "./my-leave-detail";
 import type { MySick } from "./sick-views";
-import type { MyWeekend } from "./weekend-views";
+import { weekendApprovalStatus, type MyWeekend } from "./weekend-views";
 
 type OwnWeekend = MyWeekend & { change_requested?: boolean; change_reject_note?: string | null };
 type OwnRequest = MySick & { status: string; congrats_kind: string | null; menstrual_portion?: MenstrualPortion; decision_note?: string | null; change_requested?: boolean; change_reject_note?: string | null };
@@ -263,10 +263,10 @@ export function MyLeaveView({ data, reload, initialKind, initialItem }: { data: 
       : debit && (debit.carry > 0 ? "이월에서 차감" : "올해분에서 차감");
     const status = item.weekend ? (
       item.weekend.status === "approved" && item.startOn <= data.asOf ? ["근무 보고 대기", "tint"] :
-      item.weekend.status === "reported" ? ["대표 확인 대기", "tint"] :
+      item.weekend.status === "reported" ? [weekendApprovalStatus(item.weekend) || "보고 승인 대기", "tint"] :
       item.weekend.status === "done" ? ["완료", "good"] :
       item.weekend.status === "rejected" ? ["반려", "warn"] :
-      item.weekend.status === "approved" ? ["승인됨", "good"] : ["승인 대기", "tint"]
+      item.weekend.status === "approved" ? ["승인됨", "good"] : [weekendApprovalStatus(item.weekend) || "사전 승인 대기", "tint"]
     ) : item.sick && !item.sick.sick_approved_at ? (
       item.sick.cert_path ? ["대표 확인 대기", "tint"] :
       item.endOn < data.asOf ? ["사후 진단서 제출 대기", "warn"] : ["사전 신청됨", "tint"]

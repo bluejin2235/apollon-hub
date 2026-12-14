@@ -23,7 +23,7 @@ type Sick = {
   id: string; user_id: string; name: string; leave_type: string; start_on: string; end_on: string; days: number;
   annual_days: number | null; sick_days: number | null; sick_pay_ratio: number | null; reason: string | null; yearSickDays: number; hasCert: boolean; sick_approved_at: string | null; id2?: string;
 };
-type Staff = { id: string; name: string; dept: string | null; position: string | null; gender: "M" | "F" | null };
+type Staff = { id: string; name: string; dept: string | null; position: string | null; gender: "M" | "F" | null; partLeaderId: string | null };
 type Settle = {
   name: string; hireDate: string; leaveDate: string | null; asOf: string; annualRemaining: number; carryoverRemaining: number;
   refreshRemaining: number; totalRemaining: number; debt: number; result: string;
@@ -106,9 +106,13 @@ export default function LeaveAdminView() {
   const [staff, setStaff] = useState<Staff[]>([]);
   const [staffError, setStaffError] = useState("");
   const [staffId, setStaffId] = useState("");
+  const [partLeaderAvailable, setPartLeaderAvailable] = useState(false);
+  const [partLeaderDraft, setPartLeaderDraft] = useState<string>();
+  const [savingPartLeader, setSavingPartLeader] = useState(false);
   const [genderDraft, setGenderDraft] = useState<"M" | "F" | "">("");
   const [savingGender, setSavingGender] = useState(false);
   const selectedStaff = staff.find((person) => person.id === staffId);
+  const partLeader = partLeaderDraft ?? selectedStaff?.partLeaderId ?? "";
   const gender = genderDraft || selectedStaff?.gender || "";
   const [who, setWho] = useState("");
   const [asOf, setAsOf] = useState("");
@@ -133,7 +137,7 @@ export default function LeaveAdminView() {
     const results = await Promise.all([
       api<{ holidays: Holiday[] }>("/api/leave/admin/holidays", { signal }),
       api<{ sick: Sick[]; limit: number }>("/api/leave/admin/sick", { signal }),
-      api<{ staff?: Staff[]; error?: string }>("/api/leave/admin/staff", { signal })
+      api<{ staff?: Staff[]; partLeaderAvailable?: boolean; error?: string }>("/api/leave/admin/staff", { signal })
     ]).catch(() => {
       controller.abort();
       return null;
@@ -153,7 +157,10 @@ export default function LeaveAdminView() {
       setSick(s.data.sick ?? []);
       setLimit(s.data.limit ?? 60);
     }
-    if (st.ok) setStaff(st.data.staff ?? []);
+    if (st.ok) {
+      setStaff(st.data.staff ?? []);
+      setPartLeaderAvailable(st.data.partLeaderAvailable === true);
+    }
     setMailTestAllowed(st.ok && process.env.LEAVE_CLIENT_VERCEL_ENV !== "production");
     setStaffError(st.ok ? "" : st.data.error ?? "직원 목록을 불러오지 못했습니다.");
   }, []);
@@ -241,6 +248,24 @@ export default function LeaveAdminView() {
     setMsg(r.ok ? `${year}년 올해 할당을 ${manDays}일로 저장했습니다 (직접 입력).` : String(r.data.error ?? "실패"));
   }
 
+  async function savePartLeader() {
+    if (!selectedStaff || !partLeaderAvailable || savingPartLeader) return;
+    setSavingPartLeader(true);
+    try {
+      const partLeaderId = partLeader || null;
+      const r = await send("/api/leave/admin/staff", "PATCH", { userId: selectedStaff.id, partLeaderId });
+      setMsg(r.ok ? "파트장을 저장했습니다." : String(r.data.error ?? "파트장을 저장하지 못했습니다."));
+      if (r.ok) {
+        setStaff((people) => people.map((person) => person.id === selectedStaff.id ? { ...person, partLeaderId } : person));
+        setPartLeaderDraft(undefined);
+      }
+    } catch {
+      setMsg("파트장 저장 결과를 확인하지 못했습니다.");
+    } finally {
+      setSavingPartLeader(false);
+    }
+  }
+
   async function saveGender() {
     if (!selectedStaff || !gender || savingGender) return;
     setSavingGender(true);
@@ -311,7 +336,7 @@ export default function LeaveAdminView() {
         {staffError ? <p role="alert">{staffError}</p> : null}
         <div className="mt-3 flex flex-wrap items-end gap-2">
           <label className="grid min-w-0 max-w-full gap-1 text-sm">직원
-            <select className={input} value={staffId} disabled={savingGender} onChange={(event) => { setStaffId(event.target.value); setGenderDraft(""); }}>
+            <select className={input} value={staffId} disabled={savingGender || savingPartLeader} onChange={(event) => { setStaffId(event.target.value); setGenderDraft(""); setPartLeaderDraft(undefined); }}>
               <option value="">직원 선택</option>
               {staff.map((person) => <option key={person.id} value={person.id}>{[person.name, person.dept, person.position].filter(Boolean).join(" · ")}</option>)}
             </select>
@@ -324,7 +349,15 @@ export default function LeaveAdminView() {
             </select>
           </label>
           <button type="button" onClick={() => void saveGender()} disabled={!selectedStaff || !gender || gender === selectedStaff.gender || savingGender}
-            className="min-h-11 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:bg-slate-300">저장</button>
+            className="min-h-11 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:bg-slate-300">성별 저장</button>
+          <label className="grid min-w-0 max-w-full gap-1 text-sm">파트장
+            <select className={input} value={partLeader} disabled={!selectedStaff || !partLeaderAvailable || savingPartLeader} onChange={(event) => setPartLeaderDraft(event.target.value)}>
+              <option value="">미지정</option>
+              {staff.filter((person) => person.id !== staffId).map((person) => <option key={person.id} value={person.id}>{[person.name, person.dept, person.position].filter(Boolean).join(" · ")}</option>)}
+            </select>
+          </label>
+          <button type="button" onClick={() => void savePartLeader()} disabled={!selectedStaff || !partLeaderAvailable || partLeader === (selectedStaff.partLeaderId ?? "") || savingPartLeader}
+            className="min-h-11 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:bg-slate-300">파트장 저장</button>
         </div>
       </section>
 

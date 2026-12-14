@@ -35,7 +35,7 @@ const FlowSteps = ({ names, at, detail }: { names: string[]; at: number; detail?
   </div>
 );
 
-export type ProjectRow = { id: string; code: string; name: string; status: string; sv_user_id: string | null; cd_user_id: string | null; sv_name: string; cd_name: string };
+export type ProjectRow = { id: string; code: string; name: string; status: string; sv_user_id: string | null; cd_user_id: string | null; sv_name: string; cd_name: string; weekend_approver_name?: string };
 
 /* ===== 01 사전 신청 ===== */
 export function WeekendFormView(p: {
@@ -93,7 +93,7 @@ export function WeekendFormView(p: {
               setSubmittedProjectId(null);
               p.onProject(e.target.value);
             }}>
-              <option value="">프로젝트를 골라 주세요</option>
+              <option value="">프로젝트 미지정</option>
               {projects.map((x) => (
                 <option key={x.id} value={x.id}>
                   {projectLabel(x)}
@@ -101,16 +101,16 @@ export function WeekendFormView(p: {
               ))}
             </select>
           </label>
-          {proj ? <dl className="facts">
+          <dl className="facts">
             <div>
-              <dt>에스브이</dt>
-              <dd>{proj.sv_user_id ? proj.sv_name || "-" : "SV가 없어 대표가 바로 승인합니다"}</dd>
+              <dt>사전 승인자</dt>
+              <dd>{proj?.weekend_approver_name ?? (proj?.sv_user_id ? proj.sv_name || "프로젝트 에스브이" : "대표이사")}</dd>
             </div>
-            {proj.sv_user_id || proj.cd_user_id ? <div>
+            {proj?.cd_user_id ? <div>
               <dt>시디</dt>
               <dd>{proj.cd_name || "-"}</dd>
             </div> : null}
-          </dl> : null}
+          </dl>
           <label className="stack" style={{ gap: 6 }}>
             <strong className="small">예상 근무 시간</strong>
             <input className="input" inputMode="decimal" value={p.hours} onChange={(e) => p.onHours(e.target.value)} placeholder="예: 8" />
@@ -124,7 +124,7 @@ export function WeekendFormView(p: {
         </aside>
       </div>
       <ApplicationFooter onBack={p.onBack} onReset={p.onBack} busy={p.saving}
-        disabled={!p.date || !proj || !p.reason.trim()} onNext={() => {
+        disabled={!p.date || !!p.projectId && !proj || !p.reason.trim()} onNext={() => {
           setSubmittedProjectId(p.projectId);
           p.onSend();
         }} />
@@ -139,28 +139,29 @@ export function WeekendDoneView({ id, mode, date, project, svcd, reason, hours, 
   const mailStatus = mailPreview
     ? (testMailSent ? "시험 메일 발송됨" : "메일 발송 안 됨")
     : "연차대장 오픈 뒤 발송 · 메일 미리보기";
-  const [savedProject, setSavedProject] = useState<{ id: string; label: string } | null>(null);
+  const [saved, setSaved] = useState<MyWeekend | null>(null);
+  const savedItem = saved?.id === id ? saved : null;
+  const approvalStatus = savedItem ? weekendApprovalStatus(savedItem) : "";
   useEffect(() => {
-    if (!id || /^[A-Z0-9]{6}_/.test(project)) return;
+    if (!id) return;
     const controller = new AbortController();
     void (async () => {
       const res = await fetch("/api/leave/weekend?" + new URLSearchParams({ id }), { signal: controller.signal });
       if (!res.ok) return;
       const data = (await res.json()) as { mine?: MyWeekend[] };
-      const label = data.mine?.[0]?.project;
-      if (label && !controller.signal.aborted) setSavedProject({ id, label });
+      const item = data.mine?.[0];
+      if (item && !controller.signal.aborted) setSaved(item);
     })().catch(() => undefined);
     return () => controller.abort();
-  }, [id, project]);
+  }, [id]);
   return (
     <>
       <section className="done-hero pending-hero">
         <Mark name="calendar" />
         <div className="title">
           <div>
-            <span className={ceo ? "badge good" : "badge tint"}>{ceo ? "기록됨" : "대표 승인 대기"}</span>
+            <span className={ceo ? "badge good" : "badge tint"}>{approvalStatus || (ceo ? "기록됨" : "승인 대기")}</span>
             <h1>{request ? (ceo ? "휴일 근무를 기록했어요" : "사전 신청을 보냈어요") : ceo ? "휴일 근무 보고를 기록했어요" : "휴일 근무 보고를 보냈어요"}</h1>
-            {request && !ceo ? <p className="muted">대표 승인 대기 중입니다.</p> : null}
           </div>
         </div>
       </section>
@@ -177,14 +178,14 @@ export function WeekendDoneView({ id, mode, date, project, svcd, reason, hours, 
           <li>
             <Mark name="mail" tone={testMailSent ? "good" : "warn"} />
             <div>
-              <h3>{request ? "에스브이·시디·조직장 알림" : "대표에게 보고 알림"}</h3>
+              <h3>{request ? "팀장·파트장·에스브이·대표이사 알림" : "보고 승인자에게 알림"}</h3>
               <span className={`${testMailSent ? "success" : "warning"} small`}><Link className="text-link" href={"/leave/annual/mail-preview?" + new URLSearchParams({ kind: "weekend", id })}>{mailStatus}</Link></span>
             </div>
           </li>
           <li>
             <Mark name="calendar" />
             <div>
-              <h3>대표 승인 대기</h3>
+              <h3>{approvalStatus || "승인 처리"}</h3>
             </div>
           </li>
         </ol>
@@ -199,7 +200,7 @@ export function WeekendDoneView({ id, mode, date, project, svcd, reason, hours, 
             </div>
             <div>
               <dt>프로젝트</dt>
-              <dd>{savedProject?.id === id ? savedProject.label : project}</dd>
+              <dd>{savedItem?.project ?? (project || "미지정")}</dd>
             </div>
             {svcd ? (
               <div>
@@ -331,8 +332,10 @@ export function WeekendReportView(p: {
 }
 
 /* ===== 06 내 내역의 휴일 근무: 진행 단계 ===== */
-export type MyWeekend = { id: string; work_on: string; reason: string; project: string | null; status: string; hours: number | null; recognized_hours?: number | null; work_note: string | null; work_place?: string | null; refresh_days: number | null; expires_on: string | null; reject_note?: string | null; report_reject_note?: string | null };
-const WSTEPS = ["사전 신청", "대표 승인", "근무", "근무 보고", "대표 확인", "리프레시 부여"];
+export type MyWeekend = { id: string; work_on: string; reason: string; project: string | null; status: string; approval_stage?: string | null; approver_name?: string | null; hours: number | null; recognized_hours?: number | null; work_note: string | null; work_place?: string | null; refresh_days: number | null; expires_on: string | null; reject_note?: string | null; report_reject_note?: string | null };
+const WSTEPS = ["사전 신청", "사전 승인", "근무", "근무 보고", "보고 승인", "리프레시 부여"];
+export const weekendApprovalStatus = (w: Pick<MyWeekend, "approval_stage" | "approver_name">) =>
+  [w.approval_stage, w.approver_name].filter(Boolean).join(" · ");
 const wStage = (w: MyWeekend, today: string): number => (w.status === "done" ? 6 : w.status === "reported" ? 4 : w.status === "approved" ? (w.work_on <= today ? 3 : 2) : w.status === "requested" ? 1 : 0);
 
 export function WeekendHistory({ items, today, ceo = false, onCancel, onReport, embedded, busy }: { items: MyWeekend[]; today: string; ceo?: boolean; onCancel: (id: string) => void; onReport?: () => void; embedded?: boolean; busy?: boolean }) {
@@ -348,7 +351,7 @@ export function WeekendHistory({ items, today, ceo = false, onCancel, onReport, 
         const canReport = w.status === "approved" && w.work_on <= today;
         const rejection = rejected ? w.reject_note : canReport ? w.report_reject_note : null;
         const badge = <span className={`badge ${rejected ? "warn" : w.status === "done" ? "good" : "tint"}`}>
-          {w.status === "cancelled" ? "취소됨" : rejected ? "반려됨" : w.status === "done" ? "리프레시 부여됨" : w.status === "reported" ? "대표 확인 대기" : canReport ? "근무 보고 대기" : w.status === "approved" ? "승인됨" : "대표 승인 대기"}
+          {w.status === "cancelled" ? "취소됨" : rejected ? "반려됨" : w.status === "done" ? "리프레시 부여됨" : w.status === "reported" ? weekendApprovalStatus(w) || "보고 승인 대기" : canReport ? "근무 보고 대기" : w.status === "approved" ? "승인됨" : weekendApprovalStatus(w) || "사전 승인 대기"}
         </span>;
         return (
           <article key={w.id} className={embedded ? "stack" : "card stack"}>
@@ -370,7 +373,7 @@ export function WeekendHistory({ items, today, ceo = false, onCancel, onReport, 
             {embedded && rejection ? <p className="notice warn">{rejection}</p> : null}
             {embedded && w.work_note ? <p className="private-reason">{w.work_note}</p> : null}
             {w.work_place ? <p className="small">근무 장소 · {w.work_place}</p> : null}
-            {embedded ? <FlowSteps detail names={["사전 신청", "승인(반려 시 재신청)", "근무", "보고", "확인(반려 시 재보고)"]} at={rejected ? 1 : at} /> : rejected ? null : (
+            {embedded ? <FlowSteps detail names={["사전 신청", "승인(반려 시 재신청)", "근무", "보고", "보고 승인(반려 시 재보고)"]} at={rejected ? 1 : at} /> : rejected ? null : (
               <ol className="flow complete stage-list">
                 {WSTEPS.map((n, i) => (
                   <li key={n + i} data-state={i < at ? "done" : i === at ? "current" : ""}>

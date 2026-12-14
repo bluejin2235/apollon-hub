@@ -24,6 +24,10 @@ export default function AnnualLayout({ children }: { children: ReactNode }) {
                 <Shell active={active} data={ctx.data} crumb="연차 규정">
                   {children}
                 </Shell>
+              ) : active === "inbox" ? (
+                <Shell active={active} data={ctx.data} crumb={ctx.crumb}>
+                  {children}
+                </Shell>
               ) : ctx.error ? (
                 <div className="card stack" style={{ margin: 16 }}>
                   <p role="alert">{ctx.error}</p>

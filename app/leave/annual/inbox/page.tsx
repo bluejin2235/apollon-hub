@@ -13,6 +13,7 @@ import {
   TAB_NAMES,
   TAB_ORDER,
   WeekendReviewView,
+  WEEKEND_TABS,
   type ChangeMethod,
   type InboxData,
   type InboxTab
@@ -25,6 +26,7 @@ const EMPTY: InboxData = { negative: [], birthday: [], sick: [], congrats: [], w
 const diffDays = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000);
 
 type LinkedItem = {
+  stageLabel?: string | null; approverName?: string | null;
   name: string; startOn?: string; endOn?: string; status: string; project?: string | null; days?: number | null;
   reason?: string | null; note?: string | null; workNote?: string | null; workPlace?: string | null; hours?: number | null;
   previousReportRejectNote?: string | null;
@@ -36,6 +38,7 @@ const STATUS: Record<string, string> = { confirmed: "확정", cancelled: "취소
 function Inner({ linkedId, linkedTab }: { linkedId: string; linkedTab: string }) {
   const { data } = useAnnual();
   const [inbox, setInbox] = useState<InboxData>(EMPTY);
+  const [weekendOnly, setWeekendOnly] = useState(false);
   const [forbidden, setForbidden] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -52,18 +55,25 @@ function Inner({ linkedId, linkedTab }: { linkedId: string; linkedTab: string })
   const [method, setMethod] = useState<ChangeMethod>("change");
   const [newDate, setNewDate] = useState<string | null>(null);
   const [ym, setYm] = useState<[number, number] | null>(null);
-  useCrumb(done ? "처리 완료" : open ? `${TAB_NAMES[tab]} 처리` : "대표 승인함");
+  useCrumb(done ? "처리 완료" : weekendOnly ? "휴일 근무 승인함" : "승인함");
 
   const load = useCallback(async () => {
     setLoading(true);
     setLoadFailed(false);
     try {
-      const { status, body } = await fetchWithTimeout("/api/leave/admin/inbox", { credentials: "same-origin" }, async (res) => ({
-        status: res.status, body: res.ok ? await res.json() as InboxData : null
+      const { status, body: payload } = await fetchWithTimeout("/api/leave/admin/inbox", { credentials: "same-origin" }, async (res) => ({
+        status: res.status, body: res.ok ? await res.json() as Partial<InboxData> & { weekendOnly?: boolean } : null
       }));
       if (status === 403) return setForbidden(true);
-      if (!body) return setLoadFailed(true);
+      if (!payload) return setLoadFailed(true);
+      const body = { ...EMPTY, ...payload };
       setInbox(body);
+      setWeekendOnly(!!payload.weekendOnly);
+      if (payload.weekendOnly && !WEEKEND_TABS.some((entry) => entry === linkedTab)) {
+        setTab((current) => WEEKEND_TABS.some((entry) => entry === current) ? current : "weekendRequest");
+        setOpen(null);
+        return;
+      }
       const sick = linkedTab === "sick" && body.sick.find((item) => item.id === linkedId);
       if (sick) {
         setAnnualDays("0.00");
@@ -88,11 +98,10 @@ function Inner({ linkedId, linkedTab }: { linkedId: string; linkedTab: string })
     void load();
   }, [load]);
 
-  if (forbidden) return <p className="card">대표만 볼 수 있는 화면입니다.</p>;
-  if (!data) return null;
+  if (forbidden) return <p className="card">승인함을 볼 권한이 없습니다.</p>;
   if (loading) return <p role="status" className="card">승인함을 불러오는 중입니다.</p>;
   const reviewDate = tab === "changes" ? inbox.changes.find((item) => item.id === open || item.requestId === open)?.startOn : null;
-  const calendarDate = reviewDate || data.asOf;
+  const calendarDate = reviewDate || data?.asOf || "";
   const cur = ym ?? [+calendarDate.slice(0, 4), +calendarDate.slice(5, 7)];
 
   const reset = () => {
@@ -194,13 +203,15 @@ function Inner({ linkedId, linkedTab }: { linkedId: string; linkedTab: string })
     const rep = tab === "weekendReport";
     const item = (rep ? inbox.weekendReport : inbox.weekendRequest).find((x) => x.id === open);
     if (item) {
+      const first = item.stage === "first";
       const decide = (approve: boolean, recognizedHours?: number) =>
         void run(async () => {
-          const action = rep ? (approve ? "approve_report" : "reject_report") : approve ? "approve" : "reject";
+          const decision = approve ? "approve" : "reject";
+          const action = !rep ? decision : first ? decision + "_first_report" : decision + "_report";
           const r = await call(`/api/leave/weekend/${item.id}`, { method: "POST", body: JSON.stringify({ action, note: approve ? "" : note, recognizedHours }) });
           if (!r.ok) return String(r.d.error ?? "처리하지 못했습니다");
-          const recognition = rep && approve ? [{ h: `인정 ${r.d.recognizedHours}시간`, s: `리프레시 ${fmt(Number(r.d.refreshDays))}`, ok: true }] : [];
-          return { rejected: !approve, title: `${rep ? "휴일 근무 보고를" : "휴일 근무 신청을"} ${approve ? "승인" : "반려"}했어요`, sub: `${item.name} 님 · ${item.project}`, steps: [{ h: approve ? "승인 처리" : "반려 처리", s: "처리됨", ok: true }, ...recognition, { h: rep ? "본인에게 결과 메일" : "신청자·에스브이·시디·조직장 결과 메일", s: "발송 대기 · 연차대장 오픈 뒤 발송", ok: false }] };
+          const recognition = rep && approve && !first ? [{ h: `인정 ${r.d.recognizedHours}시간`, s: `리프레시 ${fmt(Number(r.d.refreshDays))}`, ok: true }] : [];
+          return { rejected: !approve, title: `${rep ? "휴일 근무 보고를" : "휴일 근무 신청을"} ${approve ? "승인" : "반려"}했어요`, sub: `${item.name} 님 · ${item.project}`, steps: [{ h: approve ? "승인 처리" : "반려 처리", s: "처리됨", ok: true }, ...recognition, { h: rep && first && approve ? "대표이사 최종 승인 요청" : rep ? "본인에게 결과 메일" : "신청자와 담당자에게 결과 메일", s: "발송 대기 · 연차대장 오픈 뒤 발송", ok: false }] };
         });
       const previousRejectNote = rep && linkedTab === tab && open === linkedId ? linkedItem?.previousReportRejectNote : null;
       return (
@@ -213,7 +224,7 @@ function Inner({ linkedId, linkedTab }: { linkedId: string; linkedTab: string })
       );
     }
   }
-  if (open && tab === "changes") {
+  if (open && tab === "changes" && data) {
     const item = inbox.changes.find((x) => x.id === open || x.requestId === open);
     if (item) {
       const submit = () =>
@@ -250,6 +261,7 @@ function Inner({ linkedId, linkedTab }: { linkedId: string; linkedTab: string })
         <div><dt>신청자</dt><dd>{linkedItem.name}</dd></div>
         {linkedItem.startOn && linkedItem.endOn ? <div><dt>기간</dt><dd>{rangeFull(linkedItem.startOn, linkedItem.endOn)}</dd></div> : null}
         <div><dt>상태</dt><dd>{STATUS[linkedItem.status] ?? "처리됨"}</dd></div>
+        {linkedItem.approverName ? <div><dt>승인자</dt><dd>{linkedItem.approverName}</dd></div> : null}
         {linkedItem.days != null ? <div><dt>일수</dt><dd>{fmt(linkedItem.days)}</dd></div> : null}
         {linkedItem.reason ? <div><dt>신청 사유</dt><dd>{linkedItem.reason}</dd></div> : null}
         {linkedItem.note ? <div><dt>처리 메모</dt><dd>{linkedItem.note}</dd></div> : null}
@@ -267,7 +279,7 @@ function Inner({ linkedId, linkedTab }: { linkedId: string; linkedTab: string })
       </dl> : loadFailed ? <div className="row ledger-controls"><p role="alert">항목을 불러오지 못했습니다.</p><button className="btn alt" type="button" onClick={() => void load()}>다시 불러오기</button></div> : <p role="status">항목을 찾지 못했습니다.</p>}
     </section>
   );
-  return <InboxListView data={inbox} loadFailed={loadFailed} onRetry={() => void load()} tab={tab} onTab={(t) => (setTab(t), reset())} onOpen={pick} />;
+  return <InboxListView data={inbox} weekendOnly={weekendOnly} loadFailed={loadFailed} onRetry={() => void load()} tab={tab} onTab={(t) => (setTab(t), reset())} onOpen={pick} />;
 }
 
 function linkedPendingItem(inbox: InboxData, tab: InboxTab | undefined, id: string) {
