@@ -36,7 +36,7 @@ export async function POST(request: NextRequest, ctx: Ctx) {
   const note = typeof body.note === "string" ? body.note.trim().slice(0, 300) || null : null;
   const mailRow = { ...w, id, user_id: String(w.user_id), work_on: String(w.work_on), project: (w.project as string | null) ?? null, sv_id: (w.sv_id as string | null) ?? null };
   const isCeo = await isLeaveCeo(admin, gate.user);
-  const approval = review ? (await loadWeekendApprovals(admin, [w])).get(String(w.id)) : undefined;
+  const approval = review ? (await loadWeekendApprovals(admin, [w], isCeo ? me : undefined)).get(String(w.id)) : undefined;
   if (review && (!approval || !canReviewWeekend(approval, me, isCeo) ||
       (pre ? approval.stage !== "pre" : first ? approval.stage !== "first" : approval.stage !== "final"))) {
     return NextResponse.json({ error: "이 단계의 승인·반려 권한이 없습니다." }, { status: 403 });
@@ -102,6 +102,7 @@ export async function POST(request: NextRequest, ctx: Ctx) {
     const expiresOn = refreshExpiresOn(String(w.work_on));
     const finish = (hours: number, saveRecognition: boolean) => pendingReport({
       status: "done", refresh_days: refreshDaysForHours(hours, String(w.work_on)), expires_on: expiresOn,
+      ...(approval?.combinedReview && approval.hasFirstReview ? { report_first_approved_at: now } : {}),
       ...(saveRecognition ? { recognized_hours: hours } : {})
     });
     const recognizedHours = requestedHours;

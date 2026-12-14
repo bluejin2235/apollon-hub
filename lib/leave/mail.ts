@@ -183,12 +183,13 @@ export async function ceoRecipient(admin: SupabaseClient) {
   return { ...await recipientOf(admin, data?.user_id), ceo: true };
 }
 
-type NegativeBalance = { negativeDays: number; remainingBefore: number; balanceYear: string; cumulativeNegativeDays: number };
+type NegativeBalance = Omit<import("./ledger-db").AnnualRequestApproval, "status">;
 
 function negativeBalanceRows(balance: NegativeBalance) {
   return mailRow("현재 남은 연차 (" + balance.balanceYear + "년 기준)", balance.remainingBefore.toFixed(2) + "일") +
     mailRow("이번 신청으로 늘어나는 마이너스", balance.negativeDays.toFixed(2) + "일") +
-    mailRow("신청 뒤 누적 마이너스", balance.cumulativeNegativeDays.toFixed(2) + "일");
+    mailRow("신청 뒤 누적 마이너스", balance.cumulativeNegativeDays.toFixed(2) + "일") +
+    (balance.balanceReason ? mailRow("잔여 산정 이유", balance.balanceReason) : "");
 }
 
 export async function notifyNegativeRequest(admin: SupabaseClient, userId: string, id: string, type: string, startOn: string, endOn: string, balance: NegativeBalance & { days: number }): Promise<void> {

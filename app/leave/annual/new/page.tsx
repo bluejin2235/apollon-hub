@@ -25,7 +25,7 @@ function approvalFrom(value: ApprovalResponse): Approval | null {
   if ((value.status !== "requested" && value.status !== "confirmed") || !value.balanceYear ||
     value.remainingBefore === undefined || value.negativeDays === undefined || value.cumulativeNegativeDays === undefined) return null;
   return { status: value.status, balanceYear: value.balanceYear, remainingBefore: value.remainingBefore,
-    negativeDays: value.negativeDays, cumulativeNegativeDays: value.cumulativeNegativeDays };
+    negativeDays: value.negativeDays, cumulativeNegativeDays: value.cumulativeNegativeDays, balanceReason: value.balanceReason };
 }
 
 const CRUMB: Record<Step, string> = { kind: "종류 고르기", date: "연차·반차 입력", blocked: "아직 안 생긴 연차", conflict: "겹치는 연차", minus: "마이너스 연차", confirm: "확인", cpick: "경조 휴가 신청", cdate: "경조사일 확인", cbirth: "배우자 출산 휴가", sform: "병가 사전 신청", wform: "휴일 근무 사전 신청", short: "신청 일수 확인" };
@@ -423,7 +423,7 @@ function Wizard({ editId, weekend }: { editId: string | null; weekend: boolean }
   if (step === "minus" && start && endEff && minusDays > 0) {
     return <>
       <ProcessCard kind={kind === "annual" ? "annual" : "half"} />
-      <MinusView kind={kind} startOn={start} endOn={endEff} before={before} balanceYear={balanceYear} cumulativeNegativeDays={cumulativeNegativeDays} minusDays={minusDays} agreed={agreed} onAgree={setAgreed} />
+      <MinusView kind={kind} startOn={start} endOn={endEff} before={before} balanceYear={balanceYear} balanceReason={approval?.balanceReason} cumulativeNegativeDays={cumulativeNegativeDays} minusDays={minusDays} agreed={agreed} onAgree={setAgreed} />
       {error ? <p role="alert" className="warning">{error}</p> : null}
       <ApplicationFooter onBack={() => setStep("date")} onReset={chooseAgain} onNext={() => { setError(null); setStep("confirm"); }} disabled={!agreed} />
     </>;
@@ -431,7 +431,7 @@ function Wizard({ editId, weekend }: { editId: string | null; weekend: boolean }
   if (step === "confirm" && start && endEff && calc && calc.days !== null) {
     return <>
       <ProcessCard kind={kind === "annual" ? "annual" : "half"} />
-      <ConfirmView data={data} kind={kind} startOn={start} endOn={endEff} cost={cost} span={calc.span} before={before} excluded={excludedText()} error={error} editing={!!editId} balanceYear={balanceYear} cumulativeNegativeDays={cumulativeNegativeDays} minusDays={agreed ? minusDays : 0} />
+      <ConfirmView data={data} kind={kind} startOn={start} endOn={endEff} cost={cost} span={calc.span} before={before} excluded={excludedText()} error={error} editing={!!editId} balanceYear={balanceYear} balanceReason={approval?.balanceReason} cumulativeNegativeDays={cumulativeNegativeDays} minusDays={agreed ? minusDays : 0} />
       <ApplicationFooter onBack={() => setStep(minusDays > 0 ? "minus" : "date")} onReset={chooseAgain} onNext={() => submit(confirm)} busy={saving} nextLabel="신청" />
     </>;
   }

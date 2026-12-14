@@ -8,28 +8,29 @@ export function weekendProjectSv(project: Project | undefined): string | null {
   return project?.sv_user_id ?? null;
 }
 
-export function weekendApproval(row: WeekendRecord, projectSvId: string | null, names: ReadonlyMap<string, string>) {
+export function weekendApproval(row: WeekendRecord, projectSvId: string | null, names: ReadonlyMap<string, string>, preApprovedByCeo = false) {
   const preApprover = projectSvId !== row.user_id ? projectSvId : null;
   // 컬럼이 없는 데이터베이스에서는 대표이사가 기존 방식으로 보고를 처리한다.
   const hasFirstReview = Object.hasOwn(row, "report_first_approved_at");
   // 사전 승인 당시 기록된 담당자가 보고의 1차 승인자다.
-  const firstApprover = typeof row.leader_approved_by === "string" && row.leader_approved_by !== row.user_id
+  const firstApprover = !preApprovedByCeo && typeof row.leader_approved_by === "string" && row.leader_approved_by !== row.user_id
     ? row.leader_approved_by : null;
+  const combinedReview = row.status === "reported" && preApprovedByCeo && !row.report_first_approved_at;
   const stage = row.status === "requested" ? "pre" : row.status === "reported"
     ? hasFirstReview && firstApprover && !row.report_first_approved_at ? "first" : "final"
     : null;
   const approverId = stage === "pre" ? preApprover : stage === "first" ? firstApprover : null;
   const approverName = approverId ? names.get(approverId) || "프로젝트 SV" : "대표이사";
-  const stageLabel = stage === "pre" ? "사전 승인 대기" : stage === "first" ? "1차 승인 대기" : stage === "final" ? "최종 승인 대기" : null;
+  const stageLabel = stage === "pre" ? "사전 승인 대기" : stage === "first" ? "1차 승인 대기" : combinedReview ? "1차·최종 한 번에" : stage === "final" ? "최종 승인 대기" : null;
   const firstApprovalMissing = stage === "final" && !hasFirstReview && !!firstApprover;
-  return { stage, stageLabel, approverId, approverName, projectSvId, hasFirstReview, firstApprovalMissing };
+  return { stage, stageLabel, approverId, approverName, projectSvId, hasFirstReview, firstApprovalMissing, combinedReview };
 }
 
 export function canReviewWeekend(approval: ReturnType<typeof weekendApproval>, userId: string, ceo: boolean) {
   return !!approval.stage && (ceo || (approval.approverId === userId && approval.projectSvId === userId));
 }
 
-export async function loadWeekendApprovals(admin: SupabaseClient, rows: WeekendRecord[]) {
+export async function loadWeekendApprovals(admin: SupabaseClient, rows: WeekendRecord[], verifiedCeoId?: string) {
   const ids = [...new Set(rows.flatMap((row) => typeof row.project_id === "string" ? [row.project_id] : []))];
   const labels = [...new Set(rows.flatMap((row) => !row.project_id && typeof row.project === "string" ? [row.project] : []))];
   const keys = labels.map((label) => /^A\d{2}[BDRME]?\d{0,2}(?=_)/.exec(label)?.[0]);
@@ -52,10 +53,11 @@ export async function loadWeekendApprovals(admin: SupabaseClient, rows: WeekendR
   const staff = approvers.length ? await admin.from("leave_staff").select("user_id, position").in("user_id", [...new Set(approvers)]) : null;
   if (staff?.error) throw new Error("사전 승인자를 확인하지 못했습니다.");
   const ceoIds = new Set(staff?.data?.filter((row) => row.position === "대표").map((row) => String(row.user_id)));
+  if (verifiedCeoId) ceoIds.add(verifiedCeoId);
   const names = await nameMap(admin, [...projectSvIds.filter((id): id is string => !!id), ...approvers]);
   return new Map(rows.map((row, i) => [
     String(row.id), {
-      ...weekendApproval({ ...row, leader_approved_by: ceoIds.has(String(row.leader_approved_by)) ? null : row.leader_approved_by }, projectSvIds[i], names),
+      ...weekendApproval(row, projectSvIds[i], names, ceoIds.has(String(row.leader_approved_by))),
       projectCdId: projects[i]?.cd_user_id ?? null
     }
   ]));

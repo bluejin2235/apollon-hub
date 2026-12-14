@@ -686,7 +686,7 @@ export function ConflictView({ existing, kind, startOn, endOn, cost, before }: {
 
 /* ===== 06 확인 ===== */
 /* ===== 마이너스 연차: 급여 공제 동의 ===== */
-export function MinusView({ kind, startOn, endOn, before, balanceYear, cumulativeNegativeDays, minusDays, agreed, onAgree }: { kind: AnnualKind; startOn: string; endOn: string; before: number; balanceYear: string; cumulativeNegativeDays: number; minusDays: number; agreed: boolean; onAgree: (v: boolean) => void }) {
+export function MinusView({ kind, startOn, endOn, before, balanceYear, balanceReason, cumulativeNegativeDays, minusDays, agreed, onAgree }: { kind: AnnualKind; startOn: string; endOn: string; before: number; balanceYear: string; balanceReason?: string; cumulativeNegativeDays: number; minusDays: number; agreed: boolean; onAgree: (v: boolean) => void }) {
   return (
     <>
       <Steps at={2} minus />
@@ -706,7 +706,8 @@ export function MinusView({ kind, startOn, endOn, before, balanceYear, cumulativ
           <Facts rows={[
             [`현재 남은 연차 (${balanceYear}년 기준)`, fmt(before)],
             ["이번 신청으로 늘어나는 마이너스", fmt(minusDays)],
-            ["신청 뒤 누적 마이너스", fmt(cumulativeNegativeDays)]
+            ["신청 뒤 누적 마이너스", fmt(cumulativeNegativeDays)],
+            ...(balanceReason ? [["잔여 산정 이유", balanceReason] as [string, string]] : [])
           ]} />
         </section>
         <div className="card stack">
@@ -732,7 +733,7 @@ export function MinusView({ kind, startOn, endOn, before, balanceYear, cumulativ
   );
 }
 
-export function ConfirmView({ data, kind, startOn, endOn, cost, span, before, excluded, error, editing, balanceYear, cumulativeNegativeDays, minusDays = 0 }: { data: AnnualOverview; kind: AnnualKind; startOn: string; endOn: string; cost: number; span: number; before: number; excluded: string; error: string | null; editing: boolean; balanceYear: string; cumulativeNegativeDays: number; minusDays?: number }) {
+export function ConfirmView({ data, kind, startOn, endOn, cost, span, before, excluded, error, editing, balanceYear, balanceReason, cumulativeNegativeDays, minusDays = 0 }: { data: AnnualOverview; kind: AnnualKind; startOn: string; endOn: string; cost: number; span: number; before: number; excluded: string; error: string | null; editing: boolean; balanceYear: string; balanceReason?: string; cumulativeNegativeDays: number; minusDays?: number }) {
   return (
     <>
       <Steps at={minusDays > 0 ? 3 : 2} minus={minusDays > 0} />
@@ -751,7 +752,7 @@ export function ConfirmView({ data, kind, startOn, endOn, cost, span, before, ex
           </div>
           <Facts rows={[["사용 날짜", rangeFull(startOn, kind === "annual" ? endOn : startOn)], ["연차 종류", KIND_TEXT[kind]], ["사용 일수", fmt(cost)], ...(minusDays > 0 ? ([["이번 신청으로 늘어나는 마이너스", <span key="m" className="warning">{fmt(minusDays)}</span>], ["신청 뒤 누적 마이너스", fmt(cumulativeNegativeDays)]] as [string, ReactNode][]) : [])]} />
           <div className="rule">
-            <Facts rows={[[`현재 남은 연차 (${balanceYear}년 기준)`, fmt(before)], ...(minusDays === 0 && startOn.startsWith(balanceYear) && endOn.startsWith(balanceYear) ? [["신청 뒤 남는 일수", fmt(before - cost)] as [string, string]] : [])]} />
+            <Facts rows={[[`현재 남은 연차 (${balanceYear}년 기준)`, fmt(before)], ...(balanceReason ? [["잔여 산정 이유", balanceReason] as [string, string]] : []), ...(minusDays === 0 && startOn.startsWith(balanceYear) && endOn.startsWith(balanceYear) ? [["신청 뒤 남는 일수", fmt(before - cost)] as [string, string]] : [])]} />
           </div>
           {error ? <p className="warning">{error}</p> : null}
         </section>

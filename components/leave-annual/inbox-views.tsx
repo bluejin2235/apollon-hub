@@ -18,9 +18,9 @@ const KIND: Record<string, string> = { annual: "연차", half_am: "오전 반차
 export type Person = { name: string; title: string };
 export type BirthdayItem = Person & { id: string; startOn: string; days: number; reason: string };
 export type CongratsItem = Person & { id: string; startOn: string; endOn: string; days: number; reason: string };
-export type NegativeItem = CongratsItem & { leaveType: string; balance: { negativeDays: number; cumulativeNegativeDays: number; remainingBefore: number; balanceYear: string } | null };
+export type NegativeItem = CongratsItem & { leaveType: string; balance: import("@/lib/leave/ledger-db").AnnualRequestApproval | null };
 export type SickItem = CongratsItem & { leaveType: string; hasCert: boolean; overLimit: boolean };
-type WeekendStage = { stage?: "pre" | "first" | "final"; stageLabel?: string; approverName?: string };
+type WeekendStage = { stage?: "pre" | "first" | "final"; stageLabel?: string; approverName?: string; combinedReview?: boolean };
 export type WeekendReqItem = Person & WeekendStage & { id: string; workOn: string; project: string; reason: string };
 export type WeekendRepItem = Person & WeekendStage & { id: string; workOn: string; project: string; hours: number | null; note: string; workPlace?: string | null; refreshDays: number | null; expiresOn: string | null };
 export type ChangeItem = Person & { id: string; requestId: string; originalStatus: string; reason: string; requestedAt: string; leaveType: string; startOn: string; endOn: string; days: number; portion?: ChangeHalf } & ChangeTarget;
@@ -187,6 +187,7 @@ export function BirthdayReviewView(p: { item: BirthdayItem | NegativeItem; note:
               <Row k={`현재 남은 연차 (${negative.balance.balanceYear}년 기준)`} v={fmt(negative.balance.remainingBefore)} />
               <Row k="이번 신청으로 늘어나는 마이너스" v={fmt(negative.balance.negativeDays)} />
               <Row k="신청 뒤 누적 마이너스" v={fmt(negative.balance.cumulativeNegativeDays)} />
+              {negative.balance.balanceReason ? <Row k="잔여 산정 이유" v={negative.balance.balanceReason} /> : null}
             </> : negative ? <Row k="급여 공제" v="일수 확인 불가" /> : null}
             <Row k="신청 사유" v={i.reason || "-"} />
           </dl>
@@ -306,7 +307,7 @@ export function WeekendReviewView(p: { kind: "request" | "report"; item: Weekend
             </p>
           </> : null}
         </section>
-        <DecideBox mail={final ? "승인하면 인정 근무 시간으로 리프레시를 확정합니다." : rep ? "1차 승인하면 대표이사에게 최종 승인 요청을 보냅니다." : "신청자와 관련 담당자에게 결과를 보냅니다."} note={p.note} onNote={p.onNote} busy={p.busy} error={p.error} approveDisabled={final && !validHours} approveLabel={final ? "최종 승인" : rep ? "1차 승인" : "사전 승인"} onApprove={() => p.onApprove(final ? recognizedHours : undefined)} onReject={p.onReject} />
+        <DecideBox mail={final ? "승인하면 인정 근무 시간으로 리프레시를 확정합니다." : rep ? "1차 승인하면 대표이사에게 최종 승인 요청을 보냅니다." : "신청자와 관련 담당자에게 결과를 보냅니다."} note={p.note} onNote={p.onNote} busy={p.busy} error={p.error} approveDisabled={final && !validHours} approveLabel={i.combinedReview ? "1차·최종 한 번에 승인" : final ? "최종 승인" : rep ? "1차 승인" : "사전 승인"} onApprove={() => p.onApprove(final ? recognizedHours : undefined)} onReject={p.onReject} />
       </div>
     </>
   );

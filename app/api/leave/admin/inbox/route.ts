@@ -75,7 +75,7 @@ export async function GET(request: NextRequest) {
         .eq("id", id).maybeSingle();
       if (error) return failed();
       if (!row) return ceo ? empty() : forbidden();
-      const approval = (await loadWeekendApprovals(a, [row])).get(String(row.id))!;
+      const approval = (await loadWeekendApprovals(a, [row], ceo ? gate.user.id : undefined)).get(String(row.id))!;
       const report = tab === "weekendReport";
       if (!ceo && (!canReviewWeekend(approval, gate.user.id, false) || (report ? approval.stage !== "first" : approval.stage !== "pre"))) return forbidden();
       const projectFor = await loadLeaveProjectLabels(a, [row]);
@@ -115,7 +115,7 @@ export async function GET(request: NextRequest) {
     pending.push(...data);
     if (data.length < 500) break;
   }
-  const approvals = await loadWeekendApprovals(a, pending);
+  const approvals = await loadWeekendApprovals(a, pending, ceo ? gate.user.id : undefined);
   const weekend = pending.filter((row) => canReviewWeekend(approvals.get(String(row.id))!, gate.user.id, ceo));
   if (countOnly) {
     if (!ceo) return NextResponse.json({ count: weekend.length }, { headers });
@@ -135,10 +135,10 @@ export async function GET(request: NextRequest) {
   const projectFor = await loadLeaveProjectLabels(a, weekend);
   const weekendItems = (person: (id: unknown) => { name: string; title: string }) => {
     const items = weekend.map((row) => {
-      const { stage, stageLabel, approverName } = approvals.get(String(row.id))!;
+      const { stage, stageLabel, approverName, combinedReview } = approvals.get(String(row.id))!;
       return {
         id: row.id, ...person(row.user_id), workOn: row.work_on, project: projectFor(row) ?? "",
-        stage, stageLabel, approverName, reason: row.reason ?? "", hours: row.hours,
+        stage, stageLabel, approverName, combinedReview, reason: row.reason ?? "", hours: row.hours,
         note: row.work_note ?? "", workPlace: row.work_place ?? null, refreshDays: row.refresh_days, expiresOn: row.expires_on
       };
     });

@@ -20,6 +20,7 @@ export type AnnualRequestApproval = {
   remainingBefore: number;
   negativeDays: number;
   cumulativeNegativeDays: number;
+  balanceReason?: string;
 };
 
 function datedAnnualUses(id: string, start: string, end: string, days: number, holidays: ReadonlySet<string>): UseInput[] {
@@ -251,13 +252,49 @@ export async function loadLedger(admin: SupabaseClient, userId: string, asOf: st
   const originalNegative = approval?.original ? assess(approval.original, original, true).negative : 0;
   const result = buildLedger(lotsUsed, decision?.uses ?? finalUses, asOf, { debtSettledBefore: projectedSettlement });
   const negativeDays = Math.max(0, (decision?.negative ?? 0) - originalNegative);
-  return {
-    ...result,
-    ...(approval && current ? { approval: {
+  let requestBalance: AnnualRequestApproval | undefined;
+  if (approval && current) {
+    requestBalance = {
       status: negativeDays > 0 ? "requested" : "confirmed",
       balanceYear, remainingBefore: current.totalRemaining, negativeDays,
       cumulativeNegativeDays: current.debt + negativeDays
-    } } : {}),
+    };
+    const requestYear = approval.date.slice(0, 4);
+    if (!approval.excludeId && approval.endOn.startsWith(requestYear)) {
+      const boundary = requestYear + "-01-01";
+      const yearUses = projectedUses.filter((use) => use.date <= requestYear + "-12-31");
+      const carriedUses = yearUses.filter((use) => use.id.startsWith("d:"));
+      let settlement = carriedUses.map((use) => use.date).sort().at(-1);
+      let carriedDebt = carriedUses.filter((use) => use.date === boundary).reduce((sum, use) => sum + use.days, 0);
+      // 이월 기록이 아직 없으면 신청 연도 첫날에 앞 해의 부족분을 반영한다.
+      if (!settlement || settlement < boundary) {
+        carriedDebt = buildLedger(lotsUsed, yearUses.filter((use) => use.date < boundary), boundary, {
+          debtSettledBefore: settlement
+        }).debt;
+        if (carriedDebt > 0) {
+          yearUses.push({ id: `d:virtual:${requestYear}`, date: boundary, days: carriedDebt });
+          settlement = boundary;
+        }
+      }
+      const granted = annualGrants.some((grant) => String(grant.year) === requestYear && grant.granted_on <= approval.date);
+      // 장부 표시용 가상 부여는 아직 쓸 수 있는 잔여에 넣지 않는다.
+      const availableLots = lotsUsed.filter((lot) => approval.firstYear ||
+        !lot.id.startsWith(`g:virtual:${requestYear}`));
+      const remainingBefore = buildLedger(availableLots, yearUses, approval.date, { debtSettledBefore: settlement }).totalRemaining;
+      const addedDebt = Math.max(0, approval.days - Math.max(remainingBefore, 0));
+      requestBalance = {
+        status: addedDebt > 0 ? "requested" : "confirmed",
+        balanceYear: requestYear, remainingBefore, negativeDays: addedDebt,
+        cumulativeNegativeDays: Math.max(0, approval.days - remainingBefore),
+        ...(!granted && !approval.firstYear ? {
+          balanceReason: `${requestYear}년 연차 아직 부여 전${carriedDebt > 0 ? ` — 앞 해 마이너스 ${carriedDebt.toFixed(2)}일 이월` : ""}`
+        } : {})
+      };
+    }
+  }
+  return {
+    ...result,
+    ...(requestBalance ? { approval: requestBalance } : {}),
     ...(opts.includeCurrentBalance ? { currentBalance: summarizeLedger(result, asOf.slice(0, 4)) } : {}),
     ...(base ? { debtBase: base.debt, remainingBase: base.totalRemaining } : {}),
     ...(requestsById ? { requestsById } : {}),

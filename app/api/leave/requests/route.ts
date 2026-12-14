@@ -297,7 +297,7 @@ export async function POST(request: NextRequest) {
   if (error || !row) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
   if (balance?.status === "requested") {
     after(() => notifyNegativeRequest(gate.admin, targetId, String(row.id), type, startOn, endOn, { days, ...balance }).catch(() => undefined));
-    return NextResponse.json({ ok: true, id: row.id, status: "requested", days, startOn, endOn, warnNegative, notion: "skipped", mail: "off" });
+    return NextResponse.json({ ...balance, ok: true, id: row.id, days, startOn, endOn, warnNegative, notion: "skipped", mail: "off" });
   }
   const birthRule = congratsKind === "birth_spouse" ? congratsRow(congratsKind) : undefined;
   if (birthRule && eventOn) {
