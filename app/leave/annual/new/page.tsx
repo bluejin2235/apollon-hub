@@ -360,7 +360,7 @@ function Wizard({ editId, weekend }: { editId: string | null; weekend: boolean }
       <ShortView kind={kind} startOn={start} endOn={endEff} cost={cost} left={Math.min(before, accLeft ?? before)} />
       <ApplicationFooter onBack={() => { setStart(null); setEnd(null); setAnchor(null); setServerMinus(0); setAgreed(false); setStep("date"); }} onReset={chooseAgain} />
     </>;
-  if (step === "kind") return <KindView onBack={() => router.push(editId ? "/leave/annual/history" : "/leave/annual")} onWeekend={enterWeekend} onMenstrual={menstrualToday ? () => setStep("menstrual") : undefined} onSick={() => { setError(null); setSStart(null); setSEnd(null); setSReason(""); setSPhase("start"); setYm(null); setStep("sform"); }} onPick={pickKind} onCongrats={() => { setError(null); setCRow(null); setStep("cpick"); }} editing={!!editId} />;
+  if (step === "kind") return <KindView onWeekend={enterWeekend} onMenstrual={menstrualToday ? () => setStep("menstrual") : undefined} onSick={() => { setError(null); setSStart(null); setSEnd(null); setSReason(""); setSPhase("start"); setYm(null); setStep("sform"); }} onPick={pickKind} onCongrats={() => { setError(null); setCRow(null); setStep("cpick"); }} editing={!!editId} />;
   if (step === "blocked" && hire) {
     const acc = accruedAt(asOf) ?? 0;
     return <>

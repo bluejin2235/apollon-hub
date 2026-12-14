@@ -3,7 +3,7 @@
 // 연차·반차 화면 12장 (시안: Z:\13 Working\연차대장\UI설계\01_연차반차). 화면은 자료를 받아 그리기만 한다.
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ApplicationFooter, Calendar, Icon, Mark, Title, type CellView } from "./base";
+import { Calendar, Icon, Mark, Title, type CellView } from "./base";
 import {
   KIND_COST,
   KIND_TEXT,
@@ -434,16 +434,14 @@ const ART: Record<AnnualKind, ReactNode> = {
     </>
   )
 };
-export function KindView({ onPick, onBack, onMenstrual, onCongrats, onSick, onWeekend, editing }: { onPick: (k: AnnualKind) => void; onBack: () => void; onMenstrual?: () => void; onCongrats?: () => void; onSick?: () => void; onWeekend?: () => void; editing: boolean }) {
-  const [selected, setSelected] = useState<string | null>(null);
-  const choices: Record<string, (() => void) | undefined> = { annual: () => onPick("annual"), half_am: () => onPick("half_am"), half_pm: () => onPick("half_pm"), menstrual: onMenstrual, weekend: onWeekend, congrats: onCongrats, sick: onSick };
+export function KindView({ onPick, onMenstrual, onCongrats, onSick, onWeekend, editing }: { onPick: (k: AnnualKind) => void; onMenstrual?: () => void; onCongrats?: () => void; onSick?: () => void; onWeekend?: () => void; editing: boolean }) {
   return (
     <>
       <Steps at={0} />
       <Title h={editing ? "어떤 연차로 바꿀까요?" : "어떤 연차를 신청할까요?"} p={editing ? undefined : "생일 반차는 매년 1월 1일에 자동 등록됩니다. 날짜 변경은 내 연차에서 요청할 수 있습니다."} />
       <div className="grid columns">
         {(["annual", "half_am", "half_pm"] as AnnualKind[]).map((k) => (
-          <button key={k} type="button" className="card choice" aria-pressed={selected === k} onClick={() => setSelected(k)}>
+          <button key={k} type="button" className="card choice" onClick={() => onPick(k)}>
             <span className="choice-art">
               <svg className="illustration" viewBox="0 0 160 96" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 {ART[k]}
@@ -459,7 +457,7 @@ export function KindView({ onPick, onBack, onMenstrual, onCongrats, onSick, onWe
           </button>
         ))}
         {onMenstrual && !editing ? (
-          <button type="button" className="card choice" aria-pressed={selected === "menstrual"} onClick={() => setSelected("menstrual")}>
+          <button type="button" className="card choice" onClick={onMenstrual}>
             <span className="choice-art">
               <svg className="illustration" viewBox="0 0 160 96" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <rect x="46" y="23" width="67" height="48" rx="8" />
@@ -474,7 +472,7 @@ export function KindView({ onPick, onBack, onMenstrual, onCongrats, onSick, onWe
           </button>
         ) : null}
         {onWeekend && !editing ? (
-          <button type="button" className="card choice" aria-pressed={selected === "weekend"} onClick={() => setSelected("weekend")}>
+          <button type="button" className="card choice" onClick={onWeekend}>
             <span className="choice-art">
               <svg className="illustration" viewBox="0 0 160 96" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <rect x="46" y="23" width="67" height="48" rx="8" />
@@ -485,13 +483,13 @@ export function KindView({ onPick, onBack, onMenstrual, onCongrats, onSick, onWe
               <h2>휴일 근무</h2>
             </div>
             <div className="between">
-              <strong className="accent">대표 승인</strong>
+              <strong className="accent">SV · 대표 승인</strong>
               <Icon name="right" />
             </div>
           </button>
         ) : null}
         {onSick && !editing ? (
-          <button type="button" className="card choice" aria-pressed={selected === "sick"} onClick={() => setSelected("sick")}>
+          <button type="button" className="card choice" onClick={onSick}>
             <span className="choice-art">
               <svg className="illustration" viewBox="0 0 160 96" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <rect x="52" y="26" width="56" height="44" rx="8" />
@@ -508,7 +506,7 @@ export function KindView({ onPick, onBack, onMenstrual, onCongrats, onSick, onWe
           </button>
         ) : null}
         {onCongrats && !editing ? (
-          <button type="button" className="card choice" aria-pressed={selected === "congrats"} onClick={() => setSelected("congrats")}>
+          <button type="button" className="card choice" onClick={onCongrats}>
             <span className="choice-art">
               <svg className="illustration" viewBox="0 0 160 96" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M62 70c-8-10-8-22 0-28 6 6 6 18 0 28ZM98 70c8-10 8-22 0-28-6 6-6 18 0 28Z" />
@@ -525,7 +523,6 @@ export function KindView({ onPick, onBack, onMenstrual, onCongrats, onSick, onWe
           </button>
         ) : null}
       </div>
-      <ApplicationFooter onBack={onBack} onReset={selected ? () => setSelected(null) : undefined} onNext={selected ? choices[selected] : undefined} />
     </>
   );
 }
