@@ -25,9 +25,9 @@ export function CongratsPickView({ picked, onPick, onNext, onBack }: { picked: C
   return (
     <>
       <Steps at={0} names={STEPS} />
-      <Title h="경조 연차 종류를 골라 주세요" />
+      <Title h="경조 휴가 종류를 골라 주세요" />
       <div className="grid split">
-        <section className="card grid" aria-label="경조 연차 일수표">
+        <section className="card grid" aria-label="경조 휴가 일수표">
           <div className="grid leave-tables">
             {GROUPS.map((g) => (
               <table key={g} className="leave-table">
@@ -275,7 +275,7 @@ export function CongratsDoneView({ row, startOn, endOn, days, notion, mail }: { 
         <Mark name="check" tone="good" />
         <div className="title">
           <div>
-            <h1>경조 연차가 확정됐어요</h1>
+            <h1>경조 휴가가 확정됐어요</h1>
           </div>
         </div>
       </section>

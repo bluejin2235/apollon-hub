@@ -7,8 +7,9 @@ import { LEAVE_PAGE_SIZE, leaveYearPage } from "@/lib/leave/annual";
 import { activeLeaveStatus, changeRequestUnavailable, loadOwnChangeResults } from "@/lib/leave/edit";
 import { findLeaveOverlap } from "@/lib/leave/request-overlap";
 import { isLeaveCeo, requireLeaveUser, requireOwnLeaveHistoryUser } from "@/lib/leave/access";
-import { isMissingLeaveColumn, kstToday, loadLedger } from "@/lib/leave/ledger-db";
+import { isMissingLeaveColumn, kstToday, loadLedger, type AnnualRequestApproval } from "@/lib/leave/ledger-db";
 import { accruedMonthly } from "@/lib/leave/calc";
+import { CERT_BUCKET } from "@/lib/leave/cert";
 import { recalcCarryAfter } from "@/lib/leave/carry";
 import { BIRTH_MAX_SPLITS, congratsPlan, congratsReason, congratsRow } from "@/lib/leave/congrats";
 import { LEAVE_TYPES, requestDays, type LeaveType } from "@/lib/leave/rules";
@@ -91,7 +92,7 @@ export async function GET(request: NextRequest) {
   const congrats = request.nextUrl.searchParams.get("kind") === "congrats";
   const own = (portion: boolean) => {
     const table = gate.admin.from("leave_requests");
-    const query = portion ? table.select("id, leave_type, start_on, end_on, days, status, congrats_kind, event_on, annual_days, sick_days, sick_pay_ratio, reason, registered_by, created_at, cert_path, sick_approved_at, decision_note, menstrual_portion") : table.select("id, leave_type, start_on, end_on, days, status, congrats_kind, event_on, annual_days, sick_days, sick_pay_ratio, reason, registered_by, created_at, cert_path, sick_approved_at, decision_note");
+    const query = portion ? table.select("id, leave_type, start_on, end_on, days, status, congrats_kind, event_on, annual_days, sick_days, sick_pay_ratio, reason, registered_by, created_at, cert_path, cert_uploaded_at, sick_approved_at, decision_note, menstrual_portion") : table.select("id, leave_type, start_on, end_on, days, status, congrats_kind, event_on, annual_days, sick_days, sick_pay_ratio, reason, registered_by, created_at, cert_path, cert_uploaded_at, sick_approved_at, decision_note");
     return query.eq("user_id", gate.user.id);
   };
   if (!id && request.nextUrl.searchParams.has("year")) {
@@ -120,9 +121,15 @@ export async function GET(request: NextRequest) {
   let result = await load(true);
   if (isMissingLeaveColumn(result.error, "menstrual_portion")) result = await load(false);
   const { data, error } = result;
-  if (error && (congrats || id)) return NextResponse.json({ error: "경조 연차 내역을 불러오지 못했습니다." }, { status: 500 });
+  if (error && (congrats || id)) return NextResponse.json({ error: "경조 휴가 내역을 불러오지 못했습니다." }, { status: 500 });
   if (error) return NextResponse.json({ requests: [] });
-  const rows = data ?? [];
+  const rows = await Promise.all((data ?? []).map(async (row) => {
+    if (!id || !row.cert_path) return row;
+    const { data: file } = await gate.admin.storage.from(CERT_BUCKET).info(row.cert_path).catch(() => ({ data: null }));
+    const info = file as { userMetadata?: { originalName?: unknown }; metadata?: { originalName?: unknown } } | null;
+    const name = info?.userMetadata?.originalName ?? info?.metadata?.originalName;
+    return { ...row, cert_name: typeof name === "string" ? name : row.cert_path.split("/").pop() };
+  }));
   if (!id || !rows.some((row) => activeLeaveStatus(row.status))) {
     return NextResponse.json({ requests: rows }, { headers: { "Cache-Control": "private, no-store" } });
   }
@@ -145,6 +152,9 @@ export async function POST(request: NextRequest) {
     body = (await request.json()) as Record<string, unknown>;
   } catch {
     return NextResponse.json({ error: "요청 형식이 올바르지 않습니다." }, { status: 400 });
+  }
+  if (body?.preview === true && !["annual", "half_am", "half_pm"].includes(String(body.leaveType))) {
+    return NextResponse.json({ error: "미리 볼 신청 종류가 올바르지 않습니다." }, { status: 400 });
   }
   if (body?.leaveType === "menstrual") return confirmMenstrual(gate.admin, gate.user.id, body);
   const type = body?.leaveType as LeaveType;
@@ -236,26 +246,29 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  // 마이너스: 사용일 기준으로 이 신청 때문에 마이너스가 늘어나는지 본다 (만료되는 리프레시·미래 예약 반영). 늘어나면 급여 공제 동의가 있어야 신청된다 (취업규칙 대조 결정 6).
-  let warnNegative = false;
-  let negativeDays = 0;
-  let remainingBefore = 0;
+  // 미리보기와 저장 모두 같은 장부 판정을 사용한다.
+  let balance: AnnualRequestApproval | null = null;
   if (deducts) {
     try {
-      // 한 번 읽은 자료로 추가 전·후를 같이 계산한다 (사이에 예약이 바뀌어도 오판하지 않음)
-      const after = await loadLedger(gate.admin, targetId, kstToday(), { extraUses: [{ id: "new", date: startOn, days }] });
-      negativeDays = Math.max(0, (after?.debt ?? 0) - (after?.debtBase ?? 0));
-      remainingBefore = after?.remainingBase ?? 0;
-      warnNegative = negativeDays > 0;
+      const ledger = await loadLedger(gate.admin, targetId, kstToday(), { approval: { date: startOn, endOn, days, firstYear } });
+      if (!ledger?.approval) throw new Error("연차 잔여 확인 불가");
+      balance = ledger.approval;
     } catch {
-      return NextResponse.json({ error: "연차 잔여를 확인하지 못했습니다. 잠시 뒤 다시 시도해 주세요." }, { status: 500 }); // 조회 실패는 동의 검사를 통과시키지 않는다
+      return NextResponse.json({ error: "연차 잔여를 확인하지 못했습니다. 잠시 뒤 다시 시도해 주세요." }, { status: 500 });
     }
-    if (warnNegative && firstYear) return NextResponse.json({ error: "입사 1년 미만은 마이너스 연차를 신청할 수 없습니다.", code: "not_accrued" }, { status: 400 });
-    if (warnNegative && targetId !== gate.user.id) return NextResponse.json({ error: "마이너스 연차는 급여 공제 동의가 필요해 본인이 직접 신청해야 합니다." }, { status: 403 });
+    if (balance.status === "requested" && firstYear) return NextResponse.json({ error: "입사 1년 미만은 마이너스 연차를 신청할 수 없습니다.", code: "not_accrued" }, { status: 400 });
+    if (balance.status === "requested" && targetId !== gate.user.id) return NextResponse.json({ error: "마이너스 연차는 급여 공제 동의가 필요해 본인이 직접 신청해야 합니다." }, { status: 403 });
+    if (body.preview === true) return NextResponse.json(balance);
+    if (body.expectedStatus && (body.expectedStatus !== balance.status ||
+      (balance.status === "requested" && (body.expectedNegativeDays !== balance.negativeDays || body.expectedCumulativeNegativeDays !== balance.cumulativeNegativeDays ||
+        body.expectedBalanceYear !== balance.balanceYear || body.expectedRemainingBefore !== balance.remainingBefore)))) {
+      return NextResponse.json({ ...balance, code: "balance_changed", error: "연차 잔여가 바뀌었습니다. 신청 내용을 다시 확인해 주세요." }, { status: 409 });
+    }
+    if (balance.status === "requested" && body.negativeConsent !== true) {
+      return NextResponse.json({ ...balance, error: "이번 신청으로 늘어나는 마이너스는 급여에서 공제합니다. 동의해 주세요.", code: "negative_consent_required" }, { status: 400 });
+    }
   }
-  if (warnNegative && body.negativeConsent !== true) {
-    return NextResponse.json({ error: "마이너스 일수는 급여에서 공제합니다. 확인(동의)하면 신청할 수 있습니다.", code: "negative_consent_required", negativeDays }, { status: 400 });
-  }
+  const warnNegative = balance?.status === "requested";
 
   const { data: row, error } = await gate.admin
     .from("leave_requests")
@@ -269,7 +282,8 @@ export async function POST(request: NextRequest) {
       congrats_kind: congratsKind,
       event_on: eventOn,
       registered_by: targetId === gate.user.id ? null : gate.user.id,
-      ...(warnNegative ? { status: "requested", negative_consent_at: new Date().toISOString() } : {})
+      status: balance?.status ?? "confirmed",
+      ...(warnNegative ? { negative_consent_at: new Date().toISOString() } : {})
     })
     .select("id, created_at")
     .single();
@@ -277,8 +291,8 @@ export async function POST(request: NextRequest) {
   if (error?.code === "P4091") return NextResponse.json({ error: error.message }, { status: 409 });
   if (error?.code === "P4092") return NextResponse.json({ error: error.message }, { status: 400 });
   if (error || !row) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
-  if (warnNegative) {
-    after(() => notifyNegativeRequest(gate.admin, targetId, String(row.id), type, startOn, endOn, { days, negativeDays, remainingBefore }).catch(() => undefined));
+  if (balance?.status === "requested") {
+    after(() => notifyNegativeRequest(gate.admin, targetId, String(row.id), type, startOn, endOn, { days, ...balance }).catch(() => undefined));
     return NextResponse.json({ ok: true, id: row.id, status: "requested", days, startOn, endOn, warnNegative, notion: "skipped", mail: "off" });
   }
   const birthRule = congratsKind === "birth_spouse" ? congratsRow(congratsKind) : undefined;
@@ -306,7 +320,7 @@ export async function POST(request: NextRequest) {
   // 노션 일정 (실패해도 신청은 확정. 나중에 다시 보낼 수 있게 notion_page_id 가 비어 있음으로 남는다)
   const notion = await createNotionEvent(gate.admin, targetId, gate.user.email, type, startOn, endOn, String(row.id));
   await mailConfirmed(gate.admin, targetId, String(row.id), type, startOn, endOn, days, false, notion);
-  return NextResponse.json({ ok: true, id: row.id, days, startOn, endOn, warnNegative, notion, mail: leaveMailLive() ? "sent" : "off" });
+  return NextResponse.json({ ok: true, id: row.id, status: "confirmed", days, startOn, endOn, warnNegative, notion, mail: leaveMailLive() ? "sent" : "off" });
 }
 
 export async function PATCH(request: NextRequest) {

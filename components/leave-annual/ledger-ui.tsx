@@ -6,7 +6,7 @@ import { KIND_TEXT, dateShort, fmt } from "@/lib/leave/annual";
 
 const LABELS: Record<string, string> = {
   ...KIND_TEXT, annual: "연차", half: "반차", sick: "병가", sick_work: "업무상 병가",
-  sick_other: "업무 외 병가", congrats: "경조 연차", refresh: "리프레시 사용",
+  sick_other: "업무 외 병가", congrats: "경조 휴가", refresh: "리프레시 사용",
   refresh_use: "리프레시 사용", weekend: "휴일 근무", company_holiday: "전사 휴일",
   menstrual: "생리 휴가", health_check: "건강검진", carried_debt: "전년 초과 사용분"
 };

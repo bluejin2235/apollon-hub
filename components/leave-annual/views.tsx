@@ -514,7 +514,7 @@ export function KindView({ onPick, onMenstrual, onCongrats, onSick, onWeekend, e
               </svg>
             </span>
             <div>
-              <h2>경조 연차</h2>
+              <h2>경조 휴가</h2>
             </div>
             <div className="between">
               <strong className="accent">차감 없음</strong>
@@ -540,7 +540,6 @@ export function DateView(p: {
   calc: { span: number; days: number | null } | null;
   before: number;
   over: boolean;
-  minus?: boolean;
   editing: boolean;
 }) {
   const { data, kind, start, end, calc } = p;
@@ -578,14 +577,10 @@ export function DateView(p: {
             </p>
           </div>
           <div aria-live="polite">
-            <Facts rows={[["현재 남은 연차", fmt(p.before)], ["이번 신청", fmt(cost)], ["신청 뒤 남는 일수", fmt(p.before - cost)]]} />
+            <Facts rows={[[`현재 남은 연차 (${data.asOf.slice(0, 4)}년 기준)`, fmt(p.before)], ["이번 신청", fmt(cost)]]} />
             {p.over ? (
               <p id="pick-warning" className="warning small">
                 쓸 수 있는 연차를 넘는 기간입니다. 다음을 누르면 가능한 범위를 안내해 드려요.
-              </p>
-            ) : p.minus ? (
-              <p id="pick-warning" className="warning small">
-                남은 연차보다 많아 마이너스가 됩니다. 다음 단계에서 급여 공제 동의를 확인합니다.
               </p>
             ) : null}
           </div>
@@ -691,7 +686,7 @@ export function ConflictView({ existing, kind, startOn, endOn, cost, before }: {
 
 /* ===== 06 확인 ===== */
 /* ===== 마이너스 연차: 급여 공제 동의 ===== */
-export function MinusView({ kind, startOn, endOn, cost, before, minusDays, agreed, onAgree }: { kind: AnnualKind; startOn: string; endOn: string; cost: number; before: number; minusDays: number; agreed: boolean; onAgree: (v: boolean) => void }) {
+export function MinusView({ kind, startOn, endOn, before, balanceYear, cumulativeNegativeDays, minusDays, agreed, onAgree }: { kind: AnnualKind; startOn: string; endOn: string; before: number; balanceYear: string; cumulativeNegativeDays: number; minusDays: number; agreed: boolean; onAgree: (v: boolean) => void }) {
   return (
     <>
       <Steps at={2} minus />
@@ -708,34 +703,23 @@ export function MinusView({ kind, startOn, endOn, cost, before, minusDays, agree
               <span className="badge tint">{KIND_TEXT[kind]}</span>
             </div>
           </div>
-          <div className="grid comparison balance-calculation" aria-label={`남은 연차 ${fmt(before)} 빼기 신청 ${fmt(cost)}`}>
-            <div className="details">
-              <p className="muted">현재 남은 연차</p>
-              <strong className="big num">{fmt(before)}</strong>
-            </div>
-            <span className="big muted" aria-hidden="true">−</span>
-            <div className="details">
-              <p className="muted">이번 신청</p>
-              <strong className="big num">{fmt(cost)}</strong>
-            </div>
-            <span className="big muted" aria-hidden="true">=</span>
-            <div className="details conflict-request">
-              <p className="warning">신청 뒤 남는 연차</p>
-              <strong className="big num warning">−{fmt(minusDays)}</strong>
-            </div>
-          </div>
+          <Facts rows={[
+            [`현재 남은 연차 (${balanceYear}년 기준)`, fmt(before)],
+            ["이번 신청으로 늘어나는 마이너스", fmt(minusDays)],
+            ["신청 뒤 누적 마이너스", fmt(cumulativeNegativeDays)]
+          ]} />
         </section>
         <div className="card stack">
           <h2>급여 공제 동의</h2>
           <div className="notice warn">
             <Icon name="warn" />
             <div>
-              <strong>마이너스 일수는 급여에서 공제합니다</strong>
+              <strong>이번 신청으로 늘어나는 마이너스는 급여에서 공제합니다</strong>
               <p>공제 대상은 부족한 {fmt(minusDays)}입니다.</p>
             </div>
           </div>
           <label className="details row">
-            <input type="checkbox" className="consent-box" checked={agreed} onChange={(e) => onAgree(e.target.checked)} /> 마이너스 일수의 급여 공제에 동의합니다.
+            <input type="checkbox" className="consent-box" checked={agreed} onChange={(e) => onAgree(e.target.checked)} /> 이번 신청으로 늘어나는 마이너스의 급여 공제에 동의합니다.
           </label>
           <div className="stack">
             <p className="small muted" aria-live="polite">
@@ -748,7 +732,7 @@ export function MinusView({ kind, startOn, endOn, cost, before, minusDays, agree
   );
 }
 
-export function ConfirmView({ data, kind, startOn, endOn, cost, span, before, excluded, error, editing, minusDays = 0 }: { data: AnnualOverview; kind: AnnualKind; startOn: string; endOn: string; cost: number; span: number; before: number; excluded: string; error: string | null; editing: boolean; minusDays?: number }) {
+export function ConfirmView({ data, kind, startOn, endOn, cost, span, before, excluded, error, editing, balanceYear, cumulativeNegativeDays, minusDays = 0 }: { data: AnnualOverview; kind: AnnualKind; startOn: string; endOn: string; cost: number; span: number; before: number; excluded: string; error: string | null; editing: boolean; balanceYear: string; cumulativeNegativeDays: number; minusDays?: number }) {
   return (
     <>
       <Steps at={minusDays > 0 ? 3 : 2} minus={minusDays > 0} />
@@ -765,16 +749,10 @@ export function ConfirmView({ data, kind, startOn, endOn, cost, span, before, ex
               </p>
             </div>
           </div>
-          <Facts rows={[["사용 날짜", rangeFull(startOn, kind === "annual" ? endOn : startOn)], ["연차 종류", KIND_TEXT[kind]], ["사용 일수", fmt(cost)], ...(minusDays > 0 ? ([["마이너스 일수", <span key="m" className="warning">{fmt(minusDays)}</span>]] as [string, ReactNode][]) : [])]} />
+          <Facts rows={[["사용 날짜", rangeFull(startOn, kind === "annual" ? endOn : startOn)], ["연차 종류", KIND_TEXT[kind]], ["사용 일수", fmt(cost)], ...(minusDays > 0 ? ([["이번 신청으로 늘어나는 마이너스", <span key="m" className="warning">{fmt(minusDays)}</span>], ["신청 뒤 누적 마이너스", fmt(cumulativeNegativeDays)]] as [string, ReactNode][]) : [])]} />
           <div className="rule">
-            <Facts rows={minusDays > 0 ? [["신청 전 남은 연차", fmt(before)], ["이번에 신청한 연차", fmt(cost)]] : [["현재 남은 연차", fmt(before)], ["신청 뒤 남는 일수", fmt(before - cost)]]} />
+            <Facts rows={[[`현재 남은 연차 (${balanceYear}년 기준)`, fmt(before)], ...(minusDays === 0 && startOn.startsWith(balanceYear) && endOn.startsWith(balanceYear) ? [["신청 뒤 남는 일수", fmt(before - cost)] as [string, string]] : [])]} />
           </div>
-          {minusDays > 0 ? (
-            <div className="rule between">
-              <strong>남은 연차</strong>
-              <strong className="big num warning">−{fmt(minusDays)}</strong>
-            </div>
-          ) : null}
           {error ? <p className="warning">{error}</p> : null}
         </section>
         <aside className="confirm-flow stack">
@@ -842,7 +820,7 @@ export function ConfirmView({ data, kind, startOn, endOn, cost, span, before, ex
 }
 
 /* ===== 07 완료 ===== */
-export function DoneView({ kind, startOn, endOn, cost, before, notion, mail, editing, id, minusDays = 0 }: { kind: AnnualKind; startOn: string; endOn: string; cost: number; before: number; notion: "created" | "skipped" | "failed"; mail: "sent" | "off"; editing: boolean; id: string; minusDays?: number }) {
+export function DoneView({ kind, startOn, endOn, cost, before, notion, mail, editing, id, minusDays = 0, cumulativeNegativeDays = minusDays + Math.max(0, -before), balanceYear = startOn.slice(0, 4) }: { kind: AnnualKind; startOn: string; endOn: string; cost: number; before: number; notion: "created" | "skipped" | "failed"; mail: "sent" | "off"; editing: boolean; id: string; minusDays?: number; cumulativeNegativeDays?: number; balanceYear?: string }) {
   return (
     <>
       <section className="done-hero">
@@ -886,19 +864,13 @@ export function DoneView({ kind, startOn, endOn, cost, before, notion, mail, edi
       <section className="completion-summary">
         <div className="stack">
           <h2>확정된 연차</h2>
-          <Facts rows={[["사용 날짜", rangeFull(startOn, kind === "annual" ? endOn : startOn)], ["연차 종류", KIND_TEXT[kind]], ["사용 일수", fmt(cost)], ...(minusDays > 0 ? ([["마이너스 일수", <span key="m" className="warning">{fmt(minusDays)}</span>]] as [string, ReactNode][]) : [])]} />
+          <Facts rows={[["사용 날짜", rangeFull(startOn, kind === "annual" ? endOn : startOn)], ["연차 종류", KIND_TEXT[kind]], ["사용 일수", fmt(cost)], ...(minusDays > 0 ? ([["이번 신청으로 늘어나는 마이너스", <span key="m" className="warning">{fmt(minusDays)}</span>], ["신청 뒤 누적 마이너스", fmt(cumulativeNegativeDays)]] as [string, ReactNode][]) : [])]} />
         </div>
         <div className="stack">
           <h2>연차 잔여</h2>
           <div className="rule">
-            <Facts rows={minusDays > 0 ? [["신청 전 남은 연차", fmt(before)], ["이번에 사용한 연차", fmt(cost)]] : [["현재 남은 연차", fmt(before)], ["신청 뒤 남는 일수", fmt(before - cost)]]} />
+            <Facts rows={minusDays > 0 ? [[`현재 남은 연차 (${balanceYear}년 기준)`, fmt(before)], ["이번에 사용한 연차", fmt(cost)]] : [["현재 남은 연차", fmt(before)], ["신청 뒤 남는 일수", fmt(before - cost)]]} />
           </div>
-          {minusDays > 0 ? (
-            <div className="rule between">
-              <strong>남은 연차</strong>
-              <strong className="big num warning">−{fmt(minusDays)}</strong>
-            </div>
-          ) : null}
         </div>
       </section>
       <div className="actions ledger-result-actions">

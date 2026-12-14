@@ -33,7 +33,7 @@ export type TimelineItem = Omit<PublicLeave, "days"> & {
 };
 
 const FILTERS = [
-  ["annual", "연차"], ["half", "반차"], ["birthday_half", "생일 반차"], ["congrats", "경조 연차"],
+  ["annual", "연차"], ["half", "반차"], ["birthday_half", "생일 반차"], ["congrats", "경조 휴가"],
   ["menstrual", "생리 휴가"], ["sick", "병가"], ["refresh", "리프레시"], ["weekend", "휴일 근무"]
 ] as const;
 
@@ -130,7 +130,7 @@ function Balance({ data, year, current, legacy, items, weekend }: { data: Annual
         {waitingForGrant ? null : <tfoot><tr><th scope="row">남은 연차</th><td className="num" colSpan={2}>{displayDays(remaining)}</td></tr></tfoot>}
       </table>
       <dl className="small extra-leave" aria-label="기타 연차 사용">
-        <div><dt>경조 연차 사용</dt><dd className="num">{fmt(sum("congrats"))}</dd></div>
+        <div><dt>경조 휴가 사용</dt><dd className="num">{fmt(sum("congrats"))}</dd></div>
         <div><dt>생일 반차 사용</dt><dd className="num">{fmt(sum("birthday_half"))}</dd></div>
         <div><dt>생리 휴가 사용</dt><dd className="num">{fmt(sum("menstrual"))}</dd></div>
       </dl>

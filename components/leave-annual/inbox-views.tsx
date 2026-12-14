@@ -9,7 +9,7 @@ import { WEEKEND_RECOGNITION_NOTICE } from "./weekend-views";
 import { Calendar, Icon, Mark, type CellView } from "./base";
 import { canRequestChange } from "@/lib/leave/edit";
 import { canChangeHalf, CHANGE_HALF_LABEL, type ChangeHalf, type ChangeResult, type ChangeTarget } from "@/lib/leave/change-request";
-import { dateFull, fmt, rangeFull, type AnnualOverview } from "@/lib/leave/annual";
+import { dateFull, fmt, type AnnualOverview } from "@/lib/leave/annual";
 
 const md = (d: string) => `${+d.slice(5, 7)}월 ${+d.slice(8, 10)}일`;
 const mdw = (d: string) => dateFull(d).replace(/^\d+년 /, "");
@@ -18,7 +18,7 @@ const KIND: Record<string, string> = { annual: "연차", half_am: "오전 반차
 export type Person = { name: string; title: string };
 export type BirthdayItem = Person & { id: string; startOn: string; days: number; reason: string };
 export type CongratsItem = Person & { id: string; startOn: string; endOn: string; days: number; reason: string };
-export type NegativeItem = CongratsItem & { leaveType: string; negativeDays: number | null };
+export type NegativeItem = CongratsItem & { leaveType: string; balance: { negativeDays: number; cumulativeNegativeDays: number; remainingBefore: number; balanceYear: string } | null };
 export type SickItem = CongratsItem & { leaveType: string; hasCert: boolean; overLimit: boolean };
 type WeekendStage = { stage?: "pre" | "first" | "final"; stageLabel?: string; approverName?: string };
 export type WeekendReqItem = Person & WeekendStage & { id: string; workOn: string; project: string; reason: string };
@@ -94,7 +94,7 @@ export function InboxListView({ data, today, weekendOnly = false, loadFailed, on
           <strong>전체 대기 {total}건</strong> · 승인 대기 {total - noCert - upcoming}건{upcoming ? ` · 사용 예정·중 ${upcoming}건` : ""}{noCert ? ` · 사후 진단서 제출 대기 ${noCert}건` : ""}
         </p>
       </div>
-      <nav className="history-tabs" aria-label="메시지함 종류">
+      <nav className="history-tabs inbox-tabs" aria-label="메시지함 종류">
         {tabs.map((t) => (
           <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => onTab(t)}>
             {TAB_NAMES[t]} <span className="badge">{countOf(data, t)}</span>
@@ -183,7 +183,11 @@ export function BirthdayReviewView(p: { item: BirthdayItem | NegativeItem; note:
             <Row k="신청 날짜" v={negative && negative.endOn !== i.startOn ? dateFull(i.startOn) + " ~ " + dateFull(negative.endOn) : dateFull(i.startOn)} />
             <Row k="종류" v={negative ? KIND[negative.leaveType] : "생일 반차 · 오후"} />
             <Row k="사용 일수" v={fmt(i.days)} />
-            {negative ? <Row k="급여 공제" v={negative.negativeDays == null ? "일수 확인 불가" : fmt(negative.negativeDays)} /> : null}
+            {negative?.balance ? <>
+              <Row k={`현재 남은 연차 (${negative.balance.balanceYear}년 기준)`} v={fmt(negative.balance.remainingBefore)} />
+              <Row k="이번 신청으로 늘어나는 마이너스" v={fmt(negative.balance.negativeDays)} />
+              <Row k="신청 뒤 누적 마이너스" v={fmt(negative.balance.cumulativeNegativeDays)} />
+            </> : negative ? <Row k="급여 공제" v="일수 확인 불가" /> : null}
             <Row k="신청 사유" v={i.reason || "-"} />
           </dl>
         </section>
@@ -237,11 +241,11 @@ export function SickReviewView(p: { item: SickItem; today: string; note: string;
           <div className="units">
             <label className="stack input-label">
               병가 일수
-              <input className="input" inputMode="decimal" value={p.sickDays} onChange={(e) => p.onSick(e.target.value)} />
+              <input className="field" inputMode="decimal" value={p.sickDays} onChange={(e) => p.onSick(e.target.value)} />
             </label>
             <label className="stack input-label">
               연차 일수
-              <input className="input" inputMode="decimal" value={p.annualDays} onChange={(e) => p.onAnnual(e.target.value)} />
+              <input className="field" inputMode="decimal" value={p.annualDays} onChange={(e) => p.onAnnual(e.target.value)} />
             </label>
           </div>
           <label className="row">
@@ -323,19 +327,20 @@ export function ChangeReviewView(p: { item: ChangeItem; data: AnnualOverview; ym
     if (c.date === p.start || c.date === p.end) return { cls: "selected", pressed: true, onClick: pick };
     return { onClick: pick };
   };
-  const original = i.startOn ? rangeFull(i.startOn, i.endOn || i.startOn) : "—";
-  const period = p.start && p.end ? rangeFull(p.start, p.end) : "날짜 선택";
+  const shortRange = (start: string, end: string) => start === end ? start : start + " ~ " + end;
+  const original = i.startOn ? shortRange(i.startOn, i.endOn || i.startOn) : "—";
+  const period = p.start && p.end ? shortRange(p.start, p.end) : "날짜 선택";
   const changed = cancel ? "취소" : p.half ? period + " · " + CHANGE_HALF_LABEL[p.half] : period;
   return (
     <>
-      <Head h={birthday ? "생일 반차 수정 요청" : weekend ? "지난 휴일 근무 수정 처리" : "지난 연차 수정 처리"} onBack={p.onBack} />
+      <Head h={birthday ? "생일 반차 수정 요청" : weekend ? "지난 휴일 근무 수정 처리" : "연차 수정 처리"} onBack={p.onBack} />
       <div className="grid split review">
         <section className="card stack">
           <h2>수정 요청 내용</h2>
           <dl className="facts">
             <Row k="신청자" v={who(i)} />
             <Row k="종류" v={KIND[i.leaveType] ?? "연차"} />
-            <Row k="원래 날짜 → 바꿀 날짜" v={original + " → " + changed} />
+            <div className="change-dates"><dt>변경</dt><dd>{original + " → " + changed}</dd></div>
             {!weekend ? <Row k="기존 사용 일수" v={fmt(i.days)} /> : null}
             <Row k="요청일" v={dateFull(i.requestedAt.slice(0, 10))} />
           </dl>
@@ -391,7 +396,7 @@ export function InboxDoneView({ rejected, title, sub, steps, onBack }: { rejecte
       </section>
       <section className="card stack completion">
         <h2>처리 내역</h2>
-        <ol className="flow complete">
+        <ol className={`flow complete${steps.length === 4 ? " inbox-four-steps" : ""}`}>
           {steps.map((s) => (
             <li key={s.h}>
               <Mark name={s.ok ? "check" : "mail"} tone={s.ok ? "good" : "warn"} />

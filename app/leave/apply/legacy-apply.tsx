@@ -101,7 +101,7 @@ export default function ApplyPage() {
     if (r.ok) void load();
   };
   async function submitCongrats() {
-    done(await post("/api/leave/requests", { leaveType: "congrats", congratsKind: cKind, eventOn: cEvent, startOn: cStart, wantDays: cDays ? Number(cDays) : undefined, forUserId: forUser || undefined }), "경조 연차 신청");
+    done(await post("/api/leave/requests", { leaveType: "congrats", congratsKind: cKind, eventOn: cEvent, startOn: cStart, wantDays: cDays ? Number(cDays) : undefined, forUserId: forUser || undefined }), "경조 휴가 신청");
   }
   async function submitSick() {
     done(await post("/api/leave/requests", { leaveType: sType, startOn: sStart, endOn: sEnd || sStart, reason: sReason, forUserId: forUser || undefined }), "병가 사전 신청");
@@ -146,7 +146,7 @@ export default function ApplyPage() {
         {needConsent ? (
           <label className="mt-3 flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">
             <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5" />
-            <span>마이너스 일수는 급여에서 공제합니다. 공제되는 것을 확인했습니다. (확인해야 신청 버튼이 켜집니다)</span>
+            <span>이번 신청으로 늘어나는 마이너스의 급여 공제에 동의합니다.</span>
           </label>
         ) : null}
         <ul className="mt-3 divide-y divide-slate-100 text-sm">

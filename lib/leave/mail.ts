@@ -163,7 +163,7 @@ const mailRow = (k: string, v: string): string => `<tr><td style="padding:6px 0;
 export async function sendLeaveConfirmedMail(
   admin: SupabaseClient,
   userId: string,
-  p: { id: string; type: string; startOn: string; endOn: string; days: number; remainingAfter: number; notion: "created" | "skipped" | "failed"; edited?: boolean; minusDays?: number; approvedNegative?: boolean }
+  p: { id: string; type: string; startOn: string; endOn: string; days: number; remainingAfter: number; notion: "created" | "skipped" | "failed"; edited?: boolean; approvedNegative?: boolean; balanceYear: string; balance?: NegativeBalance | null }
 ): Promise<boolean> {
   if (!leaveMailLive()) return false;
   const to = await recipientOf(admin, userId);
@@ -173,8 +173,7 @@ export async function sendLeaveConfirmedMail(
   const period = p.startOn === p.endOn ? fmtMailDate(p.startOn) : `${fmtMailDate(p.startOn)} ~ ${fmtMailDate(p.endOn)}`;
   const body =
     `<p style="font-size:14px;line-height:1.7;margin:0 0 12px;">${escapeHtml(name)}님, 안녕하세요.<br>${escapeHtml(title)}.</p>` +
-    `<table style="width:100%;border-collapse:collapse;">${mailRow("사용 날짜", period)}${mailRow("연차 종류", KIND_MAIL[p.type] ?? p.type)}${mailRow("사용 일수", `${p.days.toFixed(2)}일`)}${mailRow("현재 남은 연차", `${(p.remainingAfter + p.days).toFixed(2)}일`)}${mailRow("신청 뒤 남는 일수", `${p.remainingAfter.toFixed(2)}일`)}${p.minusDays && p.minusDays > 0 ? mailRow("마이너스 일수", `${p.minusDays.toFixed(2)}일`) : ""}</table>` +
-    (p.minusDays && p.minusDays > 0 ? `<p style="font-size:14px;line-height:1.7;margin:12px 0 0;color:#9A421F;">마이너스 ${p.minusDays.toFixed(2)}일은 급여에서 공제될 수 있습니다.</p>` : "") +
+    `<table style="width:100%;border-collapse:collapse;">${mailRow("사용 날짜", period)}${mailRow("연차 종류", KIND_MAIL[p.type] ?? p.type)}${mailRow("사용 일수", `${p.days.toFixed(2)}일`)}${p.balance ? negativeBalanceRows(p.balance) : p.approvedNegative ? "" : mailRow("현재 남은 연차 (" + p.balanceYear + "년 기준)", (p.remainingAfter + p.days).toFixed(2) + "일") + mailRow("신청 뒤 남는 일수", p.remainingAfter.toFixed(2) + "일")}</table>` +
     `<p style="font-size:14px;line-height:1.7;margin:12px 0 0;">${calendarRegistrationMessage(p.notion)}</p>`;
   return sendLeaveMail(to, "[연차대장] " + title, title, period, body, historyPath(p.id), "내 연차 내역 보기");
 }
@@ -184,13 +183,21 @@ export async function ceoRecipient(admin: SupabaseClient) {
   return { ...await recipientOf(admin, data?.user_id), ceo: true };
 }
 
-export async function notifyNegativeRequest(admin: SupabaseClient, userId: string, id: string, type: string, startOn: string, endOn: string, balance: { days: number; negativeDays: number; remainingBefore: number }): Promise<void> {
+type NegativeBalance = { negativeDays: number; remainingBefore: number; balanceYear: string; cumulativeNegativeDays: number };
+
+function negativeBalanceRows(balance: NegativeBalance) {
+  return mailRow("현재 남은 연차 (" + balance.balanceYear + "년 기준)", balance.remainingBefore.toFixed(2) + "일") +
+    mailRow("이번 신청으로 늘어나는 마이너스", balance.negativeDays.toFixed(2) + "일") +
+    mailRow("신청 뒤 누적 마이너스", balance.cumulativeNegativeDays.toFixed(2) + "일");
+}
+
+export async function notifyNegativeRequest(admin: SupabaseClient, userId: string, id: string, type: string, startOn: string, endOn: string, balance: NegativeBalance & { days: number }): Promise<void> {
   if (!leaveMailLive() || !hasLeaveMailSender()) return;
   const [to, owner] = await Promise.all([ceoRecipient(admin), recipientOf(admin, userId)]);
   const title = "마이너스 연차 승인 요청";
   const period = startOn === endOn ? fmtMailDate(startOn) : `${fmtMailDate(startOn)} ~ ${fmtMailDate(endOn)}`;
   await sendLeaveMail(to, "[연차대장] " + title, title, period,
-    `<table style="width:100%;border-collapse:collapse;">${mailRow("신청자", owner.name)}${mailRow("종류", KIND_MAIL[type] ?? type)}${mailRow("사용 일수", `${balance.days.toFixed(2)}일`)}${mailRow("급여 공제 일수", `${balance.negativeDays.toFixed(2)}일`)}${mailRow("신청 전 남은 연차", `${balance.remainingBefore.toFixed(2)}일`)}${mailRow("승인자", to.name || "대표이사")}</table>`,
+    `<table style="width:100%;border-collapse:collapse;">${mailRow("신청자", owner.name)}${mailRow("종류", KIND_MAIL[type] ?? type)}${mailRow("사용 일수", `${balance.days.toFixed(2)}일`)}${negativeBalanceRows(balance)}${mailRow("승인자", to.name || "대표이사")}</table>`,
     inboxPath("negative", id), "마이너스 신청 보기");
 }
 

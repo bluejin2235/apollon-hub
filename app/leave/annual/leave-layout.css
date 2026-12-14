@@ -140,3 +140,14 @@
 .lv .review .rule > .row { flex: 1 1 180px; }
 .lv .review :is(.between, .row):has(.badge) { flex-wrap: wrap; }
 .lv .review .badge, .lv .queue-row .badge { white-space: normal; width: fit-content; }
+
+.lv .facts .change-dates { flex-wrap: nowrap; align-items: baseline; }
+.lv .change-dates dt { flex: none; }
+.lv .change-dates dd { white-space: nowrap; overflow-x: auto; }
+@media (min-width: 768px) {
+  .lv .complete.inbox-four-steps { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (max-width: 767px) {
+  .lv .history-tabs.inbox-tabs { flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; }
+  .lv .inbox-tabs button { flex: 0 0 auto; min-height: 44px; }
+}

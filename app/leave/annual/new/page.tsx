@@ -18,7 +18,17 @@ import { addDays, accruedMonthly } from "@/lib/leave/calc";
 import { calcRequest, findOverlap, isOffDay, type AnnualKind, type MyLeave } from "@/lib/leave/annual";
 
 type Step = "kind" | "date" | "blocked" | "conflict" | "minus" | "confirm" | "cpick" | "cdate" | "cbirth" | "sform" | "wform" | "short";
-const CRUMB: Record<Step, string> = { kind: "종류 고르기", date: "연차·반차 입력", blocked: "아직 안 생긴 연차", conflict: "겹치는 연차", minus: "마이너스 연차", confirm: "확인", cpick: "경조 연차 신청", cdate: "경조사일 확인", cbirth: "배우자 출산 휴가", sform: "병가 사전 신청", wform: "휴일 근무 사전 신청", short: "신청 일수 확인" };
+type Approval = import("@/lib/leave/ledger-db").AnnualRequestApproval;
+type ApprovalResponse = Partial<Approval> & { id?: string; error?: string; code?: string };
+
+function approvalFrom(value: ApprovalResponse): Approval | null {
+  if ((value.status !== "requested" && value.status !== "confirmed") || !value.balanceYear ||
+    value.remainingBefore === undefined || value.negativeDays === undefined || value.cumulativeNegativeDays === undefined) return null;
+  return { status: value.status, balanceYear: value.balanceYear, remainingBefore: value.remainingBefore,
+    negativeDays: value.negativeDays, cumulativeNegativeDays: value.cumulativeNegativeDays };
+}
+
+const CRUMB: Record<Step, string> = { kind: "종류 고르기", date: "연차·반차 입력", blocked: "아직 안 생긴 연차", conflict: "겹치는 연차", minus: "마이너스 연차", confirm: "확인", cpick: "경조 휴가 신청", cdate: "경조사일 확인", cbirth: "배우자 출산 휴가", sform: "병가 사전 신청", wform: "휴일 근무 사전 신청", short: "신청 일수 확인" };
 
 function Wizard({ editId, weekend }: { editId: string | null; weekend: boolean }) {
   const { data } = useAnnual();
@@ -35,7 +45,7 @@ function Wizard({ editId, weekend }: { editId: string | null; weekend: boolean }
   const [error, setError] = useState<string | null>(null);
   const [loadedEdit, setLoadedEdit] = useState(false);
   const [agreed, setAgreed] = useState(false);
-  const [serverMinus, setServerMinus] = useState(0);
+  const [approval, setApproval] = useState<Approval | null>(null);
   const [cRow, setCRow] = useState<CongratsRow | null>(null);
   const [cEvent, setCEvent] = useState<string | null>(null);
   const [cBirthEvent, setCBirthEvent] = useState("");
@@ -125,7 +135,7 @@ function Wizard({ editId, weekend }: { editId: string | null; weekend: boolean }
   function chooseAgain() {
     if (weekend) router.replace("/leave/annual/new");
     setAgreed(false);
-    setServerMinus(0);
+    setApproval(null);
     setError(null);
     setYm(null);
     setStep("kind");
@@ -166,14 +176,16 @@ function Wizard({ editId, weekend }: { editId: string | null; weekend: boolean }
     const a = accruedAt(d);
     return a === null ? null : a - usedAcc;
   };
-  const before = data.balance.remaining + (editLeave ? editLeave.days : 0);
+  const before = approval?.remainingBefore ?? (data.balance.remaining + (editLeave ? editLeave.days : 0));
+  const balanceYear = approval?.balanceYear ?? asOf.slice(0, 4);
   const accLeft = start ? leftAt(start) : null;
   // 1년 미만은 마이너스 불가(막음). 그 밖에는 잔여를 넘어도 급여 공제 동의 뒤 신청 가능.
   const over = !!calc && calc.days !== null && accLeft !== null && cost > Math.min(before, accLeft);
-  const minusDays = serverMinus || (!!calc && calc.days !== null && accLeft === null && cost > before ? Math.round((cost - before) * 100) / 100 : 0);
+  const minusDays = approval?.negativeDays ?? (editId && accLeft === null ? Math.max(0, cost - before) : 0);
+  const cumulativeNegativeDays = approval?.cumulativeNegativeDays ?? Math.max(0, -before) + minusDays;
 
   function pickKind(k: AnnualKind) {
-    setServerMinus(0);
+    setApproval(null);
     setAgreed(false);
     setKind(k);
     if (!editId) {
@@ -186,7 +198,7 @@ function Wizard({ editId, weekend }: { editId: string | null; weekend: boolean }
     setStep(left !== null && left < 0.5 ? "blocked" : "date");
   }
   function pickDate(d: string) {
-    setServerMinus(0);
+    setApproval(null);
     setAgreed(false);
     if (kind !== "annual" || anchor === null) {
       setStart(d);
@@ -201,7 +213,26 @@ function Wizard({ editId, weekend }: { editId: string | null; weekend: boolean }
   const overlap = start && endEff ? findOverlap(data.mine, start, endEff, editId ?? undefined) : null;
   function next() {
     setError(null);
-    setStep(overlap ? "conflict" : minusDays > 0 && !agreed ? "minus" : "confirm");
+    if (overlap || editId) {
+      setStep(overlap ? "conflict" : minusDays > 0 && !agreed ? "minus" : "confirm");
+      return;
+    }
+    void run(async () => {
+      try {
+        const res = await fetch("/api/leave/requests", {
+          method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ leaveType: kind, startOn: start, endOn: endEff, preview: true })
+        });
+        const d = await res.json() as ApprovalResponse;
+        const result = res.ok ? approvalFrom(d) : null;
+        if (!result) return setError(d.error ?? "연차 잔여를 확인하지 못했습니다.");
+        setApproval(result);
+        setAgreed(false);
+        setStep(result.status === "requested" ? "minus" : "confirm");
+      } catch {
+        setError("연차 잔여를 확인하지 못했습니다. 잠시 뒤 다시 시도해 주세요.");
+      }
+    });
   }
   // 제외된 날 설명: 「성탄절과 주말」
   function excludedText(): string {
@@ -233,15 +264,23 @@ function Wizard({ editId, weekend }: { editId: string | null; weekend: boolean }
   async function confirm() {
     if (!start || !endEff) return;
     const base = editId ? { id: editId, leaveType: kind, startOn: start, endOn: endEff } : { leaveType: kind, startOn: start, endOn: endEff };
-    const body = minusDays > 0 && agreed ? { ...base, negativeConsent: true } : base;
+    const body = { ...base, negativeConsent: agreed, ...(approval && !editId ? {
+      expectedStatus: approval.status, expectedNegativeDays: approval.negativeDays,
+      expectedCumulativeNegativeDays: approval.cumulativeNegativeDays,
+      expectedBalanceYear: approval.balanceYear, expectedRemainingBefore: approval.remainingBefore
+    } : {}) };
     const res = await fetch("/api/leave/requests", { method: editId ? "PATCH" : "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    const d = (await res.json().catch(() => ({}))) as { id?: string; error?: string; code?: string; negativeDays?: number };
-    if (!res.ok && d.code === "negative_consent_required") {
-      if (d.negativeDays && !agreed) {
-        setServerMinus(d.negativeDays);
-        setStep("minus");
+    const d = (await res.json().catch(() => ({}))) as ApprovalResponse;
+    if (!res.ok && (d.code === "negative_consent_required" || d.code === "balance_changed")) {
+      const result = approvalFrom(d) ?? (editId && d.negativeDays ? {
+        status: "requested" as const, balanceYear, remainingBefore: before,
+        negativeDays: d.negativeDays, cumulativeNegativeDays: Math.max(0, -before) + d.negativeDays
+      } : null);
+      if (result) {
+        setApproval(result);
+        setAgreed(false);
+        setStep(result.status === "requested" ? "minus" : "confirm");
       }
-      return setError(d.error ?? "급여 공제 동의가 필요합니다.");
     }
     if (!res.ok) return setError(d.error ?? "신청하지 못했습니다");
     finish(d.id);
@@ -363,7 +402,7 @@ function Wizard({ editId, weekend }: { editId: string | null; weekend: boolean }
   if (step === "short" && start && endEff) return <>
       <ProcessCard kind={kind === "annual" ? "annual" : "half"} />
       <ShortView kind={kind} startOn={start} endOn={endEff} cost={cost} left={Math.min(before, accLeft ?? before)} />
-      <ApplicationFooter onBack={() => { setStart(null); setEnd(null); setAnchor(null); setServerMinus(0); setAgreed(false); setStep("date"); }} onReset={chooseAgain} />
+      <ApplicationFooter onBack={() => { setStart(null); setEnd(null); setAnchor(null); setApproval(null); setAgreed(false); setStep("date"); }} onReset={chooseAgain} />
     </>;
   if (step === "kind") return <KindView onWeekend={enterWeekend} onMenstrual={menstrualToday ? () => setStep("menstrual") : undefined} onSick={() => { setError(null); setSStart(null); setSEnd(null); setSReason(""); setSPhase("start"); setYm(null); setStep("sform"); }} onPick={pickKind} onCongrats={() => { setError(null); setCRow(null); setStep("cpick"); }} editing={!!editId} />;
   if (step === "blocked" && hire) {
@@ -384,14 +423,15 @@ function Wizard({ editId, weekend }: { editId: string | null; weekend: boolean }
   if (step === "minus" && start && endEff && minusDays > 0) {
     return <>
       <ProcessCard kind={kind === "annual" ? "annual" : "half"} />
-      <MinusView kind={kind} startOn={start} endOn={endEff} cost={cost} before={before} minusDays={minusDays} agreed={agreed} onAgree={setAgreed} />
-      <ApplicationFooter onBack={() => setStep("date")} onReset={chooseAgain} onNext={() => setStep("confirm")} disabled={!agreed} />
+      <MinusView kind={kind} startOn={start} endOn={endEff} before={before} balanceYear={balanceYear} cumulativeNegativeDays={cumulativeNegativeDays} minusDays={minusDays} agreed={agreed} onAgree={setAgreed} />
+      {error ? <p role="alert" className="warning">{error}</p> : null}
+      <ApplicationFooter onBack={() => setStep("date")} onReset={chooseAgain} onNext={() => { setError(null); setStep("confirm"); }} disabled={!agreed} />
     </>;
   }
   if (step === "confirm" && start && endEff && calc && calc.days !== null) {
     return <>
       <ProcessCard kind={kind === "annual" ? "annual" : "half"} />
-      <ConfirmView data={data} kind={kind} startOn={start} endOn={endEff} cost={cost} span={calc.span} before={before} excluded={excludedText()} error={error} editing={!!editId} minusDays={agreed ? minusDays : 0} />
+      <ConfirmView data={data} kind={kind} startOn={start} endOn={endEff} cost={cost} span={calc.span} before={before} excluded={excludedText()} error={error} editing={!!editId} balanceYear={balanceYear} cumulativeNegativeDays={cumulativeNegativeDays} minusDays={agreed ? minusDays : 0} />
       <ApplicationFooter onBack={() => setStep(minusDays > 0 ? "minus" : "date")} onReset={chooseAgain} onNext={() => submit(confirm)} busy={saving} nextLabel="신청" />
     </>;
   }
@@ -405,15 +445,15 @@ function Wizard({ editId, weekend }: { editId: string | null; weekend: boolean }
         onMonth={(y, m) => setYm([y, m])}
         start={start}
         end={endEff ?? null}
-        onPick={pickDate}
+        onPick={(date) => { if (!saving) pickDate(date); }}
         isOff={isOff}
         calc={calc}
         before={before}
         over={over}
-        minus={minusDays > 0}
         editing={!!editId}
       />
-      <ApplicationFooter onBack={chooseAgain} onReset={chooseAgain} onNext={over ? () => setStep("short") : next} disabled={!calc || calc.days === null} />
+      {error ? <p role="alert" className="warning">{error}</p> : null}
+      <ApplicationFooter busy={saving} onBack={chooseAgain} onReset={chooseAgain} onNext={over ? () => setStep("short") : next} disabled={!calc || calc.days === null} />
     </>
   );
 }

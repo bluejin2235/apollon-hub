@@ -163,7 +163,7 @@ export async function GET(request: NextRequest) {
   ]);
   if (negative.error) return NextResponse.json({ error: "마이너스 연차 신청을 불러오지 못했습니다." }, { status: 500 });
   if (congrats.error) {
-    return NextResponse.json({ error: "경조 연차 내역을 불러오지 못했습니다." }, { status: 500 });
+    return NextResponse.json({ error: "경조 휴가 내역을 불러오지 못했습니다." }, { status: 500 });
   }
   if (ch.error && !changeRequestUnavailable(ch.error)) return NextResponse.json({ error: "수정 요청을 불러오지 못했습니다." }, { status: 500 });
   if (sick.error) return NextResponse.json({ error: "병가 신청을 불러오지 못했습니다." }, { status: 500 });
@@ -186,11 +186,8 @@ export async function GET(request: NextRequest) {
   }
   const today = kstToday();
   const negativeItems = await Promise.all((negative.data ?? []).map(async (row) => {
-    const ledger = await loadLedger(a, row.user_id, today, {
-      extraUses: [{ id: row.id, date: row.start_on, days: Number(row.days) }]
-    }).catch(() => null);
-    const negativeDays = ledger ? Math.max(0, ledger.debt - (ledger.debtBase ?? 0)) : null;
-    return { ...row, negativeDays };
+    const balance = await approvalBalance(a, row, today);
+    return { ...row, balance };
   }));
   const reqIds = (ch.data ?? []).flatMap((c) => c.request_id ? [String(c.request_id)] : []);
   const weekendIds = (ch.data ?? []).flatMap((c) => c.weekend_id ? [String(c.weekend_id)] : []);
@@ -205,7 +202,7 @@ export async function GET(request: NextRequest) {
   const who = new Map((staff.data ?? []).map((s) => [String(s.user_id), [s.dept, s.position].filter(Boolean).join(" ")]));
   const person = (id: unknown) => ({ name: names.get(String(id)) ?? "", title: who.get(String(id)) ?? "" });
   return NextResponse.json({
-    negative: negativeItems.map((r) => ({ id: r.id, ...person(r.user_id), startOn: r.start_on, endOn: r.end_on, leaveType: r.leave_type, days: r.days, negativeDays: r.negativeDays, reason: "급여 공제 동의" })),
+    negative: negativeItems.map((r) => ({ id: r.id, ...person(r.user_id), startOn: r.start_on, endOn: r.end_on, leaveType: r.leave_type, days: r.days, balance: r.balance, reason: "급여 공제 동의" })),
     birthday: (bd.data ?? []).map((r) => ({ id: r.id, ...person(r.user_id), startOn: r.start_on, days: r.days, reason: r.reason ?? "" })),
     sick: (sick.data ?? []).map((r) => ({ id: r.id, ...person(r.user_id), leaveType: r.leave_type, startOn: r.start_on, endOn: r.end_on, days: r.days, reason: r.reason ?? "", hasCert: !!r.cert_path, overLimit: overLimit.has(r.id) })),
     congrats: (congrats.data ?? []).map((r) => ({ id: r.id, ...person(r.user_id), startOn: r.start_on, endOn: r.end_on, days: r.days, reason: congratsReason(r.congrats_kind, r.reason) })),
@@ -220,6 +217,17 @@ export async function GET(request: NextRequest) {
       return { id: c.id, requestId: c.request_id, ...person(c.user_id), ...readChangeTarget(c), requestedAt: c.created_at, leaveType: o?.leave_type ?? "annual", originalStatus: o?.status ?? "", startOn: o?.start_on ?? "", endOn: o?.end_on ?? "", days: o?.days ?? 0, portion: o?.menstrual_portion ?? (Number(o?.days) === 1 ? "full" : "am") };
     })
   }, { headers });
+}
+
+async function approvalBalance(
+  admin: Parameters<typeof loadLedger>[0],
+  row: { user_id: string; start_on: string; end_on: string; days: number },
+  today: string
+) {
+  const ledger = await loadLedger(admin, row.user_id, today, {
+    approval: { date: row.start_on, endOn: row.end_on, days: Number(row.days) }
+  }).catch(() => null);
+  return ledger?.approval ?? null;
 }
 
 /** 마이너스 연차·반차는 대표가 승인한 뒤에만 잔여와 일정에 반영한다. */
@@ -245,6 +253,7 @@ export async function POST(request: NextRequest) {
     if (overlap.error) return NextResponse.json({ error: "겹치는 신청을 확인하지 못했습니다." }, { status: 500 });
     if (overlap.data?.length) return NextResponse.json({ error: "날짜가 겹치는 신청이 있습니다." }, { status: 409 });
   }
+  const balance = approve ? await approvalBalance(admin, row, kstToday()) : null;
   const status = approve ? "confirmed" : "rejected";
   const { data: changed, error } = await admin.from("leave_requests").update({
     status, decided_by: gate.user.id, decided_at: new Date().toISOString(), decision_note: approve ? null : note
@@ -260,6 +269,6 @@ export async function POST(request: NextRequest) {
   const today = kstToday();
   if (row.start_on < today.slice(0, 4) + "-01-01") await recalcCarryAfter(admin, row.user_id, row.start_on, today);
   const notion = await createNotionEvent(admin, row.user_id, null, row.leave_type, row.start_on, row.end_on, id);
-  const mailSent = await mailConfirmed(admin, row.user_id, id, row.leave_type, row.start_on, row.end_on, Number(row.days), false, notion, true);
+  const mailSent = await mailConfirmed(admin, row.user_id, id, row.leave_type, row.start_on, row.end_on, Number(row.days), false, notion, true, balance);
   return NextResponse.json({ ok: true, status, notion, mailPreview: isLeaveMailPreview(), mailSent });
 }

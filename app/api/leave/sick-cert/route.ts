@@ -20,7 +20,7 @@ export async function POST(request: NextRequest) {
   if (!ext) return NextResponse.json({ error: "피디에프 · 제이피지 · 피엔지 파일만 올릴 수 있습니다." }, { status: 400 });
   if (file.size > MAX || file.size === 0) return NextResponse.json({ error: "파일 크기는 10메가바이트 이하여야 합니다." }, { status: 400 });
   const path = `${gate.user.id}/${randomUUID()}.${ext}`;
-  const { error } = await gate.admin.storage.from(BUCKET).upload(path, Buffer.from(await file.arrayBuffer()), { contentType: file.type, upsert: false });
+  const { error } = await gate.admin.storage.from(BUCKET).upload(path, Buffer.from(await file.arrayBuffer()), { contentType: file.type, upsert: false, metadata: { originalName: file.name.slice(0, 255) } });
   if (error) return NextResponse.json({ error: "올리지 못했습니다" }, { status: 500 });
   return NextResponse.json({ ok: true, path });
 }
@@ -62,10 +62,11 @@ export async function PATCH(request: NextRequest) {
   if (!r || r.user_id !== gate.user.id || !String(r.leave_type).startsWith("sick") || r.status !== "confirmed") return NextResponse.json({ error: "내 병가 신청을 찾지 못했습니다." }, { status: 404 });
   if (r.sick_approved_at) return NextResponse.json({ error: "대표가 이미 최종 승인한 병가입니다. 바꿀 일이 있으면 대표에게 말해 주세요." }, { status: 409 });
   if (!(await certObjectExists(gate.admin, path))) return NextResponse.json({ error: "올린 증명서 파일을 찾지 못했습니다. 다시 올려 주세요." }, { status: 400 });
-  const { data, error } = await gate.admin.from("leave_requests").update({ cert_path: path, cert_uploaded_at: new Date().toISOString() })
+  const uploadedAt = new Date().toISOString();
+  const { data, error } = await gate.admin.from("leave_requests").update({ cert_path: path, cert_uploaded_at: uploadedAt })
     .eq("id", id).eq("status", "confirmed").eq("start_on", r.start_on).eq("end_on", r.end_on).is("sick_approved_at", null).select("id").maybeSingle();
   if (error) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
   if (!data) return NextResponse.json({ error: "병가 기록이 변경되었습니다. 다시 불러와 주세요." }, { status: 409 });
   await notifyCeoCertUploaded(gate.admin, id, gate.user.email ?? "", String(r.start_on), String(r.end_on));
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, uploadedAt });
 }

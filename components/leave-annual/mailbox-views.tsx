@@ -31,12 +31,12 @@ export function mailSet(kind: MailKind, name: string, id = ""): { title: string;
   const inbox = (tab: string) => id ? "/leave/annual/inbox?" + new URLSearchParams({ tab, id }) : "/leave/annual/inbox";
   const me = name || "문준호";
   if (kind === "minus") {
-    const facts: [string, string][] = [["사용 날짜", "2026년 12월 15일 화요일 ~ 12월 17일 목요일"], ["연차 종류", "연차(종일)"], ["사용 일수", "3.00일"], ["마이너스 일수", "2.00일"]];
+    const facts: [string, string][] = [["사용 날짜", "2026년 12월 15일 화요일 ~ 12월 17일 목요일"], ["연차 종류", "연차(종일)"], ["사용 일수", "3.00일"], ["현재 남은 연차 (2026년 기준)", "1.00일"], ["이번 신청으로 늘어나는 마이너스", "2.00일"], ["신청 뒤 누적 마이너스", "2.00일"]];
     return {
       title: "마이너스 연차 메일",
       mails: [
-        { inbox: "대표 승인 요청", time: "오전 10:20", subject: "마이너스 연차 승인 요청", to: "이택진 대표", intro: ["마이너스 연차 신청이 접수되었습니다."], facts: [["사용 일수", "32.00일"], ["급여 공제 일수", "16.00일"], ["신청 전 남은 연차", "16.00일"]], cta: { label: "마이너스 신청 보기", href: inbox("negative") } },
-        { inbox: "본인에게", time: "오전 10:24", subject: "연차 신청이 확정되었습니다", to: me, intro: [`${me}님, 안녕하세요.`, "대표이사가 승인해 신청하신 연차가 확정되었습니다."], facts, note: "마이너스 2.00일은 급여에서 공제될 수 있음. 노션 등록은 오픈 뒤.", cta: { label: "내 내역 보기", href: history() } }
+        { inbox: "대표 승인 요청", time: "오전 10:20", subject: "마이너스 연차 승인 요청", to: "이택진 대표", intro: ["마이너스 연차 신청이 접수되었습니다."], facts: facts, cta: { label: "마이너스 신청 보기", href: inbox("negative") } },
+        { inbox: "본인에게", time: "오전 10:24", subject: "연차 신청이 확정되었습니다", to: me, intro: [`${me}님, 안녕하세요.`, "대표이사가 승인해 신청하신 연차가 확정되었습니다."], facts, note: "이번 신청으로 늘어나는 마이너스 2.00일은 급여에서 공제합니다. 노션 등록은 오픈 뒤.", cta: { label: "내 내역 보기", href: history() } }
       ]
     };
   }

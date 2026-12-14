@@ -251,10 +251,12 @@ export type MySick = {
   sick_days: number | null;
   reason: string | null;
   cert_path: string | null;
+  cert_name?: string | null;
+  cert_uploaded_at?: string | null;
   sick_approved_at: string | null;
 };
 export function SickHistory({ items, today, onUpload, uploading, message, embedded }: { embedded?: boolean; items: MySick[]; today: string; onUpload: (id: string, file: File | undefined) => void; uploading: string | null; message: string | null }) {
-  const [pick, setPick] = useState<string | null>(null);
+  const [pick, setPick] = useState<{ id: string; path: string | null } | null>(null);
   if (items.length === 0) return null;
   return (
     <section className="stack" aria-label="병가 진행 상태" style={embedded ? undefined : { marginTop: 24 }}>
@@ -266,6 +268,7 @@ export function SickHistory({ items, today, onUpload, uploading, message, embedd
       ) : null}
       {items.map((s) => {
         const { at, status, tone } = sickProgress({ startOn: s.start_on, endOn: s.end_on, hasCert: !!s.cert_path, approved: !!s.sick_approved_at }, today);
+        const picking = pick?.id === s.id && pick.path === s.cert_path;
         const canUpload = !s.sick_approved_at && s.end_on < today;
         const badge = <span className={"badge " + tone}>{status}</span>;
         return (
@@ -289,9 +292,18 @@ export function SickHistory({ items, today, onUpload, uploading, message, embedd
                 연차 {fmt(Number(s.annual_days ?? 0))} + 병가 {fmt(Number(s.sick_days ?? 0))}
               </p>
             ) : null}
+            {s.cert_path ? (
+              <div className="details stack">
+                <strong>사후 진단서를 올렸습니다</strong>
+                <p className="private-reason">{s.cert_name ?? s.cert_path.split("/").pop()}</p>
+                {s.cert_uploaded_at ? <time className="small muted" dateTime={s.cert_uploaded_at}>
+                  {new Date(s.cert_uploaded_at).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })}
+                </time> : null}
+              </div>
+            ) : null}
             {canUpload ? (
               <div className="stack">
-                {pick === s.id ? (
+                {picking ? (
                   <div className="upload-box stack">
                     <span className="mark">
                       <Icon name="list" />
@@ -307,8 +319,8 @@ export function SickHistory({ items, today, onUpload, uploading, message, embedd
                   </div>
                 ) : null}
                 <div className="actions">
-                  <button className={embedded ? "btn full" : "btn"} type="button" aria-expanded={pick === s.id} disabled={uploading === s.id} onClick={() => setPick(pick === s.id ? null : s.id)}>
-                    {s.cert_path ? "사후 진단서 다시 올리기" : "사후 진단서 올리기"}
+                  <button className={embedded ? "btn full" : "btn"} type="button" aria-expanded={picking} disabled={uploading === s.id} onClick={() => setPick(picking ? null : { id: s.id, path: s.cert_path })}>
+                    {s.cert_path ? "다시 올리기" : "사후 진단서 올리기"}
                   </button>
                 </div>
               </div>

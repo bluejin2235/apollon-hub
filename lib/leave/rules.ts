@@ -19,7 +19,7 @@ export const LEAVE_TYPE_LABEL: Record<LeaveType, string> = {
   half_am: "오전 반차",
   half_pm: "오후 반차",
   birthday_half: "생일 반차",
-  congrats: "경조 연차",
+  congrats: "경조 휴가",
   sick_work: "병가(업무 관련)",
   sick_other: "병가(그 외)"
 };

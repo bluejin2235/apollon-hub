@@ -1,7 +1,7 @@
 "use client";
 
 import { useSubmitLock } from "@/hooks/use-submit-lock";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AUTO_BIRTHDAY_REASON } from "@/lib/leave/birthday";
 import { canRequestChange } from "@/lib/leave/edit";
 import { canChangeHalf, changeHalfFor, CHANGE_HALF_LABEL, shiftChangeEnd, type ChangeHalf } from "@/lib/leave/change-request";
@@ -9,7 +9,7 @@ import { rangeFull } from "@/lib/leave/annual";
 import { MENSTRUAL_PORTIONS, type MenstrualPortion } from "@/lib/leave/menstrual";
 import { LedgerDialog, displayDays, leaveLabel, leaveResponse } from "./ledger-ui";
 import type { TimelineItem } from "./my-leave";
-import { SickHistory } from "./sick-views";
+import { SickHistory, type MySick } from "./sick-views";
 import { ProcessCard } from "./process-card";
 import { WeekendHistory, WeekendReportView, type MyWeekend } from "./weekend-views";
 
@@ -50,6 +50,23 @@ export function MyLeaveDetail({ item, today, initialMode, openReport, onRefresh,
   onClose: () => void;
 }) {
   const [mode, setMode] = useState<LeaveAction | null>(initialMode);
+  const [uploaded, setUploaded] = useState<{ path: string; name: string; at: string } | null>(null);
+  const [cert, setCert] = useState<{ path: string; name: string } | null>(null);
+  const certPath = item.sick?.cert_path;
+  const certName = item.sick?.cert_name;
+  useEffect(() => {
+    if (!certPath || certName || uploaded?.path === certPath) return;
+    const controller = new AbortController();
+    const query = new URLSearchParams({ id: item.id });
+    void leaveResponse<{ requests: MySick[] }>("/api/leave/requests?" + query, { signal: controller.signal })
+      .then(({ requests }) => {
+        const record = requests[0];
+        if (!controller.signal.aborted && record?.cert_path === certPath && record.cert_name) {
+          setCert({ path: certPath, name: record.cert_name });
+        }
+      }).catch(() => undefined);
+    return () => controller.abort();
+  }, [item.id, certPath, certName, uploaded?.path]);
   const [report, setReport] = useState(openReport);
   const [reason, setReason] = useState("");
   const [requestKind, setRequestKind] = useState<"change" | "cancel">("change");
@@ -116,13 +133,16 @@ export function MyLeaveDetail({ item, today, initialMode, openReport, onRefresh,
       const body = new FormData();
       body.append("file", file);
       const { path } = await leaveResponse<{ path: string }>("/api/leave/sick-cert", { method: "POST", body });
-      await leaveResponse("/api/leave/sick-cert", { ...json({ id, path }), method: "PATCH" });
+      const { uploadedAt } = await leaveResponse<{ uploadedAt: string }>("/api/leave/sick-cert", { ...json({ id, path }), method: "PATCH" });
+      setUploaded({ path, name: file.name, at: uploadedAt });
     }, "사후 진단서를 올렸습니다. 대표이사 면담을 거쳐 최종 승인합니다.");
   }
 
   return (
     <LedgerDialog wide={Boolean(item.weekend)} title={(item.sick ? "병가" : leaveLabel(item.kind)) + " 상세"} onClose={onClose} closeDisabled={busy}>
-      {item.sick ? <SickHistory items={[item.sick]} today={today} onUpload={upload} uploading={busy ? item.id : null} message={null} embedded /> : item.weekend ? <>
+      {item.sick ? <SickHistory items={[uploaded && (!item.sick.cert_uploaded_at || uploaded.at >= item.sick.cert_uploaded_at) ? {
+        ...item.sick, cert_path: uploaded.path, cert_name: uploaded.name, cert_uploaded_at: uploaded.at
+      } : { ...item.sick, cert_name: certName ?? (cert && cert.path === certPath ? cert.name : undefined) }]} today={today} onUpload={upload} uploading={busy ? item.id : null} message={null} embedded /> : item.weekend ? <>
         <WeekendHistory items={[item.weekend]} today={today} onCancel={() => { setReport(false); setError(null); setMode("cancel"); }}
           onReport={() => { setMode(null); setReport((value) => !value); setError(null); }} embedded busy={busy} />
         {canReport && report && item.weekend ? <WeekendReport row={item.weekend} busy={busy} error={error} onSend={(hours, note, workPlace) => void run(
