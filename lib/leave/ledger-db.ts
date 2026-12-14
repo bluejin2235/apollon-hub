@@ -7,6 +7,7 @@ export type LeaveLedger = LedgerResult & {
   asOf: string;
   sample: boolean;
   debtBase?: number;
+  remainingBase?: number;
   requestsById?: ReadonlyMap<string, { kind: string; endOn: string }>;
   currentBalance?: ReturnType<typeof summarizeLedger>;
 };
@@ -170,10 +171,12 @@ export async function loadLedger(admin: SupabaseClient, userId: string, asOf: st
     ? new Map((r.data ?? []).map((x) => [String(x.id), { kind: String(x.leave_type), endOn: String(x.end_on ?? x.start_on) }]))
     : undefined;
   const result = buildLedger(lotsUsed, finalUses, asOf, { debtSettledBefore: settledBefore });
+  const base = extra.length > 0 || replacement
+    ? buildLedger(lotsUsed, baseUses, asOf, { debtSettledBefore: settledBefore }) : null;
   return {
     ...result,
     ...(opts.includeCurrentBalance ? { currentBalance: summarizeLedger(result, asOf.slice(0, 4)) } : {}),
-    ...(extra.length > 0 || replacement ? { debtBase: buildLedger(lotsUsed, baseUses, asOf, { debtSettledBefore: settledBefore }).debt } : {}),
+    ...(base ? { debtBase: base.debt, remainingBase: base.totalRemaining } : {}),
     ...(requestsById ? { requestsById } : {}),
     asOf,
     sample: false

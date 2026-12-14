@@ -220,7 +220,7 @@ export default function LeaveProjectsPage() {
         </div>
       ) : (
         <div className="content">
-          <Title h="프로젝트 코드 관리" p={canManage ? "프로젝트 SV가 없거나 SV 본인이 신청하면 대표이사가 승인합니다." : assignmentNotice} right={(
+          <Title h="프로젝트 코드 관리" p={canManage ? "프로젝트 SV가 없거나 SV 본인이 신청하면 대표이사가 메시지함에서 승인합니다." : assignmentNotice} right={(
             <button type="button" className="btn" disabled={busy} onClick={() => {
               setDraft(blankProject());
               setFormError("");

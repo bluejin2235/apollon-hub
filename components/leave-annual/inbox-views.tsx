@@ -1,6 +1,5 @@
 "use client";
 
-// 대표 승인함 화면 (시안: Z:\13 Working\연차대장\UI설계\08_대표승인함). 대표만 본다.
 import { sickProgress } from "@/lib/leave/sick-progress";
 import Link from "next/link";
 import { isWeekend } from "@/lib/leave/rules";
@@ -30,17 +29,17 @@ export const TAB_NAMES: Record<InboxTab, string> = { negative: "마이너스 연
 export const TAB_ORDER: InboxTab[] = ["negative", "changes", "sick", "weekendRequest", "weekendReport", "birthday"];
 export const countOf = (d: InboxData, t: InboxTab): number => d[t].length;
 
-const Head = ({ h, p, right, onBack }: { h: string; p: string; right?: ReactNode; onBack?: () => void }) => (
+const Head = ({ h, p, right, onBack }: { h: string; p?: string; right?: ReactNode; onBack?: () => void }) => (
   <>
     {onBack ? (
       <button type="button" className="text-link back" onClick={onBack}>
-        <Icon name="left" /> 승인함 목록
+        <Icon name="left" /> 메시지함 목록
       </button>
     ) : null}
     <div className="title">
       <div>
         <h1>{h}</h1>
-        <p className="muted">{p}</p>
+        {p ? <p className="muted">{p}</p> : null}
       </div>
       {right}
     </div>
@@ -59,13 +58,16 @@ export function InboxListView({ data, today, weekendOnly = false, loadFailed, on
   if (loadFailed) {
     return (
       <>
-        <Head h={weekendOnly ? "휴일 근무 승인함" : "대표 승인함"} p="연차대장에 들어온 승인 요청을 확인하고 처리하세요." />
-        <div className="card row ledger-controls"><p role="alert">승인함을 불러오지 못했습니다.</p><button type="button" className="btn alt" onClick={onRetry}>다시 불러오기</button></div>
+        <Head h="메시지함" p="연차대장에 들어온 승인 요청을 확인하고 처리하세요." />
+        <div className="card row ledger-controls"><p role="alert">메시지함을 불러오지 못했습니다.</p><button type="button" className="btn alt" onClick={onRetry}>다시 불러오기</button></div>
       </>
     );
   }
   const tabs = weekendOnly ? WEEKEND_TABS : TAB_ORDER;
   const total = tabs.reduce((a, t) => a + countOf(data, t), 0);
+  if (weekendOnly && total === 0) {
+    return <><Head h="메시지함" /><p className="card muted">처리할 메시지가 없습니다</p></>;
+  }
   const sickRows = data.sick.map((item) => ({ item, progress: sickProgress(item, today) }));
   const noCert = sickRows.filter(({ progress }) => progress.tone === "warn").length;
   const upcoming = sickRows.filter(({ progress }) => progress.at === 0).length;
@@ -83,14 +85,14 @@ export function InboxListView({ data, today, weekendOnly = false, loadFailed, on
             : data.changes.map((r) => ({ id: r.id, p: r, date: r.startOn ? mdw(r.startOn) : "", core: r.leaveType === "weekend" ? "휴일 근무" : `${KIND[r.leaveType] ?? "연차"} · ${fmt(r.days)}`, badge: "대표 승인 대기" }));
   return (
     <>
-      <Head h={weekendOnly ? "휴일 근무 승인함" : "대표 승인함"} p="연차대장에 들어온 승인 요청을 확인하고 처리하세요." right={weekendOnly ? null : <Link className="text-link" href="/leave/annual?kind=congrats">달력에서 경조 보기</Link>} />
+      <Head h="메시지함" p="연차대장에 들어온 승인 요청을 확인하고 처리하세요." right={weekendOnly ? null : <Link className="text-link" href="/leave/annual?kind=congrats">달력에서 경조 보기</Link>} />
       <div className="notice summary row">
         <Icon name="inbox" />
         <p>
           <strong>전체 대기 {total}건</strong> · 승인 대기 {total - noCert - upcoming}건{upcoming ? ` · 사용 예정·중 ${upcoming}건` : ""}{noCert ? ` · 사후 진단서 제출 대기 ${noCert}건` : ""}
         </p>
       </div>
-      <nav className="history-tabs" aria-label="승인함 종류">
+      <nav className="history-tabs" aria-label="메시지함 종류">
         {tabs.map((t) => (
           <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => onTab(t)}>
             {TAB_NAMES[t]} <span className="badge">{countOf(data, t)}</span>
@@ -412,7 +414,7 @@ export function InboxDoneView({ rejected, title, sub, steps, onBack }: { rejecte
       </section>
       <div className="actions ledger-result-actions">
         <button className="btn" type="button" onClick={onBack}>
-          승인함으로 돌아가기
+          메시지함으로 돌아가기
         </button>
         <Link className="btn alt" href="/leave/annual">
           전사 연차대장

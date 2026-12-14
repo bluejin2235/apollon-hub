@@ -7,7 +7,7 @@ import { LEAVE_PAGE_SIZE, leaveYearPage } from "@/lib/leave/annual";
 import { activeLeaveStatus, changeRequestUnavailable, loadOwnChangeResults, validLeaveDate } from "@/lib/leave/edit";
 import { changeWeekend } from "@/lib/leave/weekend-edit";
 import { findLeaveOverlap } from "@/lib/leave/request-overlap";
-import { isLeaveCeo, requireLeaveUser } from "@/lib/leave/access";
+import { isLeaveCeo, requireLeaveUser, requireOwnLeaveHistoryUser } from "@/lib/leave/access";
 import { getCalendarSink } from "@/lib/leave/notion-sink";
 import { isMissingLeaveColumn, kstToday, loadLedger } from "@/lib/leave/ledger-db";
 import { recalcCarryAfter } from "@/lib/leave/carry";
@@ -87,9 +87,13 @@ async function confirmMenstrual(admin: SupabaseClient, userId: string, body: Rec
 
 /** 내 신청 목록 (병가 사유·나눔은 본인 것만 나간다) */
 export async function GET(request: NextRequest) {
-  const gate = await requireLeaveUser(request);
+  const { searchParams } = request.nextUrl;
+  // 다른 조회 분기의 권한은 그대로 두고 본인 상세·연도 조회만 허용한다.
+  const ownHistory = (searchParams.get("id") || searchParams.has("year")) &&
+    !["menstrualEligibility", "menstrualDate", "calendarId", "birthEvent"].some((key) => searchParams.has(key));
+  const gate = ownHistory ? await requireOwnLeaveHistoryUser(request) : await requireLeaveUser(request);
   if ("error" in gate) return gate.error;
-  if (request.nextUrl.searchParams.has("menstrualEligibility")) {
+  if (searchParams.has("menstrualEligibility")) {
     return NextResponse.json({ eligible: await menstrualEligible(gate.admin, gate.user.id), today: kstToday() }, {
       headers: { "Cache-Control": "private, no-store" }
     });
@@ -272,11 +276,13 @@ export async function POST(request: NextRequest) {
   // 마이너스: 사용일 기준으로 이 신청 때문에 마이너스가 늘어나는지 본다 (만료되는 리프레시·미래 예약 반영). 늘어나면 급여 공제 동의가 있어야 신청된다 (취업규칙 대조 결정 6).
   let warnNegative = false;
   let negativeDays = 0;
+  let remainingBefore = 0;
   if (deducts) {
     try {
       // 한 번 읽은 자료로 추가 전·후를 같이 계산한다 (사이에 예약이 바뀌어도 오판하지 않음)
       const after = await loadLedger(gate.admin, targetId, kstToday(), { extraUses: [{ id: "new", date: startOn, days }] });
       negativeDays = Math.max(0, (after?.debt ?? 0) - (after?.debtBase ?? 0));
+      remainingBefore = after?.remainingBase ?? 0;
       warnNegative = negativeDays > 0;
     } catch {
       return NextResponse.json({ error: "연차 잔여를 확인하지 못했습니다. 잠시 뒤 다시 시도해 주세요." }, { status: 500 }); // 조회 실패는 동의 검사를 통과시키지 않는다
@@ -309,7 +315,7 @@ export async function POST(request: NextRequest) {
   if (error?.code === "P4092") return NextResponse.json({ error: error.message }, { status: 400 });
   if (error || !row) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
   if (warnNegative) {
-    after(() => notifyNegativeRequest(gate.admin, targetId, String(row.id), type, startOn, endOn).catch(() => undefined));
+    after(() => notifyNegativeRequest(gate.admin, targetId, String(row.id), type, startOn, endOn, { days, negativeDays, remainingBefore }).catch(() => undefined));
     return NextResponse.json({ ok: true, id: row.id, status: "requested", days, startOn, endOn, warnNegative, notion: "skipped", mail: "off" });
   }
   const birthRule = congratsKind === "birth_spouse" ? congratsRow(congratsKind) : undefined;
@@ -380,7 +386,7 @@ export async function PATCH(request: NextRequest) {
   if (cur.start_on < today) {
     const pending = await admin.from("leave_change_requests").select("id").eq("request_id", id).eq("status", "open").maybeSingle();
     if (pending.error && !changeRequestUnavailable(pending.error)) return NextResponse.json({ error: "수정 요청을 확인하지 못했습니다." }, { status: 500 });
-    if (!pending.data) return NextResponse.json({ error: "지난 휴가는 승인함의 수정 요청을 통해 처리해 주세요." }, { status: 403 });
+    if (!pending.data) return NextResponse.json({ error: "지난 휴가는 메시지함의 수정 요청을 통해 처리해 주세요." }, { status: 403 });
   }
   const targetId = String(cur.user_id);
   const type = body.leaveType ?? cur.leave_type;
@@ -524,7 +530,7 @@ export async function DELETE(request: NextRequest) {
   if (cur.start_on < today) {
     const pending = await admin.from("leave_change_requests").select("id").eq("request_id", id).eq("status", "open").maybeSingle();
     if (pending.error && !changeRequestUnavailable(pending.error)) return NextResponse.json({ error: "수정 요청을 확인하지 못했습니다." }, { status: 500 });
-    if (!pending.data) return NextResponse.json({ error: "지난 휴가는 승인함의 수정 요청을 통해 처리해 주세요." }, { status: 403 });
+    if (!pending.data) return NextResponse.json({ error: "지난 휴가는 메시지함의 수정 요청을 통해 처리해 주세요." }, { status: 403 });
   }
   const cancelled = await admin.from("leave_requests").update({ status: "cancelled" }).eq("id", id)
     .eq("status", cur.status).eq("start_on", cur.start_on).select("id").maybeSingle();

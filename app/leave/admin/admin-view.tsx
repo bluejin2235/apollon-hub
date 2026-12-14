@@ -385,7 +385,7 @@ export default function LeaveAdminView() {
                   <button onClick={() => void saveSplit(x)} disabled={!x.hasCert} className="min-h-11 rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white disabled:bg-slate-300">{x.sick_approved_at ? "수정 저장" : "최종 승인"}</button>
                 </span>
                 <span className="w-full text-xs text-slate-400">
-                  {x.sick_approved_at ? `승인함: 연차 ${fmtDays(x.annual_days ?? 0)} + 병가 ${fmtDays(x.sick_days ?? 0)}` : sickProgress({ startOn: x.start_on, endOn: x.end_on, hasCert: x.hasCert }, new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" })).status}
+                  {x.sick_approved_at ? `승인 완료 · 연차 ${fmtDays(x.annual_days ?? 0)} + 병가 ${fmtDays(x.sick_days ?? 0)}` : sickProgress({ startOn: x.start_on, endOn: x.end_on, hasCert: x.hasCert }, new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" })).status}
                   {x.leave_type === "sick_other" ? ` · 올해 비업무 병가 합 ${x.yearSickDays}일 / 한도 ${limit}일` : ""}
                 </span>
               </li>

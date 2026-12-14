@@ -63,7 +63,7 @@ export async function POST(request: NextRequest) {
         .eq("id", orig.id).eq("status", orig.status).eq("start_on", orig.start_on).select("id").maybeSingle();
       if (error?.code === "23505") return NextResponse.json({ error: "같은 날짜에 이미 신청한 휴가가 있습니다." }, { status: 409 });
       if (error) return NextResponse.json({ error: "생일 반차를 변경하지 못했습니다." }, { status: 500 });
-      if (!saved) return NextResponse.json({ error: "기록이 이미 변경되었습니다. 승인함을 다시 확인해 주세요." }, { status: 409 });
+      if (!saved) return NextResponse.json({ error: "기록이 이미 변경되었습니다. 메시지함을 다시 확인해 주세요." }, { status: 409 });
     }
     if (orig.notion_page_id) {
       const sink = getCalendarSink();
@@ -90,7 +90,7 @@ export async function POST(request: NextRequest) {
   }
   const { data: done, error } = await gate.admin.from("leave_change_requests").update({ status: "done", result, result_note: note, handled_at: new Date().toISOString() }).eq("id", id).eq("status", "open").select("id");
   if (error) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
-  if (!done || done.length === 0) return NextResponse.json({ error: "다른 처리자가 요청을 먼저 처리했습니다. 승인함을 다시 확인해 주세요." }, { status: 409 });
+  if (!done || done.length === 0) return NextResponse.json({ error: "다른 처리자가 요청을 먼저 처리했습니다. 메시지함을 다시 확인해 주세요." }, { status: 409 });
   const mailSent = await sendChangeResultMail(gate.admin, String(cur.user_id), String(cur.weekend_id ?? cur.request_id), String(orig?.work_on ?? orig?.start_on ?? ""), result as "changed" | "cancelled" | "rejected", newStartOn || null, note).catch(() => false);
   return NextResponse.json({ ok: true, mailPreview: isLeaveMailPreview(), mailSent });
 }

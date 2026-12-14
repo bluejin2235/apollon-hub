@@ -45,12 +45,19 @@ export async function requireLeaveUser(
     return { error: NextResponse.json({ error: "프로젝트에 접근할 권한이 없습니다." }, { status: 403 }) };
   }
   if (scope === "weekend-review" && (user.is_anonymous || !(await isLeaveCeo(admin, user)) && !(await isWeekendProjectSv(admin, user.id)))) {
-    return { error: NextResponse.json({ error: "승인함을 사용할 권한이 없습니다." }, { status: 403 }) };
+    return { error: NextResponse.json({ error: "메시지함을 사용할 권한이 없습니다." }, { status: 403 }) };
   }
   if (!allowed && !(await isSickLedgerReader(admin, user))) {
     return { error: NextResponse.json({ error: "볼 수 있는 권한이 없습니다." }, { status: 403 }) };
   }
   return { user, admin };
+}
+
+/** 기존 조회 대상과 재직 직원에게 본인 내역 조회를 허용한다. */
+export async function requireOwnLeaveHistoryUser(request: NextRequest, ledger = false) {
+  const gate = await requireLeaveUser(request, ledger ? "ledger" : undefined);
+  if ("error" in gate && gate.error.status === 403) return requireLeaveUser(request, "projects");
+  return gate;
 }
 
 async function isProjectStaff(admin: SupabaseClient, userId: string): Promise<boolean> {

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { canAccessLeaveOnServer, requireLeaveUser } from "@/lib/leave/access";
+import { canAccessLeaveOnServer, requireLeaveUser, requireOwnLeaveHistoryUser } from "@/lib/leave/access";
 import { ensureAutoBirthday } from "@/lib/leave/birthday-auto";
 import { buildLegacyResponse } from "@/lib/leave/legacy";
 import { kstToday, loadLedger, loadLedgerHolidays, loadLedgerStaff } from "@/lib/leave/ledger-db";
@@ -11,10 +11,10 @@ const HISTORY_TIMEOUT_MS = 4_000;
 
 /** 조회 범위에 따라 개인 자료 또는 전사 자료를 반환한다. */
 export async function GET(request: NextRequest) {
-  const gate = await requireLeaveUser(request, "ledger");
+  const scope = request.nextUrl.searchParams.get("scope");
+  const gate = scope === "history" ? await requireOwnLeaveHistoryUser(request, true) : await requireLeaveUser(request, "ledger");
   if ("error" in gate) return gate.error;
   const { admin, user } = gate;
-  const scope = request.nextUrl.searchParams.get("scope");
   const asOf = kstToday();
   try {
     if (scope === "calendar") {

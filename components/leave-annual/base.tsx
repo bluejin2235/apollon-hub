@@ -156,7 +156,6 @@ export function AnnualProvider({ children, preset, loadTeam, loadHistory, loadAp
 /* ---------- 껍데기: 왼쪽 메뉴 + 위 줄 + 본문 ---------- */
 export type NavKey = "overview" | "new" | "history" | "inbox" | "rules";
 export function Shell({ active, data, crumb, children }: { active: NavKey | null; data: AnnualOverview | null; crumb: string; children: ReactNode }) {
-  const [canUseInbox, setCanUseInbox] = useState(false);
   const [menuVisit, setMenuVisit] = useState(0);
   const resetMenu = () => setMenuVisit((visit) => visit + 1);
   const [inboxCount, setInboxCount] = useState(0);
@@ -168,9 +167,7 @@ export function Shell({ active, data, crumb, children }: { active: NavKey | null
       const current = new AbortController();
       controller = current;
       const result = await fetchReadJson<{ count: number }>("/api/leave/admin/inbox?scope=count", { credentials: "same-origin", signal: current.signal, cache: "no-store" }).catch(() => null);
-      if (current.signal.aborted || !result) return;
-      setCanUseInbox(true);
-      setInboxCount(result.count);
+      if (!current.signal.aborted) setInboxCount(result?.count ?? 0);
     };
     void refresh();
     window.addEventListener("leave-inbox-updated", refresh);
@@ -187,7 +184,7 @@ export function Shell({ active, data, crumb, children }: { active: NavKey | null
           { href: "/leave/annual", label: "전사 연차대장", icon: <Icon name="overview" /> },
           { href: "/leave/annual/new", label: "연차 신청", icon: <Icon name="plus" /> },
           { href: "/leave/annual/history", label: "내 연차", icon: <Icon name="list" /> },
-          ...(canUseInbox ? [{ href: "/leave/annual/inbox", label: inboxCount > 0 ? `승인함 ${inboxCount}건` : "승인함", icon: <Icon name="inbox" /> }] : []),
+          { href: "/leave/annual/inbox", label: inboxCount > 0 ? `메시지함 ${inboxCount}건` : "메시지함", icon: <Icon name="inbox" /> },
           { href: "/leave/annual/rules", label: "연차 규정", icon: <Icon name="file" /> }
         ]}
       />
@@ -208,13 +205,11 @@ export function Shell({ active, data, crumb, children }: { active: NavKey | null
           <Link href="/leave/annual/history" onNavigate={resetMenu} className={active === "history" ? "active" : ""}>
             <Icon name="list" />내 연차
           </Link>
-          {canUseInbox ? (
-            <Link href="/leave/annual/inbox" onNavigate={resetMenu} className={active === "inbox" ? "active" : ""}>
-              <Icon name="inbox" />
-              승인함
-              {inboxCount > 0 ? <span className="badge tint">{inboxCount} 건</span> : null}
-            </Link>
-          ) : null}
+          <Link href="/leave/annual/inbox" onNavigate={resetMenu} className={active === "inbox" ? "active" : ""} aria-current={active === "inbox" ? "page" : undefined}>
+            <Icon name="inbox" />
+            메시지함
+            {inboxCount > 0 ? <span className="badge tint">{inboxCount} 건</span> : null}
+          </Link>
           <Link href="/leave/annual/rules" onNavigate={resetMenu} className={active === "rules" ? "active" : ""} aria-current={active === "rules" ? "page" : undefined}>
             <Icon name="file" />
             연차 규정

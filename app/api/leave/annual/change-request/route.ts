@@ -7,7 +7,7 @@ import { activeLeaveStatus, activeWeekendStatus, changeRequestUnavailable } from
 export const runtime = "nodejs";
 
 /**
- * 본인의 휴가·휴일 근무 수정 요청을 대표 승인함에 접수한다.
+ * 본인의 휴가·휴일 근무 수정 요청을 대표 메시지함에 접수한다.
  * 원본 하나에 열린 요청은 한 건만 둔다.
  */
 export async function POST(request: NextRequest) {

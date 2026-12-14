@@ -16,21 +16,30 @@ const NEGATIVE_TYPES = ["annual", "half_am", "half_pm"] as const;
 
 export const runtime = "nodejs";
 
-/** 대표 승인함: 대표가 처리할 일을 한 번에 모은다 (생일 예외 · 병가 최종 · 휴일 근무 사전/보고 · 지난 휴가 수정 요청). */
+/** 대표 메시지함: 대표가 처리할 일을 한 번에 모은다 (생일 예외 · 병가 최종 · 휴일 근무 사전/보고 · 지난 휴가 수정 요청). */
 export async function GET(request: NextRequest) {
+  const { searchParams } = request.nextUrl;
+  const id = searchParams.get("id");
+  const tab = searchParams.get("tab");
+  const countOnly = searchParams.get("scope") === "count";
+  const forbidden = () => NextResponse.json({ error: "이 항목을 볼 권한이 없습니다." }, { status: 403 });
+  const headers = { "Cache-Control": "private, no-store" };
   const gate = await requireLeaveUser(request, "weekend-review");
-  if ("error" in gate) return gate.error;
+  if ("error" in gate) {
+    if (gate.error.status !== 403 || searchParams.has("id") || searchParams.has("tab")) return gate.error;
+    const staff = await requireLeaveUser(request, "projects");
+    if ("error" in staff) return staff.error;
+    return NextResponse.json(countOnly ? { count: 0 } : {
+      weekendOnly: true, weekendRequest: [], weekendReport: []
+    }, { headers });
+  }
   const a = gate.admin;
   const ceo = await canManageLeaveProjects(a, gate.user);
   const weekendCeo = ceo || await isLeaveCeo(a, gate.user);
-  const forbidden = () => NextResponse.json({ error: "이 항목을 볼 권한이 없습니다." }, { status: 403 });
-  const id = request.nextUrl.searchParams.get("id");
+  const weekendTab = tab === "weekendRequest" || tab === "weekendReport";
+  if (!ceo && (id || tab) && !weekendTab) return forbidden();
   if (id) {
-    const tab = request.nextUrl.searchParams.get("tab");
-    const weekendTab = tab === "weekendRequest" || tab === "weekendReport";
-    if (!ceo && !weekendTab) return forbidden();
     if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ item: null });
-    const headers = { "Cache-Control": "private, no-store" };
     const failed = () => NextResponse.json({ error: "항목을 불러오지 못했습니다." }, { headers, status: 500 });
     const empty = () => NextResponse.json({ item: null }, { headers });
     const detail = async (userId: string, item: Record<string, unknown>) => {
@@ -107,8 +116,7 @@ export async function GET(request: NextRequest) {
   }
   const approvals = await loadWeekendApprovals(a, pending);
   const weekend = pending.filter((row) => canReviewWeekend(approvals.get(String(row.id))!, gate.user.id, weekendCeo));
-  const headers = { "Cache-Control": "private, no-store" };
-  if (request.nextUrl.searchParams.get("scope") === "count") {
+  if (countOnly) {
     if (!ceo) return NextResponse.json({ count: weekend.length }, { headers });
     const counts = await Promise.all([
       a.from("leave_requests").select("id", { count: "exact", head: true }).eq("leave_type", "birthday_half").eq("status", "requested"),
@@ -117,7 +125,7 @@ export async function GET(request: NextRequest) {
       a.from("leave_requests").select("id", { count: "exact", head: true }).in("leave_type", NEGATIVE_TYPES).eq("status", "requested")
     ]);
     if (counts.some(({ error }, i) => error && (i !== 2 || !changeRequestUnavailable(error)))) {
-      return NextResponse.json({ error: "승인함 건수를 불러오지 못했습니다." }, { status: 500 });
+      return NextResponse.json({ error: "메시지함 건수를 불러오지 못했습니다." }, { status: 500 });
     }
     return NextResponse.json({ count: counts.reduce((total, row) => total + (row.count ?? 0), weekend.length) }, {
       headers: { "Cache-Control": "private, no-store" }

@@ -1,4 +1,5 @@
 import { loadWeekendApprovals } from "./weekend-approver";
+import { nameMap } from "./names";
 import { kstToday } from "./ledger-db";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
@@ -183,13 +184,13 @@ export async function ceoRecipient(admin: SupabaseClient) {
   return { ...await recipientOf(admin, data?.user_id), ceo: true };
 }
 
-export async function notifyNegativeRequest(admin: SupabaseClient, userId: string, id: string, type: string, startOn: string, endOn: string): Promise<void> {
+export async function notifyNegativeRequest(admin: SupabaseClient, userId: string, id: string, type: string, startOn: string, endOn: string, balance: { days: number; negativeDays: number; remainingBefore: number }): Promise<void> {
   if (!leaveMailLive() || !hasLeaveMailSender()) return;
   const [to, owner] = await Promise.all([ceoRecipient(admin), recipientOf(admin, userId)]);
   const title = "마이너스 연차 승인 요청";
   const period = startOn === endOn ? fmtMailDate(startOn) : `${fmtMailDate(startOn)} ~ ${fmtMailDate(endOn)}`;
   await sendLeaveMail(to, "[연차대장] " + title, title, period,
-    `<table style="width:100%;border-collapse:collapse;">${mailRow("신청자", owner.name)}${mailRow("종류", KIND_MAIL[type] ?? type)}${mailRow("승인자", to.name || "대표이사")}</table>`,
+    `<table style="width:100%;border-collapse:collapse;">${mailRow("신청자", owner.name)}${mailRow("종류", KIND_MAIL[type] ?? type)}${mailRow("사용 일수", `${balance.days.toFixed(2)}일`)}${mailRow("급여 공제 일수", `${balance.negativeDays.toFixed(2)}일`)}${mailRow("신청 전 남은 연차", `${balance.remainingBefore.toFixed(2)}일`)}${mailRow("승인자", to.name || "대표이사")}</table>`,
     inboxPath("negative", id), "마이너스 신청 보기");
 }
 
@@ -208,9 +209,19 @@ export async function sendOwnLeaveStatusMail(admin: SupabaseClient, userId: stri
 
 export async function sendProjectAddedMail(admin: SupabaseClient, authorId: string, project: { code: string; name: string; type: string }): Promise<void> {
   if (!leaveMailLive() || !hasLeaveMailSender()) return;
-  const author = await recipientOf(admin, authorId);
+  const [author, saved] = await Promise.all([
+    recipientOf(admin, authorId),
+    admin.from("hub_projects").select("sv_user_id, cd_user_id")
+      .eq("code", project.code).eq("name", project.name).maybeSingle()
+  ]);
+  if (saved.error) throw new Error("프로젝트 담당자를 확인하지 못했습니다.");
+  const sv = saved.data?.sv_user_id;
+  const cd = saved.data?.cd_user_id;
+  const names = await nameMap(admin, [sv, cd].filter(Boolean));
+  const svLabel = sv ? names.get(sv) || "이름 미등록" : "SV 미지정 · 대표이사가 지정합니다";
+  const cdLabel = cd ? names.get(cd) || "이름 미등록" : "CD 미지정 · 대표이사가 지정합니다";
   const title = `프로젝트 코드 추가: ${project.code} ${project.name}`;
-  const body = `<table style="width:100%;border-collapse:collapse;">${mailRow("코드", project.code)}${mailRow("프로젝트 이름", project.name)}${mailRow("유형", project.type)}${mailRow("추가한 사람", author.name || author.email || "이름 미등록")}</table>`;
+  const body = `<table style="width:100%;border-collapse:collapse;">${mailRow("코드", project.code)}${mailRow("프로젝트 이름", project.name)}${mailRow("유형", project.type)}${mailRow("SV", svLabel)}${mailRow("CD", cdLabel)}${mailRow("추가한 사람", author.name || author.email || "이름 미등록")}</table>`;
   const today = kstToday();
   const pageSize = 100;
   const messages: LeaveMailMessage[] = [];
@@ -352,16 +363,32 @@ export async function notifyWeekendRequest(admin: SupabaseClient, w: WeekendRow,
 
 export async function sendWeekendDecisionMail(admin: SupabaseClient, w: WeekendRow, approved: boolean, note: string | null, reviewerId: string): Promise<boolean> {
   if (!leaveMailLive()) return false;
-  const [applicant, { approval, recipients }, reviewer] = await Promise.all([recipientOf(admin, w.user_id), weekendCircle(admin, w, true), recipientOf(admin, reviewerId)]);
-  const { name, email } = applicant;
-  const owner = email.toLowerCase();
-  if (owner && !recipients.has(owner)) recipients.set(owner, { ...applicant, email: owner, inbox: false });
-  const sent = await sendLeaveMailBatch([...recipients].map(([addr, recipient]): LeaveMailMessage => {
-    const body = weekendRows(w, name, [["사전 승인자", reviewer.name || approval.approverName], ["결과", approved ? "승인됨" : "반려됨"],
-      ...(approved ? [["안내", "승인된 날짜에 휴일 근무를 진행해 주세요."]] : note && (addr === owner || recipient.inbox) ? [["반려 사유", note]] : [])]);
-    return [recipient, "[연차대장] 휴일 근무 사전 신청 결과", "휴일 근무 사전 신청 결과", fmtMailDate(w.work_on), body, addr === owner ? historyPath(w.id) : recipient.inbox ? inboxPath("weekendRequest", w.id) : "/leave/annual", addr === owner || recipient.inbox ? "신청 결과 보기" : "전사 연차대장 보기"];
-  }), true);
-  return sent.length > 0 && sent.every(Boolean);
+  const [applicant, circle, reviewer] = await Promise.all([
+    recipientOf(admin, w.user_id),
+    weekendCircle(admin, w, true).catch(() => null),
+    recipientOf(admin, reviewerId).catch(() => null)
+  ]);
+  const title = "휴일 근무 사전 신청 결과";
+  const makeMessage = (to: MailRecipient, applicantCopy: boolean, showNote: boolean, path: string): LeaveMailMessage => {
+    const body = weekendRows(w, applicant.name, [
+      ["사전 승인자", reviewer?.name || circle?.approval.approverName || "이름 미등록"],
+      ["결과", approved ? "승인됨" : "반려됨"],
+      ...(approved ? [["안내", "승인된 날짜에 휴일 근무를 진행해 주세요."]] : []),
+      ...(!approved && note && showNote ? [["반려 사유", note]] : [])
+    ]);
+    return [to, "[연차대장] " + title, title, fmtMailDate(w.work_on), body, path,
+      applicantCopy ? "신청 결과 보기" : "메시지함에서 보기"];
+  };
+  // 신청자가 담당자이기도 하면 신청자용 메일을 우선한다.
+  const owner = applicant.email.toLowerCase();
+  const messages = [makeMessage({ ...applicant, ceo: false }, true, true, historyPath(w.id))];
+  for (const [address, recipient] of circle?.recipients ?? []) {
+    if (address === owner) continue;
+    messages.push(makeMessage(recipient, false, recipient.inbox,
+      recipient.inbox ? inboxPath("weekendRequest", w.id) : "/leave/annual/inbox"));
+  }
+  const sent = await sendLeaveMailBatch(messages, true);
+  return !!circle && sent.every(Boolean);
 }
 
 export async function notifyWeekendReportReview(admin: SupabaseClient, w: WeekendRow & Record<string, unknown>): Promise<boolean> {

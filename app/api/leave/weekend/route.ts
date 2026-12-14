@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { NextRequest, NextResponse } from "next/server";
 import { loadWeekendApprovals, weekendApproval, weekendProjectSv } from "@/lib/leave/weekend-approver";
-import { canManageLeaveProjects, isLeaveCeo, requireLeaveUser } from "@/lib/leave/access";
+import { canManageLeaveProjects, isLeaveCeo, requireLeaveUser, requireOwnLeaveHistoryUser } from "@/lib/leave/access";
 import { projectLabel } from "@/components/leave-annual/project-codes";
 import { changeRequestUnavailable, loadOwnChangeResults } from "@/lib/leave/edit";
 import { isWeekend, SV_POSITIONS } from "@/lib/leave/rules";
@@ -34,9 +34,10 @@ async function withProject(admin: SupabaseClient, rows: Record<string, unknown>[
 
 /** 내 주말근무 + (대표라면) 승인 대기 전체 */
 export async function GET(request: NextRequest) {
-  const gate = await requireLeaveUser(request);
+  const { searchParams } = request.nextUrl;
+  const id = searchParams.get("id");
+  const gate = id || searchParams.has("year") ? await requireOwnLeaveHistoryUser(request) : await requireLeaveUser(request);
   if ("error" in gate) return gate.error;
-  const id = request.nextUrl.searchParams.get("id");
   if (id) {
     if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ mine: [] });
     const { data, error } = await gate.admin.from("leave_weekend_work").select("*").eq("user_id", gate.user.id).eq("id", id);

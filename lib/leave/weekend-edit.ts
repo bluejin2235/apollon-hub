@@ -20,7 +20,7 @@ export async function changeWeekend(admin: SupabaseClient, actor: string, ceo: b
     if (pending.error && !changeRequestUnavailable(pending.error) && !isMissingLeaveColumn(pending.error, "weekend_id")) {
       return NextResponse.json({ error: "수정 요청을 확인하지 못했습니다." }, { status: 500 });
     }
-    if (!pending.data) return NextResponse.json({ error: "지난 근무는 승인함의 수정 요청을 통해 처리해 주세요." }, { status: 403 });
+    if (!pending.data) return NextResponse.json({ error: "지난 근무는 메시지함의 수정 요청을 통해 처리해 주세요." }, { status: 403 });
   }
   const workOn = cancel ? row.work_on : String(body.workOn ?? body.startOn ?? row.work_on);
   const reason = cancel ? row.reason : String(body.workReason ?? (body.workOn ? body.reason : undefined) ?? row.reason ?? "").trim().slice(0, 300);

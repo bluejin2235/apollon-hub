@@ -55,7 +55,7 @@ function Inner({ linkedId, linkedTab }: { linkedId: string; linkedTab: string })
   const [method, setMethod] = useState<ChangeMethod>("change");
   const [newDate, setNewDate] = useState<string | null>(null);
   const [ym, setYm] = useState<[number, number] | null>(null);
-  useCrumb(done ? "처리 완료" : weekendOnly ? "휴일 근무 승인함" : "승인함");
+  useCrumb(done ? "메시지함 · 처리 완료" : "메시지함");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -98,8 +98,8 @@ function Inner({ linkedId, linkedTab }: { linkedId: string; linkedTab: string })
     void load();
   }, [load]);
 
-  if (forbidden) return <p className="card">승인함을 볼 권한이 없습니다.</p>;
-  if (loading) return <p role="status" className="card">승인함을 불러오는 중입니다.</p>;
+  if (forbidden) return <p className="card">메시지함을 볼 권한이 없습니다.</p>;
+  if (loading) return <p role="status" className="card">메시지함을 불러오는 중입니다.</p>;
   const reviewDate = tab === "changes" ? inbox.changes.find((item) => item.id === open || item.requestId === open)?.startOn : null;
   const calendarDate = reviewDate || data?.asOf || "";
   const cur = ym ?? [+calendarDate.slice(0, 4), +calendarDate.slice(5, 7)];
@@ -140,7 +140,7 @@ function Inner({ linkedId, linkedTab }: { linkedId: string; linkedTab: string })
       setDone(result);
       window.dispatchEvent(new Event("leave-inbox-updated"));
     } catch {
-      setError("처리 결과를 확인하지 못했습니다. 승인함을 다시 확인해 주세요.");
+      setError("처리 결과를 확인하지 못했습니다. 메시지함을 다시 확인해 주세요.");
     } finally {
       setBusy(false);
     }
@@ -268,7 +268,7 @@ function Inner({ linkedId, linkedTab }: { linkedId: string; linkedTab: string })
   }
   if (open && open === linkedId) return (
     <section className="card stack">
-      <button type="button" className="text-link back" onClick={back}>승인함 목록</button>
+      <button type="button" className="text-link back" onClick={back}>메시지함 목록</button>
       <h2>{linkedTab === "confirmed" ? "확정된 연차 신청" : TAB_NAMES[tab] + " 항목"}</h2>
       {linkedItem ? <dl className="facts">
         <div><dt>신청자</dt><dd>{linkedItem.name}</dd></div>
@@ -308,7 +308,7 @@ function InboxFromQuery() {
   return <Inner key={tab + ":" + id} linkedId={id} linkedTab={tab} />;
 }
 
-/** 대표 승인함 (순서도 대표 승인): 생일 예외 · 병가 최종 · 휴일 근무 사전/보고 · 지난 휴가 수정 요청 */
+/** 대표 메시지함 (순서도 대표 승인): 생일 예외 · 병가 최종 · 휴일 근무 사전/보고 · 지난 휴가 수정 요청 */
 export default function InboxPage() {
   return (
     <Suspense fallback={null}>

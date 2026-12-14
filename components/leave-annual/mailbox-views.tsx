@@ -35,6 +35,7 @@ export function mailSet(kind: MailKind, name: string, id = ""): { title: string;
     return {
       title: "마이너스 연차 메일",
       mails: [
+        { inbox: "대표 승인 요청", time: "오전 10:20", subject: "마이너스 연차 승인 요청", to: "이택진 대표", intro: ["마이너스 연차 신청이 접수되었습니다."], facts: [["사용 일수", "32.00일"], ["급여 공제 일수", "16.00일"], ["신청 전 남은 연차", "16.00일"]], cta: { label: "마이너스 신청 보기", href: inbox("negative") } },
         { inbox: "본인에게", time: "오전 10:24", subject: "연차 신청이 확정되었습니다", to: me, intro: [`${me}님, 안녕하세요.`, "대표이사가 승인해 신청하신 연차가 확정되었습니다."], facts, note: "마이너스 2.00일은 급여에서 공제될 수 있음. 노션 등록은 오픈 뒤.", cta: { label: "내 내역 보기", href: history() } }
       ]
     };
@@ -62,9 +63,10 @@ export function mailSet(kind: MailKind, name: string, id = ""): { title: string;
     return {
       title: "휴일 근무 메일",
       mails: [
-        { inbox: "대표 사전 신청 알림", time: "12월 10일", subject: "휴일 근무 사전 신청 알림", to: "이택진 대표", intro: [`${me} 님이 휴일 근무 사전 신청을 보냈습니다.`], facts: base, cta: { label: "승인함에서 보기", href: inbox("weekendRequest") } },
+        { inbox: "대표 사전 신청 알림", time: "12월 10일", subject: "휴일 근무 사전 신청 알림", to: "이택진 대표", intro: [`${me} 님이 휴일 근무 사전 신청을 보냈습니다.`], facts: base, cta: { label: "메시지함에서 보기", href: inbox("weekendRequest") } },
         { inbox: "사전 신청 알림", time: "12월 10일", subject: "휴일 근무 사전 신청 알림", to: "박지민 (SV) · 콘텐츠기획팀 팀장 · 대표이사", intro: [`${me} 님이 휴일 근무 사전 신청을 보냈습니다. 박지민 님이 사전 신청을 검토합니다.`], facts: [["신청자", `${me} · 콘텐츠기획팀 매니저`], ...base, ["사전 승인자", "박지민"], ["예상 근무 시간", "8시간"], ["사유", "현장 미디어 연출 점검과 시운전을 진행합니다."]], cta: { label: "전사 연차대장 보기", href: "/leave/annual" } },
-        { inbox: "사전 신청 결과", time: "12월 10일", subject: "휴일 근무 사전 신청 결과", to: `${me} · 이택진 (SV) · 박지민 (CD) · 콘텐츠기획팀 조직장`, intro: ["신청자와 SV·CD·조직장에게 사전 신청 결과를 알려드립니다."], facts: [["신청자", me], ...base, ["결과", "승인됨"], ["안내", "승인된 날짜에 휴일 근무를 진행해 주세요."]], cta: { label: "신청 결과 보기", href: history("weekend") }, tone: "good" },
+        { inbox: "사전 신청 결과", time: "12월 10일", subject: "휴일 근무 사전 신청 결과", to: me, intro: ["휴일 근무 사전 신청 결과를 알려드립니다."], facts: [["신청자", me], ...base, ["결과", "승인됨"], ["안내", "승인된 날짜에 휴일 근무를 진행해 주세요."]], cta: { label: "신청 결과 보기", href: history("weekend") }, tone: "good" },
+        { inbox: "담당자 사본", time: "12월 10일", subject: "휴일 근무 사전 신청 결과", to: "이택진 대표 · 프로젝트 SV·CD · 콘텐츠기획팀 팀장", intro: ["휴일 근무 사전 신청 처리 결과를 공유합니다."], facts: [["신청자", me], ...base, ["결과", "승인됨"]], cta: { label: "메시지함에서 보기", href: "/leave/annual/inbox" }, tone: "good" },
         { inbox: "보고 요청", time: "12월 14일", subject: "휴일 근무 보고 요청", to: me, intro: ["휴일 근무 다음 날까지 보고가 접수되지 않아 안내드립니다."], facts: [...base, ["보고할 내용", "실제 근무 시간과 업무 내용"]], cta: { label: "보고하기", href: history("weekend") } },
         { inbox: "리프레시 부여", time: "12월 14일", subject: "리프레시 부여 결과", to: me, intro: ["휴일 근무 보고가 승인됐습니다. 사용 기한 안에 쓰지 않은 리프레시는 소멸합니다."], facts: [...base, ["실제 근무 시간", "8시간"], ["부여 일수", "1.50일"], ["사용 기한", "2027년 3월 13일 토요일까지"]], cta: { label: "내 내역 보기", href: history() }, tone: "good" }
       ]
@@ -74,7 +76,7 @@ export function mailSet(kind: MailKind, name: string, id = ""): { title: string;
   return {
     title: "지난 연차 수정 요청 메일",
     mails: [
-      { inbox: "대표 요청 메일", time: "오전 10:24", subject: "지난 연차 수정 요청이 도착했습니다", to: "이택진 대표", intro: ["이택진 대표님, 안녕하세요.", `${me}님이 지난 연차 기록의 수정을 요청했습니다.`], facts: [["신청자", `${me} · 콘텐츠기획팀 매니저`], ...orig, ["요청 사유", "실제 연차를 사용한 날짜는 12월 4일입니다. 연차대장에 12월 3일로 기록되어 날짜 수정을 요청합니다."]], cta: { label: "승인함에서 처리하기", href: inbox("changes") } },
+      { inbox: "대표 요청 메일", time: "오전 10:24", subject: "지난 연차 수정 요청이 도착했습니다", to: "이택진 대표", intro: ["이택진 대표님, 안녕하세요.", `${me}님이 지난 연차 기록의 수정을 요청했습니다.`], facts: [["신청자", `${me} · 콘텐츠기획팀 매니저`], ...orig, ["요청 사유", "실제 연차를 사용한 날짜는 12월 4일입니다. 연차대장에 12월 3일로 기록되어 날짜 수정을 요청합니다."]], cta: { label: "메시지함에서 처리하기", href: inbox("changes") } },
       { inbox: "날짜 변경 완료", time: "오전 11:10", subject: "지난 연차 날짜가 변경되었습니다", to: me, intro: [`${me}님, 안녕하세요.`, "요청하신 대로 연차대장의 연차 날짜를 바꿨어요."], facts: [...orig, ["바뀐 연차 날짜", "2026년 12월 4일 금요일"]], cta: { label: "지난 연차 내역 보기", href: history() }, tone: "good" },
       { inbox: "취소 완료", time: "오전 11:10", subject: "지난 연차가 취소되었습니다", to: me, intro: [`${me}님, 안녕하세요.`, "취소한 연차의 0.50일이 남은 연차에 돌아왔어요."], facts: [["취소한 연차 날짜", "2026년 12월 3일 목요일"], ["연차 종류", "오후 반차 · 0.50일"], ["돌아온 연차", "0.50일"]], cta: { label: "지난 연차 내역 보기", href: history() }, tone: "good" },
       { inbox: "요청 거절", time: "오전 11:10", subject: "지난 연차 수정 요청이 거절되었습니다", to: me, intro: [`${me}님, 안녕하세요.`, "기존 연차 기록이 유지됩니다."], facts: [...orig, ["거절 사유", "요청하신 날짜의 근태 기록에서 연차 사용을 확인할 수 없었습니다."]], cta: { label: "지난 연차 내역 보기", href: history() }, tone: "warn" }

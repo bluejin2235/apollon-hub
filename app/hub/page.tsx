@@ -194,7 +194,7 @@ function todayLabel() {
   return `${n.getFullYear()}년 ${n.getMonth() + 1}월 ${n.getDate()}일 ${days[n.getDay()]}요일`;
 }
 
-const SERVICES: { label: string; sub: string; icon: string; color: string; href: string; previewOnly?: boolean }[] = [
+const SERVICES: { label: string; sub: string; icon: string; color: string; href: string; leaveFallback?: string }[] = [
   { label: "라이선스", sub: "Manager", icon: "ti-key", color: "#EF9F27", href: "/licenses" },
   { label: "홈페이지", sub: "Website", icon: "ti-world", color: "#2D6BE4", href: "/website" },
   { label: "트렌드 레이더", sub: "Radar", icon: "ti-radar", color: "#EF9F27", href: "/research" },
@@ -202,7 +202,7 @@ const SERVICES: { label: string; sub: string; icon: string; color: string; href:
   { label: "물품창고", sub: "Supplies", icon: "ti-package", color: "#1D9E75", href: "/supplies" },
   { label: "아슐랭", sub: "Restaurant", icon: "ti-tools-kitchen-2", color: "#D85A30", href: "/restaurants" },
   { label: "문의 게시판", sub: "Issues", icon: "ti-message-report", color: "#4f46e5", href: "/issues" },
-  { label: "연차대장", sub: "Leave", icon: "ti-calendar-event", color: "#1D9E75", href: "/leave/annual", previewOnly: true },
+  { label: "연차대장", sub: "Leave", icon: "ti-calendar-event", color: "#1D9E75", href: "/leave/annual", leaveFallback: "/leave/annual/inbox" },
   { label: "프로젝트 코드 관리", sub: "프로젝트", icon: "ti-tags", color: "#7C3AED", href: "/leave/projects" }
 ];
 
@@ -571,10 +571,10 @@ export default function ServiceHubPage() {
                 </div>
               </Link>
 
-              {SERVICES.filter((s) => !s.previewOnly || leaveAccess).map((s) => (
+              {SERVICES.map((s) => (
                 <Link
                   key={s.href}
-                  href={s.href}
+                  href={!leaveAccess && s.leaveFallback ? s.leaveFallback : s.href}
                   className="flex flex-col rounded-xl px-3 py-3.5 md:px-3.5 md:py-3"
                   style={{
                     background: "rgba(255,255,255,0.05)",
