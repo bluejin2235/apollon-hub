@@ -259,7 +259,7 @@ export function SickHistory({ items, today, onUpload, uploading, message, embedd
   const [pick, setPick] = useState<{ id: string; path: string | null } | null>(null);
   if (items.length === 0) return null;
   return (
-    <section className="stack" aria-label="병가 진행 상태" style={embedded ? undefined : { marginTop: 24 }}>
+    <section className={embedded ? "stack sick-history-embedded" : "stack"} aria-label="병가 진행 상태" style={embedded ? undefined : { marginTop: 24 }}>
       {embedded ? null : <h2>병가 진행 상태</h2>}
       {message ? (
         <p className="toast" role="status">

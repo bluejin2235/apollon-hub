@@ -32,3 +32,34 @@
 
 .lv .steps.sick-history-steps { flex-wrap: wrap; gap: 8px 12px; }
 .lv .sick-history-steps > span { white-space: nowrap; }
+
+.lv .sick-history-embedded { container-type: inline-size; }
+
+.lv .sick-history-embedded .sick-history-steps {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  gap: 6px;
+  margin-bottom: 0;
+}
+
+.lv .sick-history-embedded .sick-history-steps > span {
+  position: relative;
+  padding-top: 4px;
+  border-top: 2px solid var(--line);
+  font-size: 10px;
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.lv .sick-history-embedded .sick-history-steps > :is(.done, .current) { border-top-color: currentColor; }
+.lv .sick-history-embedded .sick-history-steps svg { width: 11px; height: 11px; vertical-align: -2px; }
+
+@container (min-width: 360px) {
+  .lv .sick-history-embedded .sick-history-steps {
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.35fr);
+  }
+  .lv .sick-history-embedded .sick-history-steps > span { padding-top: 16px; }
+  .lv .sick-history-embedded .sick-history-steps svg { position: absolute; top: 3px; left: 0; }
+}
