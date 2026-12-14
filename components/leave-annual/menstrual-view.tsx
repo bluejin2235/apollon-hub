@@ -1,9 +1,9 @@
 "use client";
 
 import { useSubmitLock } from "@/hooks/use-submit-lock";
+import { ApplicationFooter } from "./base";
 import { fetchReadJson } from "@/components/leave-annual/fetch-timeout";
 import { useEffect, useState, type FormEvent } from "react";
-import Link from "next/link";
 import { addDays } from "@/lib/leave/calc";
 import { MENSTRUAL_LIMIT, MENSTRUAL_PORTIONS, type MenstrualPortion } from "@/lib/leave/menstrual";
 import "./menstrual-view.css";
@@ -11,7 +11,7 @@ import "./menstrual-view.css";
 const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
 const PORTIONS = Object.entries(MENSTRUAL_PORTIONS) as [MenstrualPortion, string][];
 
-export function MenstrualView({ today, annualRemaining, onBack }: { today: string; annualRemaining: number; onBack: () => void }) {
+export function MenstrualView({ today, onBack, onSuccess }: { today: string; onBack: () => void; onSuccess: (id: string) => void }) {
   const tomorrow = addDays(today, 1);
   const [date, setDate] = useState(today);
   const [portion, setPortion] = useState<MenstrualPortion>("full");
@@ -19,7 +19,6 @@ export function MenstrualView({ today, annualRemaining, onBack }: { today: strin
   const [attempt, setAttempt] = useState(0);
   const { pending: saving, run } = useSubmitLock();
   const [error, setError] = useState("");
-  const [result, setResult] = useState<{ id: string; mail: "sent" | "off" | "failed" }>();
   const month = date.slice(0, 7);
   const remaining = usage?.month === month ? usage.remaining : undefined;
   const isCurrentMonth = month === today.slice(0, 7);
@@ -62,31 +61,18 @@ export function MenstrualView({ today, annualRemaining, onBack }: { today: strin
         else setError(data.error ?? "신청하지 못했습니다. 다시 시도해 주세요.");
         return;
       }
-      setResult({ id: data.id, mail: data.mail });
+      onSuccess(data.id);
     } catch {
       setError("신청 결과를 확인하지 못했습니다. 내 연차에서 먼저 확인해 주세요.");
     }
-  }
-
-  if (result) {
-    return (
-      <section className="card stack">
-        <div className="between"><h1>생리 휴가 신청 완료</h1><span className="badge tint">확정</span></div>
-        <p>{date} · {MENSTRUAL_PORTIONS[portion]} · 연차 차감 없음</p>
-        {result.mail === "sent" ? <p>대표에게 알림을 보냈습니다.</p> : null}
-        {result.mail === "failed" ? <p>대표에게 알림을 보내지 못했습니다.</p> : null}
-        <div><Link className="btn" href={"/leave/annual/history?" + new URLSearchParams({ id: result.id })}>내 신청 내역 보기</Link></div>
-      </section>
-    );
   }
 
   const weekday = new Date(date + "T00:00:00Z").getUTCDay();
   const week = WEEKDAYS.map((_, index) => addDays(date, index - weekday));
   return (
     <>
-      <div className="menstrual-top"><button className="btn" type="button" onClick={onBack} disabled={saving}>+ 연차 신청 (남은 연차 {annualRemaining.toFixed(2)}일)</button></div>
       <div className="menstrual-layout">
-        <form className="card stack" onSubmit={submit} aria-labelledby="menstrual-title">
+        <form id="menstrual-application" className="card stack" onSubmit={submit} aria-labelledby="menstrual-title">
           <div className="menstrual-title">
             <h1 id="menstrual-title">생리 휴가 신청</h1>
             <span className="badge tint" role="status">
@@ -110,7 +96,6 @@ export function MenstrualView({ today, annualRemaining, onBack }: { today: strin
           {remaining === null ? <button className="text-link menstrual-date-link" type="button" onClick={() => { setUsage(undefined); setAttempt(attempt + 1); }}>잔여 다시 확인</button> : null}
           {error || remaining === 0 ? <p role="alert">{error || MENSTRUAL_LIMIT}</p> : null}
           <div className="menstrual-submit">
-            <button className="btn" type="submit" disabled={saving || remaining !== 1}>{saving ? "보내는 중" : "신청하기"}</button>
             <p className="muted small">승인 없이 바로 확정되고 대표에게 알림이 갑니다.</p>
           </div>
         </form>
@@ -127,6 +112,7 @@ export function MenstrualView({ today, annualRemaining, onBack }: { today: strin
           </table>
         </aside>
       </div>
+      <ApplicationFooter onBack={onBack} onReset={onBack} form="menstrual-application" busy={saving} disabled={remaining !== 1} />
     </>
   );
 }

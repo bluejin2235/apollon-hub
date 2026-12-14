@@ -157,6 +157,8 @@ export function AnnualProvider({ children, preset, loadTeam, loadHistory, loadAp
 export type NavKey = "overview" | "new" | "history" | "inbox" | "rules";
 export function Shell({ active, data, crumb, children }: { active: NavKey | null; data: AnnualOverview | null; crumb: string; children: ReactNode }) {
   const isCeo = data?.me?.position === "대표";
+  const [menuVisit, setMenuVisit] = useState(0);
+  const resetMenu = () => setMenuVisit((visit) => visit + 1);
   const [inboxCount, setInboxCount] = useState(0);
   useEffect(() => {
     if (!isCeo || typeof window === "undefined" || window.location.pathname.startsWith("/leave-preview")) return;
@@ -169,6 +171,7 @@ export function Shell({ active, data, crumb, children }: { active: NavKey | null
   return (
     <div className="shell">
       <MobileSubNav
+        onNavigate={resetMenu}
         items={[
           { href: "/leave/annual", label: "전사 연차대장", icon: <Icon name="overview" /> },
           { href: "/leave/annual/new", label: "연차 신청", icon: <Icon name="plus" /> },
@@ -183,25 +186,25 @@ export function Shell({ active, data, crumb, children }: { active: NavKey | null
           <h2>연차대장</h2>
         </div>
         <nav className="nav" aria-label="연차대장">
-          <Link href="/leave/annual" className={active === "overview" ? "active" : ""}>
+          <Link href="/leave/annual" onNavigate={resetMenu} className={active === "overview" ? "active" : ""}>
             <Icon name="overview" />
             전사 연차대장
           </Link>
-          <Link href="/leave/annual/new" className={active === "new" ? "active" : ""}>
+          <Link href="/leave/annual/new" onNavigate={resetMenu} className={active === "new" ? "active" : ""}>
             <Icon name="plus" />
             연차 신청
           </Link>
-          <Link href="/leave/annual/history" className={active === "history" ? "active" : ""}>
+          <Link href="/leave/annual/history" onNavigate={resetMenu} className={active === "history" ? "active" : ""}>
             <Icon name="list" />내 연차
           </Link>
           {isCeo ? (
-            <Link href="/leave/annual/inbox" className={active === "inbox" ? "active" : ""}>
+            <Link href="/leave/annual/inbox" onNavigate={resetMenu} className={active === "inbox" ? "active" : ""}>
               <Icon name="inbox" />
               승인함
               {inboxCount > 0 ? <span className="badge tint">{inboxCount} 건</span> : null}
             </Link>
           ) : null}
-          <Link href="/leave/annual/rules" className={active === "rules" ? "active" : ""} aria-current={active === "rules" ? "page" : undefined}>
+          <Link href="/leave/annual/rules" onNavigate={resetMenu} className={active === "rules" ? "active" : ""} aria-current={active === "rules" ? "page" : undefined}>
             <Icon name="file" />
             연차 규정
           </Link>
@@ -210,7 +213,7 @@ export function Shell({ active, data, crumb, children }: { active: NavKey | null
       <div>
         <header className="top">
           <div>
-            <span className="muted">연차대장</span>
+            <Link className="text-link" href="/leave/annual" onNavigate={resetMenu}>연차대장</Link>
             {crumb ? <b> &gt; {crumb}</b> : null}
           </div>
           {data ? <span className="row muted small">
@@ -218,10 +221,27 @@ export function Shell({ active, data, crumb, children }: { active: NavKey | null
             {dateFull(data.asOf)}
           </span> : null}
         </header>
-        <main className="content">{children}</main>
+        <main className="content" key={menuVisit}>{children}</main>
       </div>
     </div>
   );
+}
+
+export function ApplicationFooter({ onBack, onReset, onNext, form, disabled, busy }: {
+  onBack: () => void;
+  onReset?: () => void;
+  onNext?: () => void;
+  form?: string;
+  disabled?: boolean;
+  busy?: boolean;
+}) {
+  return <div className="application-footer">
+    <button className="btn alt" type="button" onClick={onBack} disabled={busy}>이전</button>
+    <div className="actions">
+      <button className="btn alt" type="button" onClick={onReset} disabled={busy || !onReset}>종류 다시 고르기</button>
+      <button className="btn" type={form ? "submit" : "button"} form={form} onClick={onNext} disabled={busy || disabled || (!form && !onNext)}>{busy ? "보내는 중" : "다음"}</button>
+    </div>
+  </div>;
 }
 
 /* ---------- 달력 ---------- */

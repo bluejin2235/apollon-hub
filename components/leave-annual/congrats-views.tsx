@@ -2,7 +2,7 @@
 
 // 경조 휴가 화면 (시안: Z:\13 Working\연차대장\UI설계\04_경조휴가). 화면은 자료를 받아 그리기만 한다.
 import Link from "next/link";
-import { Calendar, Icon, Mark, type CellView } from "./base";
+import { ApplicationFooter, Calendar, Icon, Mark, type CellView } from "./base";
 import { Steps } from "./views";
 import { CONGRATS_TABLE, BIRTH_MAX_SPLITS, type CongratsRow } from "@/lib/leave/congrats";
 import { dateFull, type AnnualOverview } from "@/lib/leave/annual";
@@ -21,7 +21,7 @@ const STEPS = ["종류", "경조사", "확인"];
 const GROUPS = ["결혼", "칠순", "출산", "사망"];
 
 /* ===== 01 종류·일수표 ===== */
-export function CongratsPickView({ picked, onPick, onNext }: { picked: CongratsRow | null; onPick: (r: CongratsRow) => void; onNext: () => void; onBack?: () => void }) {
+export function CongratsPickView({ picked, onPick, onNext, onBack }: { picked: CongratsRow | null; onPick: (r: CongratsRow) => void; onNext: () => void; onBack: () => void }) {
   return (
     <>
       <Steps at={0} names={STEPS} />
@@ -62,11 +62,9 @@ export function CongratsPickView({ picked, onPick, onNext }: { picked: CongratsR
             <strong>{picked ? `${picked.event} · ${picked.who} ${picked.days}일` : "일수표에서 종류를 골라 주세요"}</strong>
           </div>
           <p className="muted small">경조 사유와 세부 종류는 본인과 대표만 볼 수 있습니다.</p>
-          <button className="btn full" type="button" disabled={!picked} onClick={onNext}>
-            다음
-          </button>
         </aside>
       </div>
+      <ApplicationFooter onBack={onBack} onReset={onBack} onNext={onNext} disabled={!picked} />
     </>
   );
 }
@@ -86,7 +84,8 @@ export function CongratsDateView({
   error,
   saving,
   onSend,
-  onBack
+  onBack,
+  onReset
 }: {
   data: AnnualOverview;
   row: CongratsRow;
@@ -102,6 +101,7 @@ export function CongratsDateView({
   saving: boolean;
   onSend: () => void;
   onBack: () => void;
+  onReset: () => void;
 }) {
   const cell = (c: { date: string }): CellView => {
     const inRange = !!startOn && !!endOn && c.date >= startOn && c.date <= endOn;
@@ -147,14 +147,9 @@ export function CongratsDateView({
             </div>
           </dl>
           {error ? <p className="warning small">{error}</p> : null}
-          <button className="btn full" type="button" disabled={!startOn || saving} onClick={onSend}>
-            {saving ? "보내는 중" : "신청하기"}
-          </button>
-          <button className="btn alt" type="button" onClick={onBack} disabled={saving}>
-            종류 다시 고르기
-          </button>
         </aside>
       </div>
+      <ApplicationFooter onBack={onBack} onReset={onReset} onNext={onSend} disabled={!startOn} busy={saving} />
     </>
   );
 }
@@ -173,7 +168,8 @@ export function BirthSpouseView({
   error,
   saving,
   onSend,
-  onBack
+  onBack,
+  onReset
 }: {
   eventOn: string;
   onEvent: (v: string) => void;
@@ -188,6 +184,7 @@ export function BirthSpouseView({
   saving: boolean;
   onSend: () => void;
   onBack: () => void;
+  onReset: () => void;
 }) {
   const left = usage ? Math.max(0, 10 - usage.days) : 0;
   const splitsLeft = usage ? Math.max(0, BIRTH_MAX_SPLITS - usage.count) : 0;
@@ -261,14 +258,9 @@ export function BirthSpouseView({
             </div>
           </dl>
           {error ? <p className="warning small">{error}</p> : null}
-          <button className="btn full" type="button" disabled={!endOn || saving || !canChooseDays} onClick={onSend}>
-            {saving ? "보내는 중" : "신청하기"}
-          </button>
-          <button className="btn alt" type="button" onClick={onBack} disabled={saving}>
-            종류 다시 고르기
-          </button>
         </aside>
       </div>
+      <ApplicationFooter onBack={onBack} onReset={onReset} onNext={onSend} disabled={!endOn || !canChooseDays} busy={saving} />
     </>
   );
 }

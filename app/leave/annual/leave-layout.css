@@ -76,7 +76,7 @@
   .lv .shell { grid-template-columns: 164px minmax(0, 1fr); }
   .lv .side { padding-inline: 8px; }
   .lv .nav a { padding-inline: 8px; }
-  .lv .content { padding-inline-start: 16px; }
+  .lv :is(.content, .top) { padding-inline: 16px; }
   .lv :is(.split, .confirm-layout, .review) { grid-template-columns: minmax(0, 1fr); }
   .lv .columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
@@ -107,7 +107,8 @@
   .lv .cancel-dialog { margin: auto; }
 }
 
-.lv .birthday-rule-date { font-size: 28px; word-break: keep-all; }
+.lv .application-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-block-start: 24px; }
+.lv .application-footer .actions { margin-inline-start: auto; }
 
 .lv .calendar-dialog.ledger-detail-wide { width: min(640px, calc(100% - 32px)); container-type: inline-size; }
 .lv .weekend-detail-steps { flex-wrap: wrap; gap: 8px 6px; margin-bottom: 12px; }

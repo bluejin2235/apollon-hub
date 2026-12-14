@@ -3,7 +3,7 @@
 // 연차·반차 화면 12장 (시안: Z:\13 Working\연차대장\UI설계\01_연차반차). 화면은 자료를 받아 그리기만 한다.
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Calendar, Icon, Mark, Title, type CellView } from "./base";
+import { ApplicationFooter, Calendar, Icon, Mark, Title, type CellView } from "./base";
 import {
   KIND_COST,
   KIND_TEXT,
@@ -24,7 +24,7 @@ import {
 import { addDays } from "@/lib/leave/calc";
 import { isWeekend, workdayRange } from "@/lib/leave/rules";
 
-import { LedgerDialog, LotBalanceDetail, RulesLink, YearSelect, displayDays, leaveResponse } from "./ledger-ui";
+import { LedgerDialog, LotBalanceDetail, YearSelect, displayDays, leaveResponse } from "./ledger-ui";
 import { StaffDrawer } from "./staff-drawer";
 
 const holidayMap = (d: AnnualOverview): Map<string, string | null> => new Map(d.holidays.map((h) => [h.date, h.label]));
@@ -434,14 +434,16 @@ const ART: Record<AnnualKind, ReactNode> = {
     </>
   )
 };
-export function KindView({ onPick, onBirthday, onMenstrual, onCongrats, onSick, onWeekend, editing }: { onPick: (k: AnnualKind) => void; onBirthday?: () => void; onMenstrual?: () => void; onCongrats?: () => void; onSick?: () => void; onWeekend?: () => void; editing: boolean }) {
+export function KindView({ onPick, onBack, onMenstrual, onCongrats, onSick, onWeekend, editing }: { onPick: (k: AnnualKind) => void; onBack: () => void; onMenstrual?: () => void; onCongrats?: () => void; onSick?: () => void; onWeekend?: () => void; editing: boolean }) {
+  const [selected, setSelected] = useState<string | null>(null);
+  const choices: Record<string, (() => void) | undefined> = { annual: () => onPick("annual"), half_am: () => onPick("half_am"), half_pm: () => onPick("half_pm"), menstrual: onMenstrual, weekend: onWeekend, congrats: onCongrats, sick: onSick };
   return (
     <>
       <Steps at={0} />
-      <Title h={editing ? "어떤 연차로 바꿀까요?" : "어떤 연차를 신청할까요?"} right={<RulesLink />} />
+      <Title h={editing ? "어떤 연차로 바꿀까요?" : "어떤 연차를 신청할까요?"} p={editing ? undefined : "생일 반차는 매년 1월 1일에 자동 등록됩니다. 날짜 변경은 내 연차에서 요청할 수 있습니다."} />
       <div className="grid columns">
         {(["annual", "half_am", "half_pm"] as AnnualKind[]).map((k) => (
-          <button key={k} type="button" className="card choice" onClick={() => onPick(k)}>
+          <button key={k} type="button" className="card choice" aria-pressed={selected === k} onClick={() => setSelected(k)}>
             <span className="choice-art">
               <svg className="illustration" viewBox="0 0 160 96" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 {ART[k]}
@@ -456,25 +458,8 @@ export function KindView({ onPick, onBirthday, onMenstrual, onCongrats, onSick, 
             </div>
           </button>
         ))}
-        {onBirthday && !editing ? (
-          <button type="button" className="card choice" onClick={onBirthday}>
-            <span className="choice-art">
-              <svg className="illustration" viewBox="0 0 160 96" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M50 74h60M56 74V52h48v22M56 62h48M66 52V40m14 12V36m14 16V40" />
-                <path d="M66 34v-5m14 1v-8m14 12v-5" />
-              </svg>
-            </span>
-            <div>
-              <h2>생일 반차</h2>
-            </div>
-            <div className="between">
-              <strong className="accent">차감 없음</strong>
-              <Icon name="right" />
-            </div>
-          </button>
-        ) : null}
         {onMenstrual && !editing ? (
-          <button type="button" className="card choice" onClick={onMenstrual}>
+          <button type="button" className="card choice" aria-pressed={selected === "menstrual"} onClick={() => setSelected("menstrual")}>
             <span className="choice-art">
               <svg className="illustration" viewBox="0 0 160 96" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <rect x="46" y="23" width="67" height="48" rx="8" />
@@ -489,7 +474,7 @@ export function KindView({ onPick, onBirthday, onMenstrual, onCongrats, onSick, 
           </button>
         ) : null}
         {onWeekend && !editing ? (
-          <button type="button" className="card choice" onClick={onWeekend}>
+          <button type="button" className="card choice" aria-pressed={selected === "weekend"} onClick={() => setSelected("weekend")}>
             <span className="choice-art">
               <svg className="illustration" viewBox="0 0 160 96" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <rect x="46" y="23" width="67" height="48" rx="8" />
@@ -506,7 +491,7 @@ export function KindView({ onPick, onBirthday, onMenstrual, onCongrats, onSick, 
           </button>
         ) : null}
         {onSick && !editing ? (
-          <button type="button" className="card choice" onClick={onSick}>
+          <button type="button" className="card choice" aria-pressed={selected === "sick"} onClick={() => setSelected("sick")}>
             <span className="choice-art">
               <svg className="illustration" viewBox="0 0 160 96" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <rect x="52" y="26" width="56" height="44" rx="8" />
@@ -523,7 +508,7 @@ export function KindView({ onPick, onBirthday, onMenstrual, onCongrats, onSick, 
           </button>
         ) : null}
         {onCongrats && !editing ? (
-          <button type="button" className="card choice" onClick={onCongrats}>
+          <button type="button" className="card choice" aria-pressed={selected === "congrats"} onClick={() => setSelected("congrats")}>
             <span className="choice-art">
               <svg className="illustration" viewBox="0 0 160 96" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M62 70c-8-10-8-22 0-28 6 6 6 18 0 28ZM98 70c8-10 8-22 0-28-6 6-6 18 0 28Z" />
@@ -540,6 +525,7 @@ export function KindView({ onPick, onBirthday, onMenstrual, onCongrats, onSick, 
           </button>
         ) : null}
       </div>
+      <ApplicationFooter onBack={onBack} onReset={selected ? () => setSelected(null) : undefined} onNext={selected ? choices[selected] : undefined} />
     </>
   );
 }
@@ -558,8 +544,6 @@ export function DateView(p: {
   before: number;
   over: boolean;
   minus?: boolean;
-  onNext: () => void;
-  onBack: () => void;
   editing: boolean;
 }) {
   const { data, kind, start, end, calc } = p;
@@ -608,12 +592,6 @@ export function DateView(p: {
               </p>
             ) : null}
           </div>
-          <button className="btn full" type="button" disabled={!start || !calc || calc.days === null} onClick={p.onNext}>
-            다음
-          </button>
-          <button className="btn alt" type="button" onClick={p.onBack}>
-            종류 다시 고르기
-          </button>
         </aside>
       </div>
     </>
@@ -621,7 +599,7 @@ export function DateView(p: {
 }
 
 /* ===== 04 아직 안 생긴 연차 ===== */
-export function BlockedView({ data, left, used, accrued, blockedDate, ym, onMonth, onBack }: { data: AnnualOverview; left: number; used: number; accrued: number; blockedDate: string; ym: [number, number]; onMonth: (y: number, m: number) => void; onBack: () => void }) {
+export function BlockedView({ data, left, used, accrued, blockedDate, ym, onMonth }: { data: AnnualOverview; left: number; used: number; accrued: number; blockedDate: string; ym: [number, number]; onMonth: (y: number, m: number) => void }) {
   const hire = data.me.hireDate ?? data.asOf;
   const { done, next } = accrualDates(hire, data.asOf);
   const shown = done.slice(-5);
@@ -675,9 +653,6 @@ export function BlockedView({ data, left, used, accrued, blockedDate, ym, onMont
           <p className="warning">
             {dateShort(blockedDate)} 신청 불가 · 사용할 수 있는 연차 {fmt(left)}
           </p>
-          <button className="btn alt" type="button" onClick={onBack}>
-            종류 다시 고르기
-          </button>
         </div>
       </section>
     </>
@@ -685,7 +660,7 @@ export function BlockedView({ data, left, used, accrued, blockedDate, ym, onMont
 }
 
 /* ===== 05 겹치는 휴가 ===== */
-export function ConflictView({ existing, kind, startOn, endOn, cost, before, onRedo, onKind }: { existing: MyLeave; kind: AnnualKind; startOn: string; endOn: string; cost: number; before: number; onRedo: () => void; onKind: () => void }) {
+export function ConflictView({ existing, kind, startOn, endOn, cost, before }: { existing: MyLeave; kind: AnnualKind; startOn: string; endOn: string; cost: number; before: number }) {
   const overlapDay = existing.startOn > startOn ? existing.startOn : startOn;
   return (
     <>
@@ -712,14 +687,6 @@ export function ConflictView({ existing, kind, startOn, endOn, cost, before, onR
       <section className="card stack">
         <h3>날짜가 겹치지 않을 때의 연차 잔여</h3>
         <Facts rows={[["현재 남은 연차", fmt(before)], ["이번 신청", fmt(cost)], ["신청 뒤 남는 일수", fmt(before - cost)]]} />
-        <div className="actions">
-          <button className="btn alt" type="button" onClick={onKind}>
-            종류 다시 고르기
-          </button>
-          <button className="btn" type="button" onClick={onRedo}>
-            날짜 다시 고르기
-          </button>
-        </div>
       </section>
     </>
   );
@@ -727,7 +694,7 @@ export function ConflictView({ existing, kind, startOn, endOn, cost, before, onR
 
 /* ===== 06 확인 ===== */
 /* ===== 마이너스 연차: 급여 공제 동의 ===== */
-export function MinusView({ kind, startOn, endOn, cost, before, minusDays, agreed, onAgree, onBack, onNext }: { kind: AnnualKind; startOn: string; endOn: string; cost: number; before: number; minusDays: number; agreed: boolean; onAgree: (v: boolean) => void; onBack: () => void; onNext: () => void }) {
+export function MinusView({ kind, startOn, endOn, cost, before, minusDays, agreed, onAgree }: { kind: AnnualKind; startOn: string; endOn: string; cost: number; before: number; minusDays: number; agreed: boolean; onAgree: (v: boolean) => void }) {
   return (
     <>
       <Steps at={2} minus />
@@ -777,12 +744,6 @@ export function MinusView({ kind, startOn, endOn, cost, before, minusDays, agree
             <p className="small muted" aria-live="polite">
               {agreed ? "동의한 시각이 기록됩니다." : "동의란에 체크해 주세요."}
             </p>
-            <button className="btn full" type="button" disabled={!agreed} onClick={onNext}>
-              신청하기
-            </button>
-            <button className="btn alt" type="button" onClick={onBack}>
-              날짜 다시 고르기
-            </button>
           </div>
         </div>
       </div>
@@ -790,7 +751,7 @@ export function MinusView({ kind, startOn, endOn, cost, before, minusDays, agree
   );
 }
 
-export function ConfirmView({ data, kind, startOn, endOn, cost, span, before, excluded, saving, error, editing, minusDays = 0, onBack, onConfirm }: { data: AnnualOverview; kind: AnnualKind; startOn: string; endOn: string; cost: number; span: number; before: number; excluded: string; saving: boolean; error: string | null; editing: boolean; minusDays?: number; onBack: () => void; onConfirm: () => void }) {
+export function ConfirmView({ data, kind, startOn, endOn, cost, span, before, excluded, error, editing, minusDays = 0 }: { data: AnnualOverview; kind: AnnualKind; startOn: string; endOn: string; cost: number; span: number; before: number; excluded: string; error: string | null; editing: boolean; minusDays?: number }) {
   return (
     <>
       <Steps at={minusDays > 0 ? 3 : 2} minus={minusDays > 0} />
@@ -818,14 +779,6 @@ export function ConfirmView({ data, kind, startOn, endOn, cost, span, before, ex
             </div>
           ) : null}
           {error ? <p className="warning">{error}</p> : null}
-          <div className="actions">
-            <button className="btn alt" type="button" onClick={onBack} disabled={saving}>
-              {minusDays > 0 ? "공제 동의로 돌아가기" : "날짜 변경"}
-            </button>
-            <button className="btn" type="button" onClick={onConfirm} disabled={saving}>
-              {saving ? "보내는 중" : "확정하기"}
-            </button>
-          </div>
         </section>
         <aside className="confirm-flow stack">
           <h2>승인 없이 바로 확정됩니다</h2>
@@ -1213,7 +1166,7 @@ export function CancelDialog({ target, busy, onKeep, onConfirm }: { target: MyLe
 }
 
 /* ===== 09 입사 1년 미만 · 당겨쓰기 막힘 ===== */
-export function ShortView({ kind, startOn, endOn, cost, left, onRedo }: { kind: AnnualKind; startOn: string; endOn: string; cost: number; left: number; onRedo: () => void }) {
+export function ShortView({ kind, startOn, endOn, cost, left }: { kind: AnnualKind; startOn: string; endOn: string; cost: number; left: number;  }) {
   const avail = Math.max(0, Math.round(left * 100) / 100);
   const lack = Math.max(0, Math.round((cost - avail) * 100) / 100);
   return (
@@ -1255,9 +1208,6 @@ export function ShortView({ kind, startOn, endOn, cost, left, onRedo }: { kind: 
             <strong>신청 가능한 최대 일수</strong>
             <span className="accent">{fmt(avail)}</span>
           </div>
-          <button className="btn full" type="button" onClick={onRedo}>
-            날짜 다시 고르기
-          </button>
         </aside>
       </div>
     </>

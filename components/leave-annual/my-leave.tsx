@@ -284,8 +284,8 @@ export function MyLeaveView({ data, reload, initialKind, initialItem }: { data: 
             <div><p>{shortPeriod(item.startOn, item.endOn)}{item.kind === "birthday_half" ? " · 오후 · 연차 차감 없음" : ""}</p>{item.kind === "birthday_half" && item.reason === AUTO_BIRTHDAY_REASON ? <p className="small muted">자동 등록됨</p> : null}{item.days != null ? <strong>{fmt(item.days)}</strong> : null}</div>
           </div>
           {item.editable ? <div className="actions">
-            {item.startOn >= data.asOf ? <>
-              <button type="button" className="btn alt" aria-haspopup="dialog" onClick={() => openDetail(item.id, "edit")}>{item.kind === "birthday_half" ? "날짜 바꾸기" : "수정"}</button>
+            {item.kind !== "birthday_half" && item.startOn >= data.asOf ? <>
+              <button type="button" className="btn alt" aria-haspopup="dialog" onClick={() => openDetail(item.id, "edit")}>수정</button>
               <button type="button" className="btn danger-outline" aria-haspopup="dialog" onClick={() => openDetail(item.id, "cancel")}>취소</button>
             </> : item.changeRequested ? <span className="small muted">수정 요청 처리 대기</span> :
               <button type="button" className="btn alt" aria-haspopup="dialog" onClick={() => openDetail(item.id, "request")}>수정 요청</button>}

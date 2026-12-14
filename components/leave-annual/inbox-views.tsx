@@ -296,7 +296,7 @@ export function WeekendReviewView(p: { kind: "request" | "report"; item: Weekend
   );
 }
 
-/* ===== 05 지난 휴가 수정 처리 ===== */
+/* ===== 05 휴가 수정 요청 처리 ===== */
 export type ChangeMethod = "change" | "cancel" | "reject";
 export function ChangeReviewView(p: { item: ChangeItem; data: AnnualOverview; method: ChangeMethod; onMethod: (m: ChangeMethod) => void; ym: [number, number]; onMonth: (y: number, m: number) => void; newDate: string | null; onPick: (d: string) => void; note: string; onNote: (v: string) => void; busy: boolean; error: string | null; onSubmit: () => void; onBack: () => void }) {
   const i = p.item;
@@ -310,7 +310,7 @@ export function ChangeReviewView(p: { item: ChangeItem; data: AnnualOverview; me
   const ready = p.method === "change" ? !!p.newDate : p.method === "reject" ? !!p.note.trim() : true;
   return (
     <>
-      <Head h={weekend ? "지난 휴일 근무 수정 처리" : "지난 연차 수정 처리"} p="원래 기록과 요청 사유를 확인한 뒤 처리 방법을 선택하세요." onBack={p.onBack} />
+      <Head h={i.leaveType === "birthday_half" ? "생일 반차 날짜 변경 요청" : weekend ? "지난 휴일 근무 수정 처리" : "지난 연차 수정 처리"} p="원래 기록과 요청 사유를 확인한 뒤 처리 방법을 선택하세요." onBack={p.onBack} />
       <div className="grid split review">
         <div className="stack">
           <section className="card stack">

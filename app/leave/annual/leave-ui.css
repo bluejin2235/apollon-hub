@@ -29,9 +29,9 @@
 .lv .nav{display:grid;gap:8px;margin:24px 0}
 .lv .nav a{display:flex;align-items:center;gap:8px;padding:12px;border-radius:8px;color:var(--muted);font-weight:650}
 .lv .nav a:hover,.lv .nav .active{background:var(--tint);color:var(--accent)}
-.lv .top{height:72px;border-bottom:1px solid var(--line);padding:0 0 0 24px;display:flex;align-items:center;justify-content:space-between;background:var(--paper)}
+.lv .top{height:72px;border-bottom:1px solid var(--line);padding:0 24px;display:flex;align-items:center;justify-content:space-between;background:var(--paper)}
 .lv .top b{margin-left:4px;overflow-wrap:anywhere}
-.lv .content{padding:32px 0 32px 24px}
+.lv .content{padding:32px 24px}
 .lv .title{display:flex;align-items:end;justify-content:space-between;gap:16px;margin-bottom:32px}
 .lv .title p{margin-top:8px}
 .lv .row{display:flex;align-items:center;gap:8px}

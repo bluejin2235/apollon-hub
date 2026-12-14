@@ -14,6 +14,7 @@ export type SubNavItem = {
 
 type Props = {
   items: SubNavItem[];
+  onNavigate?: () => void;
 };
 
 /** Content padding to clear fixed MobileSubNav */
@@ -86,7 +87,7 @@ export function resolveActiveSubNavHref(
   return best?.href ?? null;
 }
 
-function MobileSubNavInner({ items }: Props) {
+function MobileSubNavInner({ items, onNavigate }: Props) {
   const pathname = usePathname() ?? "/";
   const searchParams = useSearchParams();
   const [isMobile, setIsMobile] = useState(false);
@@ -156,6 +157,7 @@ function MobileSubNavInner({ items }: Props) {
             <Link
               key={item.href}
               href={item.href}
+              onNavigate={onNavigate}
               className={`flex h-full flex-col items-center justify-center gap-0.5 ${
                 scrollable ? "min-w-[68px] shrink-0" : "min-w-0 flex-1"
               }`}
@@ -177,10 +179,10 @@ function MobileSubNavInner({ items }: Props) {
   );
 }
 
-export function MobileSubNav({ items }: Props) {
+export function MobileSubNav({ items, onNavigate }: Props) {
   return (
     <Suspense fallback={null}>
-      <MobileSubNavInner items={items} />
+      <MobileSubNavInner items={items} onNavigate={onNavigate} />
     </Suspense>
   );
 }

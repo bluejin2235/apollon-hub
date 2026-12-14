@@ -7,7 +7,7 @@ import { activeLeaveStatus, activeWeekendStatus, changeRequestUnavailable } from
 export const runtime = "nodejs";
 
 /**
- * 본인의 지난 휴가·휴일 근무 수정 요청을 대표 승인함에 접수한다.
+ * 본인의 휴가·휴일 근무 수정 요청을 대표 승인함에 접수한다.
  * 원본 하나에 열린 요청은 한 건만 둔다.
  */
 export async function POST(request: NextRequest) {
@@ -33,7 +33,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "수정 요청할 기록을 찾지 못했습니다." }, { status: 404 });
   }
   const startOn = weekend ? cur.work_on : cur.start_on;
-  if (startOn >= kstToday()) return NextResponse.json({ error: "오늘 이후 기록은 내 연차에서 직접 고칠 수 있습니다." }, { status: 400 });
+  if ((weekend || cur.leave_type !== "birthday_half") && startOn >= kstToday()) return NextResponse.json({ error: "오늘 이후 기록은 내 연차에서 직접 고칠 수 있습니다." }, { status: 400 });
 
   const { data: change, error } = await gate.admin.from("leave_change_requests")
     .insert({ [target]: id, user_id: gate.user.id, reason }).select("id").single();

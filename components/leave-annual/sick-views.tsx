@@ -3,7 +3,7 @@
 // 병가 화면 (시안: Z:\13 Working\연차대장\UI설계\05_병가). 화면은 자료를 받아 그리기만 한다.
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Calendar, Icon, Mark, Title, type CellView } from "./base";
+import { ApplicationFooter, Calendar, Icon, Mark, Title, type CellView } from "./base";
 import { LedgerDialog, leaveResponse } from "./ledger-ui";
 import { dateFull, fmt, type AnnualOverview } from "@/lib/leave/annual";
 import "./sick-guide.css";
@@ -66,6 +66,7 @@ export function SickFormView(p: {
   saving: boolean;
   error: string | null;
   onSend: () => void;
+  onBack: () => void;
 }) {
   const period = p.kind === "sick_other" && p.start && p.end && p.days !== null
     ? new URLSearchParams({ start: p.start, end: p.end }).toString()
@@ -110,6 +111,7 @@ export function SickFormView(p: {
       </ol>
       <div className="sick-form">
         <form
+          id="sick-application"
           className="card stack"
           onSubmit={(e) => {
             e.preventDefault();
@@ -181,13 +183,10 @@ export function SickFormView(p: {
           ) : null}
           {currentCheck?.failed ? <p className="notice warn" role="status">병가 누적 일수를 확인하지 못했습니다. 신청은 계속할 수 있습니다.</p> : null}
           <p className="notice"><Icon name="info" /><span>{INTERVIEW_NOTICE}</span></p>
-          <div className="actions">
-            <button className="btn" type="submit" disabled={!p.start || !p.end || p.days === null || !p.reason.trim() || p.saving || checking}>
-              {p.saving ? "보내는 중" : checking ? "확인하는 중" : "신청하기"}
-            </button>
-          </div>
         </form>
       </div>
+      <ApplicationFooter onBack={p.onBack} onReset={p.onBack} form="sick-application" busy={p.saving}
+        disabled={!p.start || !p.end || p.days === null || !p.reason.trim() || checking || decision === "show"} />
       {warning && decision === "show" ? (
         <LedgerDialog compact title="병가 신청 확인" onClose={() => setDecision("back")}>
           <p>올해 병가 누적이 60일을 넘습니다 (누적 {warning.accumulated}일 + 이번 {warning.days}일). 업무 외 병가는 연 통합 60일까지입니다.</p>

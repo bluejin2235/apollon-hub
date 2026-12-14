@@ -2,7 +2,6 @@
 
 import { ReactNode } from "react";
 import { usePathname } from "next/navigation";
-import Link from "next/link";
 import { PortalAuthChecking } from "@/components/portal/portal-auth-checking";
 import { PortalHeader } from "@/components/portal/portal-header";
 import { signOutAndRedirectToLogin } from "@/lib/auth/logout";
@@ -30,7 +29,6 @@ export default function LeaveLayout({ children }: { children: ReactNode }) {
         {profile && !projects && !guardedLedger && pathname !== "/leave/annual/rules" && !leaveAccess ? (
           <div className="space-y-2">
             <p className="text-sm text-slate-500">{representativePage ? "대표만 볼 수 있는 화면입니다." : "연차대장은 준비 중입니다."}</p>
-            <Link className="text-sm underline" href="/leave/annual/rules">연차 규정</Link>
           </div>
         ) : (
           children

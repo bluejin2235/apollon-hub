@@ -4,9 +4,9 @@
 .lv .shell{display:block}
 .lv .side{display:none}
 .lv nav[aria-label="서비스 메뉴"] .icon{width:16px;height:16px}
-.lv .top{height:52px;padding:0}
+.lv .top{height:52px;padding:0 16px}
 .lv .top .row{display:none}
-.lv .content{padding:20px 0 calc(52px + 24px + env(safe-area-inset-bottom,0px))}
+.lv .content{padding:20px 16px calc(52px + 24px + env(safe-area-inset-bottom,0px))}
 .lv h1{font-size:28px}
 .lv h2{font-size:20px}
 .lv .big{font-size:32px}

@@ -18,7 +18,7 @@ export function autoBirthdayAllowed(userId: string) {
 }
 
 // 수동 신청과 자동 등록이 같은 직원·생일 연도의 기본 키를 사용한다.
-export async function birthdayRequestId(admin: SupabaseClient, userId: string, eventOn: string) {
+async function birthdayRequestId(admin: SupabaseClient, userId: string, eventOn: string) {
   const seed = `생일 반차:${userId}:${eventOn.slice(0, 4)}`;
   // 반려 기록을 보존하면서 다음 신청도 수동·자동 등록이 동일한 키를 사용한다.
   for (let attempt = 0; ; attempt++) {
@@ -30,7 +30,7 @@ export async function birthdayRequestId(admin: SupabaseClient, userId: string, e
   }
 }
 
-export async function birthdayExists(admin: SupabaseClient, userId: string, eventOn: string) {
+async function birthdayExists(admin: SupabaseClient, userId: string, eventOn: string) {
   const year = eventOn.slice(0, 4);
   const { data, error } = await admin.from("leave_requests").select("id").eq("user_id", userId)
     .eq("leave_type", "birthday_half").neq("status", "rejected").or(

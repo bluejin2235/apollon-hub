@@ -125,7 +125,7 @@ export default function ApplyPage() {
     <div className="space-y-4">
       <div className="flex items-baseline gap-3">
         <h1 className="text-xl font-bold text-slate-900">신청</h1>
-        <Link href="/leave" className="text-xs text-blue-600 underline">← 연차대장</Link>
+        <Link href="/leave/annual" className="text-xs text-blue-600 underline">← 연차대장</Link>
       </div>
       {msg ? <p className="rounded-lg bg-slate-100 px-3 py-2 text-sm text-slate-700">{msg}</p> : null}
 
@@ -203,7 +203,6 @@ export default function ApplyPage() {
 
       <section className="rounded-xl border border-slate-200 bg-white p-4">
         <h2 className="text-sm font-bold">휴일 근무 (사전 신청 → 대표 승인 → 근무 → 보고 등록 → 대표 승인 → 리프레시 지급)</h2>
-        <p className="mt-1 text-xs"><Link className="text-blue-700 underline" href="/leave/annual/rules#holiday-work">휴일근무 · 리프레시 규정 보기</Link></p>
         <div className="mt-3 flex flex-wrap items-end gap-2">
           <input type="date" className={input} value={wOn} onChange={(e) => setWOn(e.target.value)} />
           <select aria-label="프로젝트" className={input} value={projectId} onChange={(e) => setProjectId(e.target.value)}>

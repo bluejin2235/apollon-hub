@@ -6,7 +6,7 @@ import { weekendCancellation } from "@/lib/leave/rules";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { projectLabel } from "./project-codes";
-import { Calendar, Icon, Mark, type CellView } from "./base";
+import { ApplicationFooter, Calendar, Icon, Mark, type CellView } from "./base";
 import { dateFull, fmt, type AnnualOverview } from "@/lib/leave/annual";
 
 export const WEEKEND_RECOGNITION_NOTICE = "휴일근무는 신청만으로 인정되지 않습니다. 근무 뒤 시간과 업무 내용을 보고하면 대표이사가 실제 결과물과 업무 내용을 확인해 근무 시간을 인정합니다. 리프레시는 대표이사가 인정한 근무 시간을 기준으로 규정에 따라 부여됩니다.";
@@ -55,6 +55,7 @@ export function WeekendFormView(p: {
   saving: boolean;
   error: string | null;
   onSend: () => void;
+  onBack: () => void;
 }) {
   const [submittedProjectId, setSubmittedProjectId] = useState<string | null>(null);
   const projects = p.projects.filter((project) => project.status !== "종료");
@@ -120,14 +121,13 @@ export function WeekendFormView(p: {
             <textarea className="field" value={p.reason} onChange={(e) => p.onReason(e.target.value)} maxLength={300} />
           </label>
           {p.error && submittedProjectId === p.projectId ? <p className="warning small">{p.error}</p> : null}
-          <button className="btn full" type="button" disabled={!p.date || !proj || !p.reason.trim() || p.saving} onClick={() => {
-            setSubmittedProjectId(p.projectId);
-            p.onSend();
-          }}>
-            {p.saving ? "보내는 중" : "승인 요청 보내기"}
-          </button>
         </aside>
       </div>
+      <ApplicationFooter onBack={p.onBack} onReset={p.onBack} busy={p.saving}
+        disabled={!p.date || !proj || !p.reason.trim()} onNext={() => {
+          setSubmittedProjectId(p.projectId);
+          p.onSend();
+        }} />
     </>
   );
 }
