@@ -19,7 +19,8 @@ export async function POST(request: NextRequest) {
   const id = String(body.id ?? "");
   const approve = body.action === "approve";
   if (!id || (!approve && body.action !== "reject")) return NextResponse.json({ error: "요청이 올바르지 않습니다." }, { status: 400 });
-  const note = String(body.note ?? "").trim().slice(0, 300) || null;
+  const note = typeof body.note === "string" ? body.note.trim().slice(0, 300) || null : null;
+  if (!approve && !note) return NextResponse.json({ error: "반려 사유를 적어 주세요." }, { status: 400 });
 
   const { data: cur } = await gate.admin.from("leave_requests").select("id, user_id, leave_type, start_on, end_on, status").eq("id", id).maybeSingle();
   if (!cur || cur.leave_type !== "birthday_half" || cur.status !== "requested") return NextResponse.json({ error: "처리할 승인 요청이 없습니다." }, { status: 404 });

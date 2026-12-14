@@ -96,7 +96,7 @@ export function MenstrualView({ today, onBack, onSuccess }: { today: string; onB
           {remaining === null ? <button className="text-link menstrual-date-link" type="button" onClick={() => { setUsage(undefined); setAttempt(attempt + 1); }}>잔여 다시 확인</button> : null}
           {error || remaining === 0 ? <p role="alert">{error || MENSTRUAL_LIMIT}</p> : null}
           <div className="menstrual-submit">
-            <p className="muted small">승인 없이 바로 확정되고 대표에게 알림이 갑니다.</p>
+            <p className="muted small">승인과 알림 없이 바로 확정됩니다.</p>
           </div>
         </form>
         <aside className="card stack menstrual-preview" aria-labelledby="menstrual-preview-title">

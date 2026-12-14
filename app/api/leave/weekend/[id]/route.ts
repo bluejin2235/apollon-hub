@@ -34,7 +34,8 @@ export async function POST(request: NextRequest, ctx: Ctx) {
   if (!w) return NextResponse.json({ error: "없는 신청" }, { status: 404 });
   const me = gate.user.id;
   const now = new Date().toISOString();
-  const note = String(body.note ?? "").trim().slice(0, 300) || null;
+  const note = typeof body.note === "string" ? body.note.trim().slice(0, 300) || null : null;
+  if ((action === "reject" || action === "reject_report") && !note) return NextResponse.json({ error: "반려 사유를 적어 주세요." }, { status: 400 });
   const mailRow = { id, user_id: String(w.user_id), work_on: String(w.work_on), project: (w.project as string | null) ?? null, sv_id: (w.sv_id as string | null) ?? null };
 
   if (action === "approve" || action === "approve_sv" || action === "approve_leader" || action === "reject") {
@@ -81,7 +82,7 @@ export async function POST(request: NextRequest, ctx: Ctx) {
     if (w.status !== "reported") return NextResponse.json({ error: "승인 대기 중인 보고가 아닙니다" }, { status: 409 });
     if (action === "reject_report") {
       // 반려: 보고를 비우고 승인됨 상태로 돌려 보내 다시 등록하게 한다
-      const { data: rej } = await admin.from("leave_weekend_work").update({ status: "approved", hours: null, work_note: null, refresh_days: null, expires_on: null, report_reject_note: note ?? "대표가 근무 보고를 반려했습니다." }).eq("id", id).eq("status", "reported").select("id");
+      const { data: rej } = await admin.from("leave_weekend_work").update({ status: "approved", hours: null, work_note: null, refresh_days: null, expires_on: null, report_reject_note: note }).eq("id", id).eq("status", "reported").select("id");
       if (rej && rej.length > 0) await sendWeekendReportResultMail(admin, mailRow, false, note).catch(() => undefined);
       return NextResponse.json({ ok: true, status: "approved" });
     }

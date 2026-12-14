@@ -35,8 +35,7 @@ export function mailSet(kind: MailKind, name: string, id = ""): { title: string;
     return {
       title: "마이너스 연차 메일",
       mails: [
-        { inbox: "본인에게", time: "오전 10:24", subject: "연차 신청이 확정되었습니다", to: me, intro: [`${me}님, 안녕하세요.`, "신청하신 연차가 확정되어 안내드립니다."], facts, note: "마이너스 2.00일은 급여에서 공제될 수 있음. 노션 등록은 오픈 뒤.", cta: { label: "내 내역 보기", href: history() } },
-        { inbox: "대표에게", time: "오전 10:24", subject: `${me}님이 마이너스 2.00일로 신청했습니다`, to: "이택진 대표", intro: [`콘텐츠기획팀 ${me} 매니저의 연차 신청이 확정되었습니다.`], facts, note: "급여 공제 대상 2.00일. 노션 등록은 오픈 뒤.", cta: { label: "승인함에서 보기", href: inbox("confirmed") } }
+        { inbox: "본인에게", time: "오전 10:24", subject: "연차 신청이 확정되었습니다", to: me, intro: [`${me}님, 안녕하세요.`, "대표이사가 승인해 신청하신 연차가 확정되었습니다."], facts, note: "마이너스 2.00일은 급여에서 공제될 수 있음. 노션 등록은 오픈 뒤.", cta: { label: "내 내역 보기", href: history() } }
       ]
     };
   }

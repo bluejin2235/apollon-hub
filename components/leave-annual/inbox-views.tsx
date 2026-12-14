@@ -16,14 +16,15 @@ const KIND: Record<string, string> = { annual: "연차", half_am: "오전 반차
 export type Person = { name: string; title: string };
 export type BirthdayItem = Person & { id: string; startOn: string; days: number; reason: string };
 export type CongratsItem = Person & { id: string; startOn: string; endOn: string; days: number; reason: string };
+export type NegativeItem = CongratsItem & { leaveType: string };
 export type SickItem = CongratsItem & { leaveType: string; hasCert: boolean; overLimit: boolean };
 export type WeekendReqItem = Person & { id: string; workOn: string; project: string; reason: string };
 export type WeekendRepItem = Person & { id: string; workOn: string; project: string; hours: number | null; note: string; workPlace?: string | null; refreshDays: number | null; expiresOn: string | null };
 export type ChangeItem = Person & { id: string; requestId: string; reason: string; requestedAt: string; leaveType: string; startOn: string; endOn: string; days: number };
-export type InboxData = { birthday: BirthdayItem[]; sick: SickItem[]; congrats: CongratsItem[]; weekendRequest: WeekendReqItem[]; weekendReport: WeekendRepItem[]; changes: ChangeItem[] };
+export type InboxData = { negative: NegativeItem[]; birthday: BirthdayItem[]; sick: SickItem[]; congrats: CongratsItem[]; weekendRequest: WeekendReqItem[]; weekendReport: WeekendRepItem[]; changes: ChangeItem[] };
 export type InboxTab = Exclude<keyof InboxData, "congrats">;
-export const TAB_NAMES: Record<InboxTab, string> = { birthday: "기존 생일 반차 신청", sick: "병가", weekendRequest: "휴일 근무 사전", weekendReport: "휴일 근무 보고", changes: "수정 요청" };
-export const TAB_ORDER: InboxTab[] = ["changes", "sick", "weekendRequest", "weekendReport", "birthday"];
+export const TAB_NAMES: Record<InboxTab, string> = { negative: "마이너스 연차·반차", birthday: "기존 생일 반차 신청", sick: "병가", weekendRequest: "휴일 근무 사전", weekendReport: "휴일 근무 보고", changes: "수정 요청" };
+export const TAB_ORDER: InboxTab[] = ["negative", "changes", "sick", "weekendRequest", "weekendReport", "birthday"];
 export const countOf = (d: InboxData, t: InboxTab): number => d[t].length;
 
 const Head = ({ h, p, onBack }: { h: string; p: string; onBack?: () => void }) => (
@@ -62,10 +63,12 @@ export function InboxListView({ data, loadFailed, onRetry, tab, onTab, onOpen }:
   const total = TAB_ORDER.reduce((a, t) => a + countOf(data, t), 0);
   const noCert = data.sick.filter((s) => !s.hasCert).length;
   const rows: { id: string; p: Person; date: string; core: string; badge: string; warn?: boolean; overLimit?: boolean }[] =
-    tab === "birthday"
+    tab === "negative"
+      ? data.negative.map((r) => ({ id: r.id, p: r, date: r.startOn === r.endOn ? mdw(r.startOn) : `${md(r.startOn)} ~ ${md(r.endOn)}`, core: `${KIND[r.leaveType]} · ${fmt(r.days)}`, badge: "대표 승인 대기" }))
+      : tab === "birthday"
       ? data.birthday.map((r) => ({ id: r.id, p: r, date: mdw(r.startOn), core: `오후 반차 · ${fmt(r.days)}`, badge: "대표 승인 대기" }))
       : tab === "sick"
-        ? data.sick.map((r) => ({ id: r.id, p: r, date: r.startOn === r.endOn ? mdw(r.startOn) : `${md(r.startOn)} ~ ${md(r.endOn)}`, core: `${KIND[r.leaveType] ?? "병가"} · ${fmt(r.days)}`, badge: r.hasCert ? "대표 확인·상담" : "증명서 대기", warn: !r.hasCert, overLimit: r.overLimit }))
+        ? data.sick.map((r) => ({ id: r.id, p: r, date: r.startOn === r.endOn ? mdw(r.startOn) : `${md(r.startOn)} ~ ${md(r.endOn)}`, core: `${KIND[r.leaveType] ?? "병가"} · ${fmt(r.days)}`, badge: r.hasCert ? "대표이사 면담" : "사후 진단서 대기", warn: !r.hasCert, overLimit: r.overLimit }))
         : tab === "weekendRequest"
           ? data.weekendRequest.map((r) => ({ id: r.id, p: r, date: mdw(r.workOn), core: r.project || "프로젝트 없음", badge: "대표 승인 대기" }))
           : tab === "weekendReport"
@@ -77,7 +80,7 @@ export function InboxListView({ data, loadFailed, onRetry, tab, onTab, onOpen }:
       <div className="notice summary row">
         <Icon name="inbox" />
         <p>
-          <strong>전체 대기 {total}건</strong> · 승인 대기 {total - noCert}건{noCert ? ` · 증명서 제출 대기 ${noCert}건` : ""}
+          <strong>전체 대기 {total}건</strong> · 승인 대기 {total - noCert}건{noCert ? ` · 사후 진단서 제출 대기 ${noCert}건` : ""}
         </p>
       </div>
       <p className="small"><Link className="text-link" href="/leave/annual?kind=congrats">달력에서 경조 보기</Link></p>
@@ -151,11 +154,12 @@ function DecideBox({ mail, note, onNote, busy, error, onApprove, onReject, appro
 }
 
 /* ===== 02 생일 반차 예외 ===== */
-export function BirthdayReviewView(p: { item: BirthdayItem; note: string; onNote: (v: string) => void; busy: boolean; error: string | null; onApprove: () => void; onReject: () => void; onBack: () => void }) {
+export function BirthdayReviewView(p: { item: BirthdayItem | NegativeItem; note: string; onNote: (v: string) => void; busy: boolean; error: string | null; onApprove: () => void; onReject: () => void; onBack: () => void }) {
   const i = p.item;
+  const negative = "leaveType" in i ? i : null;
   return (
     <>
-      <Head h="생일 반차 예외 승인" p="생일 규칙을 벗어난 신청입니다. 사유를 확인하고 승인 또는 반려하세요." onBack={p.onBack} />
+      <Head h={negative ? "마이너스 연차·반차 승인" : "생일 반차 예외 승인"} p={negative ? "급여 공제에 동의한 신청입니다. 승인하면 잔여에 반영됩니다." : "생일 규칙을 벗어난 신청입니다. 사유를 확인하고 승인 또는 반려하세요."} onBack={p.onBack} />
       <div className="grid split review">
         <section className="card stack">
           <div className="between">
@@ -164,8 +168,8 @@ export function BirthdayReviewView(p: { item: BirthdayItem; note: string; onNote
           </div>
           <dl className="facts">
             <Row k="신청자" v={who(i)} />
-            <Row k="신청 날짜" v={dateFull(i.startOn)} />
-            <Row k="종류" v="생일 반차 · 오후" />
+            <Row k="신청 날짜" v={negative && negative.endOn !== i.startOn ? dateFull(i.startOn) + " ~ " + dateFull(negative.endOn) : dateFull(i.startOn)} />
+            <Row k="종류" v={negative ? KIND[negative.leaveType] : "생일 반차 · 오후"} />
             <Row k="사용 일수" v={fmt(i.days)} />
             <Row k="신청 사유" v={i.reason || "-"} />
           </dl>
@@ -177,13 +181,13 @@ export function BirthdayReviewView(p: { item: BirthdayItem; note: string; onNote
 }
 
 /* ===== 03 병가 최종 승인 ===== */
-export function SickReviewView(p: { item: SickItem; sickDays: string; onSick: (v: string) => void; annualDays: string; onAnnual: (v: string) => void; met: boolean; onMet: (v: boolean) => void; busy: boolean; error: string | null; onViewCert: () => void; onApprove: () => void; onBack: () => void }) {
+export function SickReviewView(p: { item: SickItem; note: string; onNote: (v: string) => void; onReject: () => void; sickDays: string; onSick: (v: string) => void; annualDays: string; onAnnual: (v: string) => void; met: boolean; onMet: (v: boolean) => void; busy: boolean; error: string | null; onViewCert: () => void; onApprove: () => void; onBack: () => void }) {
   const i = p.item;
   const sum = (Number(p.sickDays) || 0) + (Number(p.annualDays) || 0);
   const ok = p.met && i.hasCert && Math.abs(sum - i.days) < 0.001;
   return (
     <>
-      <Head h="병가 최종 승인" p="증명서를 확인하고 신청자와 대면 상담한 뒤 사용 일수를 확정하세요." onBack={p.onBack} />
+      <Head h="병가 최종 승인" p="사후 진단서를 확인하고 신청자와 면담한 뒤 사용 일수를 확정하세요." onBack={p.onBack} />
       <div className="grid split review">
         <div className="stack">
           <section className="card stack">
@@ -191,7 +195,7 @@ export function SickReviewView(p: { item: SickItem; sickDays: string; onSick: (v
               <h2>병가 신청 내용</h2>
               <div className="row">
                 {i.overLimit ? <span className="badge warn">연 60일 초과</span> : null}
-                <span className="badge tint">대표 확인·상담</span>
+                <span className="badge tint">대표이사 면담</span>
               </div>
             </div>
             <dl className="facts">
@@ -205,17 +209,17 @@ export function SickReviewView(p: { item: SickItem; sickDays: string; onSick: (v
               <div className="row">
                 <Mark name="file" />
                 <div>
-                  <strong>증명서</strong>
-                  <p className="small muted">{i.hasCert ? "증명서가 올라왔습니다. 대표만 열람할 수 있습니다." : "증명서가 아직 올라오지 않았습니다. 올라오면 승인할 수 있어요."}</p>
+                  <strong>사후 진단서</strong>
+                  <p className="small muted">{i.hasCert ? "사후 진단서가 올라왔습니다. 대표만 열람할 수 있습니다." : "사후 진단서가 아직 올라오지 않았습니다. 올라오면 승인할 수 있어요."}</p>
                 </div>
               </div>
               <button className="btn alt" type="button" disabled={!i.hasCert} onClick={p.onViewCert}>
-                증명서 보기
+                사후 진단서 보기
               </button>
             </div>
           </section>
           <section className="card stack">
-            <h2>대면 상담 결과</h2>
+            <h2>면담 결과</h2>
             <p className="muted small">상담 결과에 따라 신청 일수를 0.50일 단위로 나눠 입력하세요.</p>
             <div className="units">
               <label className="stack input-label">
@@ -228,19 +232,14 @@ export function SickReviewView(p: { item: SickItem; sickDays: string; onSick: (v
               </label>
             </div>
             <label className="row">
-              <input type="checkbox" checked={p.met} onChange={(e) => p.onMet(e.target.checked)} /> 대면 상담을 마쳤습니다
+              <input type="checkbox" checked={p.met} onChange={(e) => p.onMet(e.target.checked)} /> 면담을 마쳤습니다
             </label>
             <div className="between details">
               <strong>입력 합계</strong>
               <span className="num">{fmt(sum)}</span>
             </div>
-            {!i.hasCert ? <p className="small muted">증명서가 올라오면 최종 승인 단추가 켜집니다.</p> : sum !== i.days ? <p className="small muted">병가와 연차 합계가 신청 일수 {fmt(i.days)}와 같아야 합니다.</p> : !p.met ? <p className="small muted">대면 상담을 마친 뒤 확인해 주세요.</p> : null}
-            {p.error ? <p className="warning small">{p.error}</p> : null}
-            <div className="actions">
-              <button className="btn" type="button" disabled={!ok || p.busy} onClick={p.onApprove}>
-                최종 승인
-              </button>
-            </div>
+            {!i.hasCert ? <p className="small muted">사후 진단서가 올라오면 최종 승인 단추가 켜집니다.</p> : sum !== i.days ? <p className="small muted">병가와 연차 합계가 신청 일수 {fmt(i.days)}와 같아야 합니다.</p> : !p.met ? <p className="small muted">면담을 마친 뒤 확인해 주세요.</p> : null}
+            <DecideBox mail="반려할 때 사유를 본인에게 안내합니다." note={p.note} onNote={p.onNote} busy={p.busy} error={p.error} approveDisabled={!ok} approveLabel="최종 승인" onApprove={p.onApprove} onReject={p.onReject} />
           </section>
         </div>
       </div>
@@ -306,7 +305,7 @@ export function ChangeReviewView(p: { item: ChangeItem; data: AnnualOverview; me
     if (c.date === p.newDate) return { cls: "selected", pressed: true, onClick: () => p.onPick(c.date) };
     return { onClick: () => p.onPick(c.date) };
   };
-  const label = p.method === "change" ? "날짜 변경 처리" : p.method === "cancel" ? "취소 처리" : "요청 거절";
+  const label = p.method === "change" ? "날짜 변경 처리" : p.method === "cancel" ? "취소 처리" : "요청 반려";
   const ready = p.method === "change" ? !!p.newDate : p.method === "reject" ? !!p.note.trim() : true;
   return (
     <>
@@ -334,7 +333,7 @@ export function ChangeReviewView(p: { item: ChangeItem; data: AnnualOverview; me
             <Icon name="mail" />
             <div>
               <strong>본인에게 결과 메일을 보냅니다</strong>
-              <p>변경한 날짜, 취소 결과 또는 거절 사유를 알려 줍니다.</p>
+              <p>변경한 날짜, 취소 결과 또는 반려 사유를 알려 줍니다.</p>
             </div>
           </div>
         </div>
@@ -356,7 +355,7 @@ export function ChangeReviewView(p: { item: ChangeItem; data: AnnualOverview; me
           ) : null}
           {p.method === "reject" || (p.method === "change" && i.leaveType === "birthday_half") ? (
             <label className="stack input-label">
-              {p.method === "change" ? "처리 메모" : "거절 사유"}
+              {p.method === "change" ? "처리 메모" : "반려 사유"}
               <textarea className="field" value={p.note} onChange={(e) => p.onNote(e.target.value)} maxLength={300} />
             </label>
           ) : null}

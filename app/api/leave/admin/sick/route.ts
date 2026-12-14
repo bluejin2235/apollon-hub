@@ -3,6 +3,7 @@ import { canReadSickLedger, requireLeaveCeo, requireLeaveUser } from "@/lib/leav
 import { getCalendarSink } from "@/lib/leave/notion-sink";
 import { nameMap } from "@/lib/leave/names";
 import { certObjectExists } from "@/lib/leave/cert";
+import { sendLeaveRejectionMail } from "@/lib/leave/mail";
 
 export const runtime = "nodejs";
 const SICK_YEAR_LIMIT = 60; // 비업무 병가 연 통합 60일 (31 인사팀 가정: 넘으면 경고만)
@@ -32,8 +33,8 @@ export async function GET(request: NextRequest) {
 }
 
 /**
- * 병가 최종 승인 (대표): 증명서를 확인하고 대면 상담한 뒤 연차 n일 + 병가 m일 = 신청 일수로 나눠 승인한다.
- * 증명서가 올라오기 전에는 승인할 수 없다 (12-10 블루진). 승인하면 sick_approved_at 이 찍히고 노션 일정이 나눈 대로 바뀐다.
+ * 병가 최종 승인 (대표): 사후 진단서를 확인하고 면담한 뒤 연차 n일 + 병가 m일 = 신청 일수로 나눠 승인한다.
+ * 사후 진단서가 올라오기 전에는 승인할 수 없다 (12-10 블루진). 승인하면 sick_approved_at 이 찍히고 노션 일정이 나눈 대로 바뀐다.
  */
 export async function PATCH(request: NextRequest) {
   const gate = await requireLeaveCeo(request);
@@ -49,8 +50,21 @@ export async function PATCH(request: NextRequest) {
   const { data: r } = await gate.admin.from("leave_requests").select(COLS).eq("id", id).eq("status", "confirmed").in("leave_type", ["sick_work", "sick_other"]).maybeSingle();
   if (!r) return NextResponse.json({ error: "병가 신청을 찾지 못했습니다." }, { status: 404 });
 
-  if (!r.cert_path) return NextResponse.json({ error: "증명서가 아직 올라오지 않았습니다. 병가가 끝난 뒤 본인이 증명서를 올려야 승인할 수 있습니다.", code: "cert_required" }, { status: 400 });
-  if (!(await certObjectExists(gate.admin, String(r.cert_path)))) return NextResponse.json({ error: "올라온 증명서 파일을 열 수 없습니다. 본인이 다시 올려야 승인할 수 있습니다.", code: "cert_missing" }, { status: 400 });
+  if (body.action === "reject") {
+    const note = typeof body.note === "string" ? body.note.trim().slice(0, 300) : "";
+    if (!note) return NextResponse.json({ error: "반려 사유를 적어 주세요." }, { status: 400 });
+    const { data, error } = await gate.admin.from("leave_requests").update({
+      status: "rejected", decided_by: gate.user.id, decided_at: new Date().toISOString(), decision_note: note
+    }).eq("id", id).eq("status", "confirmed").is("sick_approved_at", null).select("id").maybeSingle();
+    if (error) return NextResponse.json({ error: "반려 결과를 저장하지 못했습니다." }, { status: 500 });
+    if (!data) return NextResponse.json({ error: "이미 처리된 신청입니다." }, { status: 409 });
+    const sink = getCalendarSink();
+    if (sink.mode === "notion" && r.notion_page_id) await sink.cancel(String(r.notion_page_id)).catch(() => undefined);
+    await sendLeaveRejectionMail(gate.admin, r.user_id, id, r.leave_type, r.start_on, note).catch(() => undefined);
+    return NextResponse.json({ ok: true, status: "rejected" });
+  }
+  if (!r.cert_path) return NextResponse.json({ error: "사후 진단서가 아직 올라오지 않았습니다. 병가가 끝난 뒤 본인이 사후 진단서를 올려야 승인할 수 있습니다.", code: "cert_required" }, { status: 400 });
+  if (!(await certObjectExists(gate.admin, String(r.cert_path)))) return NextResponse.json({ error: "올라온 사후 진단서 파일을 열 수 없습니다. 본인이 다시 올려야 승인할 수 있습니다.", code: "cert_missing" }, { status: 400 });
   const total = Number(r.days);
   const annual = Number(body.annualDays);
   const sick = Number(body.sickDays);
@@ -61,8 +75,12 @@ export async function PATCH(request: NextRequest) {
   const ratio = body.payRatio === undefined ? defaultRatio : Number(body.payRatio);
   if (!Number.isFinite(ratio) || ratio < 0 || ratio > 1) return NextResponse.json({ error: "급여 비율은 0~1" }, { status: 400 });
 
-  const { error } = await gate.admin.from("leave_requests").update({ annual_days: annual, sick_days: sick, sick_pay_ratio: ratio, ...(r.sick_approved_at ? {} : { sick_approved_at: new Date().toISOString() }) }).eq("id", id);
+  const approval = gate.admin.from("leave_requests").update({ annual_days: annual, sick_days: sick, sick_pay_ratio: ratio, ...(r.sick_approved_at ? {} : { sick_approved_at: new Date().toISOString() }) }).eq("id", id).eq("status", "confirmed");
+  if (!r.sick_approved_at) approval.is("sick_approved_at", null);
+  const { data: approved, error } = await approval.select("id").maybeSingle();
   if (error) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
+
+  if (!approved) return NextResponse.json({ error: "이미 처리된 신청입니다." }, { status: 409 });
 
   // 연 60일 한도 경고 (비업무 병가)
   let warnLimit = false;

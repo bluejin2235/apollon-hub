@@ -24,7 +24,8 @@ export async function POST(request: NextRequest) {
   const id = String(b.id ?? "");
   const result = String(b.result ?? "");
   if (!/^[0-9a-f-]{36}$/i.test(id) || !["changed", "cancelled", "rejected"].includes(result)) return NextResponse.json({ error: "요청이 올바르지 않습니다." }, { status: 400 });
-  const note = String(b.note ?? "").trim().slice(0, 300) || null;
+  const note = typeof b.note === "string" ? b.note.trim().slice(0, 300) || null : null;
+  if (result === "rejected" && !note) return NextResponse.json({ error: "반려 사유를 적어 주세요." }, { status: 400 });
   const { data: cur, error: readError } = await gate.admin.from("leave_change_requests").select("*").eq("id", id).maybeSingle();
   if (readError) return NextResponse.json({ error: "수정 요청을 확인하지 못했습니다." }, { status: 500 });
   if (!cur) return NextResponse.json({ error: "처리할 요청이 없습니다." }, { status: 404 });

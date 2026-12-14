@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { Resend, type CreateEmailOptions } from "resend";
 import { buildHubEmailShell, EMAIL_HEADER_DIGEST, escapeHtml } from "@/lib/mail/hub-email";
-import { MENSTRUAL_PORTIONS, type MenstrualPortion } from "./menstrual";
 
 export const isLeaveMailPreview = (): boolean => process.env.VERCEL_ENV !== "production";
 export const hasLeaveMailSender = (): boolean => !!process.env.RESEND_API_KEY && !!process.env.RESEND_FROM_EMAIL;
@@ -84,26 +83,11 @@ export async function sendLeaveConfirmedMail(
     (p.minusDays && p.minusDays > 0 ? `<p style="font-size:14px;line-height:1.7;margin:12px 0 0;color:#9A421F;">마이너스 ${p.minusDays.toFixed(2)}일은 급여에서 공제될 수 있습니다.</p>` : "") +
     `<p style="font-size:14px;line-height:1.7;margin:12px 0 0;">${calendarRegistrationMessage(p.notion)}</p>`;
   await sendLeaveMail({ email: to, name: prof?.name }, `[연차대장] 연차 ${word}이 확정되었습니다`, `연차 ${word}이 확정되었습니다`, period, body, historyPath(p.id), "내 연차 내역 보기");
-  if (p.minusDays && p.minusDays > 0) await notifyCeoMinus(admin, name, p.id, period, p.minusDays);
 }
 
 async function ceoRecipient(admin: SupabaseClient) {
   const { data } = await admin.from("leave_staff").select("user_id").eq("position", "대표").limit(1).maybeSingle();
   return { ...await recipientOf(admin, data?.user_id), ceo: true };
-}
-
-export async function notifyCeoMenstrualConfirmed(admin: SupabaseClient, userId: string, date: string, portion: MenstrualPortion): Promise<boolean> {
-  if (!leaveMailLive()) return false;
-  const [to, { data }] = await Promise.all([
-    ceoRecipient(admin),
-    admin.from("profiles").select("name").eq("id", userId).maybeSingle()
-  ]);
-  return sendLeaveMail(
-    to, "[연차대장] 생리 휴가 신청이 확정되었습니다", "생리 휴가 신청 확정",
-    escapeHtml(String(data?.name ?? "이름 미등록")),
-    `<table style="width:100%;border-collapse:collapse;">${mailRow("사용 날짜", fmtMailDate(date))}${mailRow("시간", MENSTRUAL_PORTIONS[portion])}</table>`,
-    "/leave/annual", "연차대장 보기"
-  );
 }
 
 /** 대표가 생일 반차 예외를 승인·반려하면 본인에게 알린다 (순서도 3-1). */
@@ -124,18 +108,14 @@ function calendarRegistrationMessage(notion: "created" | "skipped" | "failed"): 
   return "노션 등록에 실패했습니다. 대표에게 알려 주세요.";
 }
 
-/** 마이너스 연차 신청이 확정되면 대표에게 알린다 (순서도 2). */
-async function notifyCeoMinus(admin: SupabaseClient, ownerName: string, id: string, period: string, minusDays: number): Promise<void> {
-  const to = await ceoRecipient(admin);
-  await sendLeaveMail(
-    to,
-    "[연차대장] 마이너스 연차 신청이 있습니다",
-    "마이너스 연차 신청",
-    `${escapeHtml(ownerName)}님이 마이너스 ${minusDays.toFixed(2)}일로 신청했습니다`,
-    `<p style="font-size:14px;line-height:1.7;color:#5A5353;margin:0;">${escapeHtml(period)} · 급여 공제에 동의했습니다.</p>`,
-    inboxPath("confirmed", id),
-    "대표 관리 열기"
-  );
+/** 신규 신청이 반려되면 사유를 본인에게 전달한다. */
+export async function sendLeaveRejectionMail(admin: SupabaseClient, userId: string, id: string, type: string, startOn: string, note: string): Promise<void> {
+  if (!leaveMailLive()) return;
+  const to = await recipientOf(admin, userId);
+  const title = (KIND_MAIL[type] ?? "휴가") + " 신청이 반려되었습니다";
+  await sendLeaveMail(to, "[연차대장] " + title, title, fmtMailDate(startOn),
+    `<table style="width:100%;border-collapse:collapse;">${mailRow("반려 사유", note)}</table>`,
+    historyPath(id), "내 연차 내역 보기");
 }
 
 /** 지난 휴가 수정 요청을 대표가 처리하면 본인에게 결과를 알린다 (시안 08_지난날짜 05). */
@@ -146,7 +126,7 @@ export async function sendChangeResultMail(admin: SupabaseClient, userId: string
   const day = startOn ? fmtMailDate(startOn) : "";
   const text = result === "changed" ? `${day} 기록의 날짜가 ${newStartOn ? fmtMailDate(newStartOn) : "새 날짜"}로 바뀌었습니다.` : result === "cancelled" ? `${day} 기록이 취소되었습니다.` : `${day} 기록 수정 요청이 반려되었습니다.`;
   const body = `<p style="font-size:14px;line-height:1.7;margin:0 0 12px;">${escapeHtml(String(prof?.name ?? ""))}님, 안녕하세요.<br>${escapeHtml(text)}</p>` + (note ? `<p style="font-size:14px;line-height:1.7;margin:0;">사유: ${escapeHtml(note)}</p>` : "");
-  const title = result === "changed" ? "기록 날짜 변경 완료" : result === "cancelled" ? "기록 취소 완료" : "수정 요청 거절";
+  const title = result === "changed" ? "기록 날짜 변경 완료" : result === "cancelled" ? "기록 취소 완료" : "수정 요청 반려";
   await sendLeaveMail({ email: to, name: prof?.name }, `[연차대장] ${title}`, title, day, body, historyPath(id), "내 연차 내역 보기");
 }
 

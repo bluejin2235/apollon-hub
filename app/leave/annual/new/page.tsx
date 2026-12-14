@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ApplicationFooter, useAnnual, useCrumb } from "@/components/leave-annual/base";
 import { BlockedView, ConfirmView, ConflictView, DateView, KindView, MinusView, ShortView } from "@/components/leave-annual/views";
+import { ProcessCard } from "@/components/leave-annual/process-card";
 import { MenstrualView } from "@/components/leave-annual/menstrual-view";
 import { BirthSpouseView, CongratsDateView, CongratsPickView } from "@/components/leave-annual/congrats-views";
 import { SickFormView } from "@/components/leave-annual/sick-views";
@@ -17,7 +18,7 @@ import { addDays, accruedMonthly } from "@/lib/leave/calc";
 import { calcRequest, findOverlap, isOffDay, type AnnualKind, type MyLeave } from "@/lib/leave/annual";
 
 type Step = "kind" | "date" | "blocked" | "conflict" | "minus" | "confirm" | "cpick" | "cdate" | "cbirth" | "sform" | "wform" | "short";
-const CRUMB: Record<Step, string> = { kind: "종류 고르기", date: "연차·반차 입력", blocked: "아직 안 생긴 연차", conflict: "겹치는 연차", minus: "마이너스 연차", confirm: "확인", cpick: "경조 연차 신청", cdate: "경조사일 확인", cbirth: "배우자 출산 휴가", sform: "병가 신청", wform: "휴일 근무 사전 신청", short: "신청 일수 확인" };
+const CRUMB: Record<Step, string> = { kind: "종류 고르기", date: "연차·반차 입력", blocked: "아직 안 생긴 연차", conflict: "겹치는 연차", minus: "마이너스 연차", confirm: "확인", cpick: "경조 연차 신청", cdate: "경조사일 확인", cbirth: "배우자 출산 휴가", sform: "병가 사전 신청", wform: "휴일 근무 사전 신청", short: "신청 일수 확인" };
 
 function Wizard({ editId, weekend }: { editId: string | null; weekend: boolean }) {
   const { data } = useAnnual();
@@ -34,6 +35,7 @@ function Wizard({ editId, weekend }: { editId: string | null; weekend: boolean }
   const [error, setError] = useState<string | null>(null);
   const [loadedEdit, setLoadedEdit] = useState(false);
   const [agreed, setAgreed] = useState(false);
+  const [serverMinus, setServerMinus] = useState(0);
   const [cRow, setCRow] = useState<CongratsRow | null>(null);
   const [cEvent, setCEvent] = useState<string | null>(null);
   const [cBirthEvent, setCBirthEvent] = useState("");
@@ -122,6 +124,7 @@ function Wizard({ editId, weekend }: { editId: string | null; weekend: boolean }
   function chooseAgain() {
     if (weekend) router.replace("/leave/annual/new");
     setAgreed(false);
+    setServerMinus(0);
     setError(null);
     setYm(null);
     setStep("kind");
@@ -129,7 +132,12 @@ function Wizard({ editId, weekend }: { editId: string | null; weekend: boolean }
 
   if (!data) return null;
   if (finished) return <p role="status">내 연차를 여는 중입니다.</p>;
-  if (step === "menstrual" && menstrualToday) return <MenstrualView today={menstrualToday} onBack={chooseAgain} onSuccess={finish} />;
+  if (step === "menstrual" && menstrualToday) return (
+    <>
+      <ProcessCard kind="menstrual" />
+      <MenstrualView today={menstrualToday} onBack={chooseAgain} onSuccess={finish} />
+    </>
+  );
   if (editLeave?.type === "birthday_half") {
     return <p className="card">생일 반차는 내 연차에서 날짜 변경을 요청할 수 있습니다.{" "}
       <Link className="text-link" href={"/leave/annual/history?" + new URLSearchParams({ id: editLeave.id })}>생일 반차 기록 보기</Link>
@@ -161,7 +169,7 @@ function Wizard({ editId, weekend }: { editId: string | null; weekend: boolean }
   const accLeft = start ? leftAt(start) : null;
   // 1년 미만은 마이너스 불가(막음). 그 밖에는 잔여를 넘어도 급여 공제 동의 뒤 신청 가능.
   const over = !!calc && calc.days !== null && accLeft !== null && cost > Math.min(before, accLeft);
-  const minusDays = !!calc && calc.days !== null && accLeft === null && cost > before ? Math.round((cost - before) * 100) / 100 : 0;
+  const minusDays = serverMinus || (!!calc && calc.days !== null && accLeft === null && cost > before ? Math.round((cost - before) * 100) / 100 : 0);
 
   function pickKind(k: AnnualKind) {
     setKind(k);
@@ -223,8 +231,15 @@ function Wizard({ editId, weekend }: { editId: string | null; weekend: boolean }
     const base = editId ? { id: editId, leaveType: kind, startOn: start, endOn: endEff } : { leaveType: kind, startOn: start, endOn: endEff };
     const body = minusDays > 0 && agreed ? { ...base, negativeConsent: true } : base;
     const res = await fetch("/api/leave/requests", { method: editId ? "PATCH" : "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    const d = (await res.json().catch(() => ({}))) as { id?: string; error?: string };
-    if (!res.ok) return setError(d.error ?? "확정하지 못했습니다");
+    const d = (await res.json().catch(() => ({}))) as { id?: string; error?: string; code?: string; negativeDays?: number };
+    if (!res.ok && d.code === "negative_consent_required") {
+      if (d.negativeDays && !agreed) {
+        setServerMinus(d.negativeDays);
+        setStep("minus");
+      }
+      return setError(d.error ?? "급여 공제 동의가 필요합니다.");
+    }
+    if (!res.ok) return setError(d.error ?? "신청하지 못했습니다");
     finish(d.id);
   }
 
@@ -259,31 +274,34 @@ function Wizard({ editId, weekend }: { editId: string | null; weekend: boolean }
     }
     return { weekend, holiday };
   })();
-  if (step === "cpick") return <CongratsPickView picked={cRow} onPick={(r) => { setCRow(r); setError(null); }} onNext={() => { setCEvent(null); setCBirthEvent(""); setCBirthStart(""); setCWant(1); setBirthLookup(null); setYm(null); setStep(cRow?.kind === "birth_spouse" ? "cbirth" : "cdate"); }} onBack={chooseAgain} />;
+  if (step === "cpick") return <><ProcessCard kind="congrats" /><CongratsPickView picked={cRow} onPick={(r) => { setCRow(r); setError(null); }} onNext={() => { setCEvent(null); setCBirthEvent(""); setCBirthStart(""); setCWant(1); setBirthLookup(null); setYm(null); setStep(cRow?.kind === "birth_spouse" ? "cbirth" : "cdate"); }} onBack={chooseAgain} /></>;
   if (step === "cdate" && cRow) {
-    return <CongratsDateView data={data} row={cRow} ym={cur} onMonth={(y, m) => setYm([y, m])} eventOn={cEvent} onPick={(d) => { setCEvent(d); setError(null); }} startOn={cPlan && cPlan.ok ? cPlan.startOn : null} endOn={cPlan && cPlan.ok ? cPlan.endOn : null} weekendDays={cRange.weekend} holidayDays={cRange.holiday} error={error ?? (cPlan && !cPlan.ok ? cPlan.error : null)} saving={saving} onSend={() => cEvent && submit(() => sendCongrats(cRow, cEvent))} onBack={() => setStep("cpick")} onReset={chooseAgain} />;
+    return <><ProcessCard kind="congrats" /><CongratsDateView data={data} row={cRow} ym={cur} onMonth={(y, m) => setYm([y, m])} eventOn={cEvent} onPick={(d) => { setCEvent(d); setError(null); }} startOn={cPlan && cPlan.ok ? cPlan.startOn : null} endOn={cPlan && cPlan.ok ? cPlan.endOn : null} weekendDays={cRange.weekend} holidayDays={cRange.holiday} error={error ?? (cPlan && !cPlan.ok ? cPlan.error : null)} saving={saving} onSend={() => cEvent && submit(() => sendCongrats(cRow, cEvent))} onBack={() => setStep("cpick")} onReset={chooseAgain} /></>;
   }
   if (step === "cbirth" && cRow) {
     return (
-      <BirthSpouseView
-        eventOn={cBirthEvent}
-        onEvent={(v) => { setCBirthEvent(v); setCBirthStart(v); setCWant(1); setBirthLookup(null); setError(null); }}
-        startOn={cBirthStart}
-        onStart={(v) => { setCBirthStart(v); setError(null); }}
-        want={cWant}
-        onWant={setCWant}
-        usage={birthUsed}
-        endOn={cBirthPlan && cBirthPlan.ok ? cBirthPlan.endOn : null}
-        deadline={cBirthEvent ? addDays(cBirthEvent, BIRTH_DEADLINE_DAYS) : null}
-        error={error ?? (birthLookup?.event === cBirthEvent && !birthUsed ? "배우자 출산 휴가 사용 내역을 불러오지 못했습니다. 출산일을 다시 선택해 주세요." : null) ?? (cBirthPlan && !cBirthPlan.ok ? cBirthPlan.error : null)}
-        saving={saving}
-        onSend={() => submit(() => sendCongrats(cRow, cBirthEvent, cBirthStart, cWant))}
-        onBack={() => setStep("cpick")}
-        onReset={chooseAgain}
-      />
+      <>
+        <ProcessCard kind="congrats" />
+        <BirthSpouseView
+          eventOn={cBirthEvent}
+          onEvent={(v) => { setCBirthEvent(v); setCBirthStart(v); setCWant(1); setBirthLookup(null); setError(null); }}
+          startOn={cBirthStart}
+          onStart={(v) => { setCBirthStart(v); setError(null); }}
+          want={cWant}
+          onWant={setCWant}
+          usage={birthUsed}
+          endOn={cBirthPlan && cBirthPlan.ok ? cBirthPlan.endOn : null}
+          deadline={cBirthEvent ? addDays(cBirthEvent, BIRTH_DEADLINE_DAYS) : null}
+          error={error ?? (birthLookup?.event === cBirthEvent && !birthUsed ? "배우자 출산 휴가 사용 내역을 불러오지 못했습니다. 출산일을 다시 선택해 주세요." : null) ?? (cBirthPlan && !cBirthPlan.ok ? cBirthPlan.error : null)}
+          saving={saving}
+          onSend={() => submit(() => sendCongrats(cRow, cBirthEvent, cBirthStart, cWant))}
+          onBack={() => setStep("cpick")}
+          onReset={chooseAgain}
+        />
+      </>
     );
   }
-  // 병가 (순서도 5): 신청 때는 사유·기간만, 증명서는 끝난 뒤 내 내역에서 올린다. 52조 원문을 화면에 보인다.
+  // 병가 (순서도 5): 사전 신청 때는 사유·기간만, 사후 진단서는 끝난 뒤 내 내역에서 올린다. 52조 원문을 화면에 보인다.
   const sCalc = sStart && sEnd ? calcRequest("annual", sStart, sEnd, holidays) : null;
   function pickSick(d: string) {
     setError(null);
@@ -329,10 +347,14 @@ function Wizard({ editId, weekend }: { editId: string | null; weekend: boolean }
   }
   if (step === "wform") {
     return (
-      <WeekendFormView data={data} ym={cur} onMonth={(y, m) => setYm([y, m])} date={wDate} onPick={(d) => { setWDate(d); setError(null); }} canWork={(d) => d >= asOf && (isWeekend(d) || holidays.has(d))} projects={wProjects} projectId={wProjectId} onProject={setWProjectId} hours={wHours} onHours={setWHours} reason={wReason} onReason={setWReason} saving={saving} error={error} onBack={chooseAgain} onSend={() => submit(sendWeekend)} />
+      <>
+        <ProcessCard kind="weekend" />
+        <WeekendFormView data={data} ym={cur} onMonth={(y, m) => setYm([y, m])} date={wDate} onPick={(d) => { setWDate(d); setError(null); }} canWork={(d) => d >= asOf && (isWeekend(d) || holidays.has(d))} projects={wProjects} projectId={wProjectId} onProject={setWProjectId} hours={wHours} onHours={setWHours} reason={wReason} onReason={setWReason} saving={saving} error={error} onBack={chooseAgain} onSend={() => submit(sendWeekend)} />
+      </>
     );
   }
   if (step === "short" && start && endEff) return <>
+      <ProcessCard kind={kind === "annual" ? "annual" : "half"} />
       <ShortView kind={kind} startOn={start} endOn={endEff} cost={cost} left={Math.min(before, accLeft ?? before)} />
       <ApplicationFooter onBack={() => { setStart(null); setEnd(null); setAnchor(null); setStep("date"); }} onReset={chooseAgain} />
     </>;
@@ -340,30 +362,35 @@ function Wizard({ editId, weekend }: { editId: string | null; weekend: boolean }
   if (step === "blocked" && hire) {
     const acc = accruedAt(asOf) ?? 0;
     return <>
+      <ProcessCard kind={kind === "annual" ? "annual" : "half"} />
       <BlockedView data={data} left={Math.max(0, acc - usedAcc)} used={usedAcc} accrued={acc} blockedDate={blockedDate} ym={cur} onMonth={(y, m) => setYm([y, m])} />
       <ApplicationFooter onBack={chooseAgain} onReset={chooseAgain} />
     </>;
   }
   if (step === "conflict" && overlap && start && endEff) {
     return <>
+      <ProcessCard kind={kind === "annual" ? "annual" : "half"} />
       <ConflictView existing={overlap} kind={kind} startOn={start} endOn={endEff} cost={cost} before={before} />
       <ApplicationFooter onBack={() => setStep("date")} onReset={chooseAgain} />
     </>;
   }
   if (step === "minus" && start && endEff && minusDays > 0) {
     return <>
+      <ProcessCard kind={kind === "annual" ? "annual" : "half"} />
       <MinusView kind={kind} startOn={start} endOn={endEff} cost={cost} before={before} minusDays={minusDays} agreed={agreed} onAgree={setAgreed} />
       <ApplicationFooter onBack={() => setStep("date")} onReset={chooseAgain} onNext={() => setStep("confirm")} disabled={!agreed} />
     </>;
   }
   if (step === "confirm" && start && endEff && calc && calc.days !== null) {
     return <>
+      <ProcessCard kind={kind === "annual" ? "annual" : "half"} />
       <ConfirmView data={data} kind={kind} startOn={start} endOn={endEff} cost={cost} span={calc.span} before={before} excluded={excludedText()} error={error} editing={!!editId} minusDays={agreed ? minusDays : 0} />
       <ApplicationFooter onBack={() => setStep(minusDays > 0 ? "minus" : "date")} onReset={chooseAgain} onNext={() => submit(confirm)} busy={saving} />
     </>;
   }
   return (
     <>
+      <ProcessCard kind={kind === "annual" ? "annual" : "half"} />
       <DateView
         data={data}
         kind={kind}

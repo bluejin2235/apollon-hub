@@ -7,16 +7,11 @@ import { ApplicationFooter, Calendar, Icon, Mark, Title, type CellView } from ".
 import { LedgerDialog, leaveResponse } from "./ledger-ui";
 import { dateFull, fmt, type AnnualOverview } from "@/lib/leave/annual";
 import "./sick-guide.css";
+import { ProcessCard } from "./process-card";
 
 const md = (d: string) => `${+d.slice(5, 7)}월 ${+d.slice(8, 10)}일`;
 const holidayMap = (d: AnnualOverview): Map<string, string | null> => new Map(d.holidays.map((h) => [h.date, h.label]));
 const SICK_KIND: Record<string, string> = { sick_work: "업무 관련", sick_other: "그 외" };
-const SICK_STEPS = [
-  "병가 종류 고르기",
-  "기간·사유 신청",
-  "대표이사에게 1:1 면담 신청",
-  "면담 후 대표가 처리 확정",
-];
 const INTERVIEW_NOTICE = "병가를 신청한 뒤 대표이사에게 1:1 면담을 따로 신청해 주세요. 병가 처리는 면담을 통해 정합니다.";
 const SICK_GUIDE = [
   {
@@ -99,16 +94,8 @@ export function SickFormView(p: {
   };
   return (
     <>
-      <Title h="병가 신청" />
-      <ol className="sick-process" aria-label="병가 신청 절차">
-        {SICK_STEPS.map((step, index) => (
-          <li key={step}>
-            <span className="sick-process-number" aria-hidden="true">{index + 1}</span>
-            <span>{step}</span>
-            {index < SICK_STEPS.length - 1 ? <span className="sick-process-arrow" aria-hidden="true"><Icon name="right" /></span> : null}
-          </li>
-        ))}
-      </ol>
+      <ProcessCard kind="sick" />
+      <Title h="병가 사전 신청" />
       <div className="sick-form">
         <form
           id="sick-application"
@@ -251,7 +238,7 @@ export function SickDoneView({ kind, startOn, endOn, days, reason }: { id: strin
     </>
   );
 }
-/* ===== 03·04 내 내역의 병가: 진행 상태 + 증명서 올리기 ===== */
+/* ===== 03·04 내 내역의 병가: 진행 상태 + 사후 진단서 올리기 ===== */
 export type MySick = {
   id: string;
   leave_type: string;
@@ -264,7 +251,7 @@ export type MySick = {
   cert_path: string | null;
   sick_approved_at: string | null;
 };
-const STEP_NAMES = ["즉시 등록", "병가 사용 종료", "증명서 올리기", "대표 확인·상담", "최종 승인·일수 배분"];
+const STEP_NAMES = ["사전 신청", "병가 사용 종료", "사후 진단서 올리기", "대표이사 면담", "최종 승인·일수 배분"];
 const stageOf = (s: MySick, today: string): number => (s.sick_approved_at ? 5 : s.cert_path ? 3 : s.end_on < today ? 2 : 1);
 
 export function SickHistory({ items, today, onUpload, uploading, message, embedded }: { embedded?: boolean; items: MySick[]; today: string; onUpload: (id: string, file: File | undefined) => void; uploading: string | null; message: string | null }) {
@@ -281,7 +268,7 @@ export function SickHistory({ items, today, onUpload, uploading, message, embedd
       {items.map((s) => {
         const at = stageOf(s, today);
         const canUpload = !s.sick_approved_at && s.end_on < today;
-        const status = s.sick_approved_at ? "승인됨" : s.cert_path ? "대표 확인 대기" : canUpload ? "증명서 대기" : "병가 사용";
+        const status = s.sick_approved_at ? "승인됨" : s.cert_path ? "최종 승인 대기" : canUpload ? "사후 진단서 대기" : "병가 사용";
         const badge = <span className={"badge " + (s.sick_approved_at ? "good" : canUpload && !s.cert_path ? "warn" : "tint")}>{status}</span>;
         return (
           <article key={s.id} className={embedded ? "stack" : "card stack"}>
@@ -312,8 +299,8 @@ export function SickHistory({ items, today, onUpload, uploading, message, embedd
                       <Icon name="list" />
                     </span>
                     <div>
-                      <h3>증명서 파일을 골라 주세요</h3>
-                      <p className="small muted">파일 형식은 피디에프 · 제이피지 · 피엔지, 용량은 10메가바이트 이하입니다. 증명서는 본인과 대표만 볼 수 있어요.</p>
+                      <h3>사후 진단서 파일을 골라 주세요</h3>
+                      <p className="small muted">파일 형식은 피디에프 · 제이피지 · 피엔지, 용량은 10메가바이트 이하입니다. 사후 진단서는 본인과 대표만 볼 수 있어요.</p>
                     </div>
                     <label className="btn alt file-label">
                       {uploading === s.id ? "올리는 중" : "파일 선택"}
@@ -323,7 +310,7 @@ export function SickHistory({ items, today, onUpload, uploading, message, embedd
                 ) : null}
                 <div className="actions">
                   <button className={embedded ? "btn full" : "btn"} type="button" aria-expanded={pick === s.id} disabled={uploading === s.id} onClick={() => setPick(pick === s.id ? null : s.id)}>
-                    {s.cert_path ? "증명서 다시 올리기" : "증명서 올리기"}
+                    {s.cert_path ? "사후 진단서 다시 올리기" : "사후 진단서 올리기"}
                   </button>
                 </div>
               </div>
@@ -331,7 +318,7 @@ export function SickHistory({ items, today, onUpload, uploading, message, embedd
           </article>
         );
       })}
-      {embedded ? null : <p className="notice"><Icon name="info" />증명서와 사유는 본인과 대표만 볼 수 있습니다.</p>}
+      {embedded ? null : <p className="notice"><Icon name="info" />사후 진단서와 사유는 본인과 대표만 볼 수 있습니다.</p>}
     </section>
   );
 }

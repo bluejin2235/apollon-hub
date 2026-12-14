@@ -14,13 +14,14 @@ import { MyLeaveDetail, type LeaveAction } from "./my-leave-detail";
 import type { MySick } from "./sick-views";
 import type { MyWeekend } from "./weekend-views";
 
-type OwnWeekend = MyWeekend & { change_requested?: boolean };
-type OwnRequest = MySick & { status: string; congrats_kind: string | null; menstrual_portion?: MenstrualPortion; decision_note?: string | null; change_requested?: boolean };
+type OwnWeekend = MyWeekend & { change_requested?: boolean; change_reject_note?: string | null };
+type OwnRequest = MySick & { status: string; congrats_kind: string | null; menstrual_portion?: MenstrualPortion; decision_note?: string | null; change_requested?: boolean; change_reject_note?: string | null };
 export type TimelineItem = Omit<PublicLeave, "days"> & {
   id: string;
   days: number | null;
   reason?: string | null;
   note?: string | null;
+  changeRejectNote?: string | null;
   status?: string;
   editable?: boolean;
   changeRequested?: boolean;
@@ -204,6 +205,7 @@ export function MyLeaveView({ data, reload, initialKind, initialItem }: { data: 
       id: row.id, kind: row.leave_type, startOn: row.start_on, endOn: row.end_on, days: Number(row.days),
       status: row.status, reason: row.leave_type === "congrats" ? congratsReason(row.congrats_kind, row.reason) : row.reason,
       note: row.decision_note ?? pending.get(row.id)?.note,
+      changeRejectNote: row.change_reject_note,
       editable: activeLeaveStatus(row.status),
       changeRequested: row.change_requested ?? mine.get(row.id)?.changeRequested ?? false,
       menstrualPortion: row.menstrual_portion,
@@ -216,7 +218,7 @@ export function MyLeaveView({ data, reload, initialKind, initialItem }: { data: 
   for (const row of mine.values()) items.push({ ...row, kind: row.type, status: "confirmed", reason: row.requestReason, editable: true, changeRequested: row.changeRequested });
   for (const row of pending.values()) items.push({ ...row, kind: row.type, reason: row.requestReason });
   for (const row of source?.weekend ?? []) {
-    if (row.status !== "cancelled" || row.id === initialItem) items.push({ id: row.id, kind: "weekend", startOn: row.work_on, endOn: row.work_on, days: row.refresh_days, status: row.status, weekend: row, editable: activeWeekendStatus(row.status), changeRequested: row.change_requested });
+    if (row.status !== "cancelled" || row.id === initialItem) items.push({ id: row.id, kind: "weekend", startOn: row.work_on, endOn: row.work_on, days: row.refresh_days, status: row.status, weekend: row, editable: activeWeekendStatus(row.status), changeRequested: row.change_requested, changeRejectNote: row.change_reject_note });
   }
   for (const row of data.refreshUses ?? []) items.push({ ...row, id: "리프레시-" + row.startOn });
   const active = items.find((item) => item.id === initialItem);
@@ -267,9 +269,9 @@ export function MyLeaveView({ data, reload, initialKind, initialItem }: { data: 
       item.weekend.status === "approved" ? ["승인됨", "good"] : ["승인 대기", "tint"]
     ) : item.sick && !item.sick.sick_approved_at ? (
       item.sick.cert_path ? ["대표 확인 대기", "tint"] :
-      item.endOn < data.asOf ? ["증명서 제출 대기", "warn"] : ["등록됨", "good"]
+      item.endOn < data.asOf ? ["사후 진단서 제출 대기", "warn"] : ["사전 신청됨", "tint"]
     ) : item.status === "cancelled" ? ["취소", ""] : item.status === "rejected" ? ["반려", "warn"] :
-      item.status === "requested" ? ["승인 대기", "tint"] :
+      item.status === "requested" ? ["대표 승인 대기", "tint"] :
       item.startOn >= data.asOf ? ["확정됨", "good"] : ["완료", "good"];
     return (
       <li className="history-entry" key={item.id}>

@@ -21,7 +21,7 @@ import { addDays } from "@/lib/leave/calc";
 import { fmt, rangeFull } from "@/lib/leave/annual";
 
 type Done = { rejected: boolean; title: string; sub: string; steps: { h: string; s: string; ok: boolean }[] };
-const EMPTY: InboxData = { birthday: [], sick: [], congrats: [], weekendRequest: [], weekendReport: [], changes: [] };
+const EMPTY: InboxData = { negative: [], birthday: [], sick: [], congrats: [], weekendRequest: [], weekendReport: [], changes: [] };
 const diffDays = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000);
 
 type LinkedItem = {
@@ -135,15 +135,16 @@ function Inner({ linkedId, linkedTab }: { linkedId: string; linkedTab: string })
   /* ---------- 화면 ---------- */
   if (done) return <InboxDoneView {...done} onBack={back} />;
 
-  if (open && tab === "birthday") {
-    const item = inbox.birthday.find((x) => x.id === open);
+  if (open && (tab === "birthday" || tab === "negative")) {
+    const negative = tab === "negative";
+    const item = inbox[tab].find((x) => x.id === open);
     if (item) {
       const decide = (approve: boolean) =>
         void run(async () => {
-          const r = await call("/api/leave/birthday/decide", { method: "POST", body: JSON.stringify({ id: item.id, action: approve ? "approve" : "reject", note }) });
+          const r = await call(negative ? "/api/leave/admin/inbox" : "/api/leave/birthday/decide", { method: "POST", body: JSON.stringify({ id: item.id, action: approve ? "approve" : "reject", note }) });
           if (!r.ok) return String(r.d.error ?? "처리하지 못했습니다");
           const notionStatus = r.d.notion === "created" ? "등록됨" : r.d.notion === "skipped" ? "노션 등록은 오픈 뒤" : "노션 등록에 실패했습니다. 대표에게 알려 주세요.";
-          return { rejected: !approve, title: approve ? "생일 반차를 승인했어요" : "생일 반차를 반려했어요", sub: `${item.name} 님의 신청을 처리했습니다.`, steps: [{ h: approve ? "승인 처리" : "반려 처리", s: "처리됨", ok: true }, ...(approve ? [{ h: "노션 통합 캘린더 등록", s: notionStatus, ok: r.d.notion === "created" }] : []), mailStep] };
+          return { rejected: !approve, title: (negative ? "마이너스 신청을" : "생일 반차를") + (approve ? " 승인했어요" : " 반려했어요"), sub: `${item.name} 님의 신청을 처리했습니다.`, steps: [{ h: approve ? "승인 처리" : "반려 처리", s: "처리됨", ok: true }, ...(approve ? [{ h: "노션 통합 캘린더 등록", s: notionStatus, ok: r.d.notion === "created" }] : []), mailStep] };
         });
       return <BirthdayReviewView item={item} note={note} onNote={setNote} busy={busy} error={error} onApprove={() => decide(true)} onReject={() => decide(false)} onBack={back} />;
     }
@@ -154,6 +155,13 @@ function Inner({ linkedId, linkedTab }: { linkedId: string; linkedTab: string })
       return (
         <SickReviewView
           item={item}
+          note={note}
+          onNote={setNote}
+          onReject={() => void run(async () => {
+            const r = await call("/api/leave/admin/sick", { method: "PATCH", body: JSON.stringify({ id: item.id, action: "reject", note }) });
+            if (!r.ok) return String(r.d.error ?? "반려하지 못했습니다.");
+            return { rejected: true, title: "병가 사전 신청을 반려했어요", sub: item.name, steps: [{ h: "반려 처리", s: "처리됨", ok: true }, mailStep] };
+          })}
           sickDays={sickDays}
           onSick={setSickDays}
           annualDays={annualDays}

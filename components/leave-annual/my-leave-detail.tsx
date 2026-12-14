@@ -8,6 +8,7 @@ import { MENSTRUAL_PORTIONS, type MenstrualPortion } from "@/lib/leave/menstrual
 import { LedgerDialog, displayDays, leaveLabel, leaveResponse } from "./ledger-ui";
 import type { TimelineItem } from "./my-leave";
 import { SickHistory } from "./sick-views";
+import { ProcessCard } from "./process-card";
 import { WeekendHistory, WeekendReportView, type MyWeekend } from "./weekend-views";
 
 const json = (body: object): RequestInit => ({
@@ -30,10 +31,10 @@ function WeekendReport({ row, busy, error, onSend }: { row: MyWeekend; busy: boo
   const pause = Number(rest);
   const hours = first === null || last === null || !Number.isFinite(pause) || pause < 0
     ? null : Math.round(Math.max(0, (last >= first ? last - first : last + 1440 - first) - pause) / 6) / 10;
-  return <WeekendReportView date={row.work_on} project={row.project ?? ""} start={start} onStart={setStart}
+  return <><ProcessCard kind="weekend" /><WeekendReportView date={row.work_on} project={row.project ?? ""} start={start} onStart={setStart}
     end={end} onEnd={setEnd} rest={rest} onRest={setRest} note={note} onNote={setNote}
     workPlace={workPlace} onWorkPlace={setWorkPlace} hours={hours} saving={busy}
-    error={error} onSend={() => { if (hours !== null) onSend(hours, note.trim(), workPlace.trim()); }} embedded />;
+    error={error} onSend={() => { if (hours !== null) onSend(hours, note.trim(), workPlace.trim()); }} embedded /></>;
 }
 
 export type LeaveAction = "edit" | "cancel" | "request";
@@ -111,7 +112,7 @@ export function MyLeaveDetail({ item, today, initialMode, openReport, onRefresh,
       body.append("file", file);
       const { path } = await leaveResponse<{ path: string }>("/api/leave/sick-cert", { method: "POST", body });
       await leaveResponse("/api/leave/sick-cert", { ...json({ id, path }), method: "PATCH" });
-    }, "증명서를 올렸습니다. 대표 확인과 상담을 거쳐 승인합니다.");
+    }, "사후 진단서를 올렸습니다. 대표이사 면담을 거쳐 최종 승인합니다.");
   }
 
   return (
@@ -129,11 +130,12 @@ export function MyLeaveDetail({ item, today, initialMode, openReport, onRefresh,
         <div><dt>종류</dt><dd>{leaveLabel(item.kind)}{birthday ? " · 오후" : ""}</dd></div>
         <div><dt>기간</dt><dd>{rangeFull(item.startOn, item.endOn)}</dd></div>
         <div><dt>일수</dt><dd>{displayDays(item.days)}</dd></div>
-        <div><dt>상태</dt><dd><span className={`badge ${item.status === "cancelled" ? "" : item.status === "rejected" ? "warn" : item.status === "requested" ? "tint" : "good"}`}>{item.status === "cancelled" ? "취소" : item.status === "rejected" ? "반려" : item.status === "requested" ? "승인 대기" : upcoming ? "예정" : "완료"}</span></dd></div>
+        <div><dt>상태</dt><dd><span className={`badge ${item.status === "cancelled" ? "" : item.status === "rejected" ? "warn" : item.status === "requested" ? "tint" : "good"}`}>{item.status === "cancelled" ? "취소" : item.status === "rejected" ? "반려" : item.status === "requested" ? "대표 승인 대기" : upcoming ? "예정" : "완료"}</span></dd></div>
       </dl></div>}
       {birthday ? <p className="notice">{item.reason === AUTO_BIRTHDAY_REASON ? "자동 등록됨 · " : ""}연차 차감 없음 · 같은 해 근무일로 날짜를 바꾸려면 사유를 적어 수정 요청을 보내 주세요. 대표가 승인하면 반영됩니다.</p> : null}
       {item.reason && !(birthday && item.reason === AUTO_BIRTHDAY_REASON) && !item.sick && !item.weekend ? <p className="private-reason">{item.reason}</p> : null}
-      {item.note ? <p className="notice">{item.note}</p> : null}
+      {item.note ? <p className="notice">{item.status === "rejected" ? "반려 사유 · " : ""}{item.note}</p> : null}
+      {item.changeRejectNote ? <p className="notice">수정 요청 반려 사유 · {item.changeRejectNote}</p> : null}
       {message ? <p role="status" className="toast">{message}</p> : null}
       {error && !(canReport && report) ? <p role="alert" className="notice warn">{error}</p> : null}
       {changeRequested && !message ? <p className="notice">대표가 수정 요청을 확인하고 있습니다.</p> : null}

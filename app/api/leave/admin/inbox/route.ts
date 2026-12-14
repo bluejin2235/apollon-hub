@@ -1,10 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireLeaveCeo } from "@/lib/leave/access";
-import { isMissingLeaveColumn, loadLeaveProjectLabels } from "@/lib/leave/ledger-db";
+import { isMissingLeaveColumn, kstToday, loadLeaveProjectLabels } from "@/lib/leave/ledger-db";
 import { changeRequestUnavailable } from "@/lib/leave/edit";
 import { accumulatedSickDays, exceedsSickYearLimit, loadSickYear } from "@/lib/leave/sick-limit";
 import { nameMap } from "@/lib/leave/names";
 import { congratsReason } from "@/lib/leave/congrats";
+
+import { createNotionEvent, mailConfirmed } from "@/lib/leave/request-confirmation";
+import { sendLeaveRejectionMail } from "@/lib/leave/mail";
+import { findLeaveOverlap } from "@/lib/leave/request-overlap";
+import { recalcCarryAfter } from "@/lib/leave/carry";
+
+const NEGATIVE_TYPES = ["annual", "half_am", "half_pm"] as const;
 
 export const runtime = "nodejs";
 
@@ -67,6 +74,7 @@ export async function GET(request: NextRequest) {
     }
     const query = a.from("leave_requests")
       .select("user_id, start_on, end_on, status, leave_type, days, reason, congrats_kind, decision_note, sick_approved_at, annual_days, sick_days").eq("id", id);
+    if (tab === "negative") query.in("leave_type", NEGATIVE_TYPES);
     if (tab === "birthday") query.eq("leave_type", "birthday_half");
     if (tab === "sick") query.in("leave_type", ["sick_work", "sick_other"]);
     if (tab === "congrats") query.eq("leave_type", "congrats");
@@ -85,7 +93,8 @@ export async function GET(request: NextRequest) {
       a.from("leave_requests").select("id", { count: "exact", head: true }).eq("leave_type", "birthday_half").eq("status", "requested"),
       a.from("leave_requests").select("id", { count: "exact", head: true }).in("leave_type", ["sick_work", "sick_other"]).eq("status", "confirmed").is("sick_approved_at", null),
       a.from("leave_weekend_work").select("id", { count: "exact", head: true }).in("status", ["requested", "reported"]),
-      a.from("leave_change_requests").select("id", { count: "exact", head: true }).eq("status", "open")
+      a.from("leave_change_requests").select("id", { count: "exact", head: true }).eq("status", "open"),
+      a.from("leave_requests").select("id", { count: "exact", head: true }).in("leave_type", NEGATIVE_TYPES).eq("status", "requested")
     ]);
     if (counts.some(({ error }, i) => error && (i !== 3 || !changeRequestUnavailable(error)))) {
       return NextResponse.json({ error: "승인함 건수를 불러오지 못했습니다." }, { status: 500 });
@@ -94,13 +103,15 @@ export async function GET(request: NextRequest) {
       headers: { "Cache-Control": "private, no-store" }
     });
   }
-  const [bd, sick, wk, ch, congrats] = await Promise.all([
+  const [bd, sick, wk, ch, congrats, negative] = await Promise.all([
     a.from("leave_requests").select("id, user_id, start_on, end_on, days, reason, created_at").eq("leave_type", "birthday_half").eq("status", "requested").order("created_at"),
     a.from("leave_requests").select("id, user_id, leave_type, start_on, end_on, days, reason, cert_path, cert_uploaded_at").in("leave_type", ["sick_work", "sick_other"]).eq("status", "confirmed").is("sick_approved_at", null).order("start_on"),
     a.from("leave_weekend_work").select("*").in("status", ["requested", "reported"]).order("work_on"),
     a.from("leave_change_requests").select("*").eq("status", "open").order("created_at"),
-    a.from("leave_requests").select("id, user_id, start_on, end_on, days, reason, congrats_kind").eq("leave_type", "congrats").eq("status", "confirmed").order("start_on", { ascending: false })
+    a.from("leave_requests").select("id, user_id, start_on, end_on, days, reason, congrats_kind").eq("leave_type", "congrats").eq("status", "confirmed").order("start_on", { ascending: false }),
+    a.from("leave_requests").select("id, user_id, leave_type, start_on, end_on, days").in("leave_type", NEGATIVE_TYPES).eq("status", "requested").order("created_at")
   ]);
+  if (negative.error) return NextResponse.json({ error: "마이너스 연차 신청을 불러오지 못했습니다." }, { status: 500 });
   if (congrats.error) {
     return NextResponse.json({ error: "경조 연차 내역을 불러오지 못했습니다." }, { status: 500 });
   }
@@ -132,12 +143,13 @@ export async function GET(request: NextRequest) {
   if (("error" in orig && orig.error) || weekendOriginals?.error) return NextResponse.json({ error: "수정 요청의 원본을 불러오지 못했습니다." }, { status: 500 });
   const weekendDates = new Map(weekendOriginals?.data?.map((row) => [row.id, row.work_on]));
   const origMap = new Map((orig.data ?? []).map((o) => [String(o.id), o]));
-  const uids = [...(bd.data ?? []), ...(sick.data ?? []), ...(wk.data ?? []), ...(ch.data ?? []), ...(congrats.data ?? [])].map((r) => String(r.user_id));
+  const uids = [...(negative.data ?? []), ...(bd.data ?? []), ...(sick.data ?? []), ...(wk.data ?? []), ...(ch.data ?? []), ...(congrats.data ?? [])].map((r) => String(r.user_id));
   const names = await nameMap(a, uids);
   const staff = uids.length ? await a.from("leave_staff").select("user_id, dept, position").in("user_id", Array.from(new Set(uids))) : { data: [] as { user_id: string; dept: string | null; position: string | null }[] };
   const who = new Map((staff.data ?? []).map((s) => [String(s.user_id), [s.dept, s.position].filter(Boolean).join(" ")]));
   const person = (id: unknown) => ({ name: names.get(String(id)) ?? "", title: who.get(String(id)) ?? "" });
   return NextResponse.json({
+    negative: (negative.data ?? []).map((r) => ({ id: r.id, ...person(r.user_id), startOn: r.start_on, endOn: r.end_on, leaveType: r.leave_type, days: r.days, reason: "급여 공제 동의" })),
     birthday: (bd.data ?? []).map((r) => ({ id: r.id, ...person(r.user_id), startOn: r.start_on, days: r.days, reason: r.reason ?? "" })),
     sick: (sick.data ?? []).map((r) => ({ id: r.id, ...person(r.user_id), leaveType: r.leave_type, startOn: r.start_on, endOn: r.end_on, days: r.days, reason: r.reason ?? "", hasCert: !!r.cert_path, overLimit: overLimit.has(r.id) })),
     congrats: (congrats.data ?? []).map((r) => ({ id: r.id, ...person(r.user_id), startOn: r.start_on, endOn: r.end_on, days: r.days, reason: congratsReason(r.congrats_kind, r.reason) })),
@@ -152,4 +164,46 @@ export async function GET(request: NextRequest) {
       return { id: c.id, requestId: c.request_id, ...person(c.user_id), reason: c.reason ?? "", requestedAt: c.created_at, leaveType: o?.leave_type ?? "annual", startOn: o?.start_on ?? "", endOn: o?.end_on ?? "", days: o?.days ?? 0 };
     })
   });
+}
+
+/** 마이너스 연차·반차는 대표가 승인한 뒤에만 잔여와 일정에 반영한다. */
+export async function POST(request: NextRequest) {
+  const gate = await requireLeaveCeo(request);
+  if ("error" in gate) return gate.error;
+  const body = await request.json().catch(() => null);
+  const id = String(body?.id ?? "");
+  const approve = body?.action === "approve";
+  const note = typeof body?.note === "string" ? body.note.trim().slice(0, 300) : "";
+  if (!/^[0-9a-f-]{36}$/i.test(id) || (!approve && body?.action !== "reject")) {
+    return NextResponse.json({ error: "요청이 올바르지 않습니다." }, { status: 400 });
+  }
+  if (!approve && !note) return NextResponse.json({ error: "반려 사유를 적어 주세요." }, { status: 400 });
+
+  const { admin } = gate;
+  const { data: row, error: readError } = await admin.from("leave_requests").select("user_id, leave_type, start_on, end_on, days")
+    .eq("id", id).in("leave_type", NEGATIVE_TYPES).eq("status", "requested").maybeSingle();
+  if (readError) return NextResponse.json({ error: "신청을 확인하지 못했습니다." }, { status: 500 });
+  if (!row) return NextResponse.json({ error: "처리할 승인 요청이 없습니다." }, { status: 404 });
+  if (approve) {
+    const overlap = await findLeaveOverlap(admin, row.user_id, row.start_on, row.end_on, id);
+    if (overlap.error) return NextResponse.json({ error: "겹치는 신청을 확인하지 못했습니다." }, { status: 500 });
+    if (overlap.data?.length) return NextResponse.json({ error: "날짜가 겹치는 신청이 있습니다." }, { status: 409 });
+  }
+  const status = approve ? "confirmed" : "rejected";
+  const { data: changed, error } = await admin.from("leave_requests").update({
+    status, decided_by: gate.user.id, decided_at: new Date().toISOString(), decision_note: approve ? null : note
+  }).eq("id", id).eq("status", "requested").eq("leave_type", row.leave_type)
+    .eq("start_on", row.start_on).eq("end_on", row.end_on).eq("days", row.days).select("id").maybeSingle();
+  if (error?.code === "23505") return NextResponse.json({ error: "날짜가 겹치는 신청이 있습니다." }, { status: 409 });
+  if (error) return NextResponse.json({ error: "처리 결과를 저장하지 못했습니다." }, { status: 500 });
+  if (!changed) return NextResponse.json({ error: "이미 처리되었거나 수정된 신청입니다." }, { status: 409 });
+  if (!approve) {
+    await sendLeaveRejectionMail(admin, row.user_id, id, row.leave_type, row.start_on, note).catch(() => undefined);
+    return NextResponse.json({ ok: true, status });
+  }
+  const today = kstToday();
+  if (row.start_on < today.slice(0, 4) + "-01-01") await recalcCarryAfter(admin, row.user_id, row.start_on, today);
+  const notion = await createNotionEvent(admin, row.user_id, null, row.leave_type, row.start_on, row.end_on, id);
+  await mailConfirmed(admin, row.user_id, id, row.leave_type, row.start_on, row.end_on, Number(row.days), false, notion, true);
+  return NextResponse.json({ ok: true, status, notion });
 }

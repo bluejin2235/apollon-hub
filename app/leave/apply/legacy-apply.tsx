@@ -4,6 +4,7 @@ import { useSubmitLock } from "@/hooks/use-submit-lock";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { LEAVE_TYPE_LABEL, type LeaveType } from "@/lib/leave/rules";
+import { ProcessCard } from "@/components/leave-annual/process-card";
 import { projectLabel } from "@/components/leave-annual/project-codes";
 import { fmtDays } from "@/lib/leave/format";
 
@@ -90,7 +91,7 @@ export default function ApplyPage() {
     const r = await post("/api/leave/requests", { leaveType: type, startOn: start, endOn: type.startsWith("half") || type === "birthday_half" ? start : end || start, negativeConsent: consent });
     if (!r.ok && r.data.code === "negative_consent_required") { setNeedConsent(true); setConsent(false); }
     if (r.ok) { setNeedConsent(false); setConsent(false); }
-    setMsg(r.ok ? `신청 완료 (${fmtDays(r.data.days as number)}일)${r.data.warnNegative ? " — 잔여연차가 모자라 마이너스가 됩니다 (대표에게 알림)" : ""}${r.data.notion === "created" ? "" : " · 노션 등록은 오픈 뒤"}` : String(r.data.error ?? "실패"));
+    setMsg(r.ok ? `신청 완료 (${fmtDays(r.data.days as number)}일)${r.data.warnNegative ? " · 대표 승인 대기" : ""}${r.data.notion === "created" ? "" : " · 노션 등록은 오픈 뒤"}` : String(r.data.error ?? "실패"));
     if (r.ok) void load();
   }
   const done = (r: { ok: boolean; data: { error?: string } & Record<string, unknown> }, what: string) => {
@@ -101,9 +102,9 @@ export default function ApplyPage() {
     done(await post("/api/leave/requests", { leaveType: "congrats", congratsKind: cKind, eventOn: cEvent, startOn: cStart, wantDays: cDays ? Number(cDays) : undefined, forUserId: forUser || undefined }), "경조 연차 신청");
   }
   async function submitSick() {
-    done(await post("/api/leave/requests", { leaveType: sType, startOn: sStart, endOn: sEnd || sStart, reason: sReason, forUserId: forUser || undefined }), "병가 등록");
+    done(await post("/api/leave/requests", { leaveType: sType, startOn: sStart, endOn: sEnd || sStart, reason: sReason, forUserId: forUser || undefined }), "병가 사전 신청");
   }
-  // 병가가 끝난 뒤(또는 언제든) 증명서를 올려 내 병가 신청에 붙인다. 지난 병가에도 된다.
+  // 병가가 끝난 뒤(또는 언제든) 사후 진단서를 올려 내 병가 신청에 붙인다. 지난 병가에도 된다.
   async function uploadCert(reqId: string, f: File | undefined) {
     if (!f) return;
     const fd = new FormData();
@@ -112,7 +113,7 @@ export default function ApplyPage() {
     const d = (await res.json().catch(() => ({}))) as { ok?: boolean; path?: string; error?: string };
     if (!res.ok || !d.path) { setMsg(d.error ?? "올리지 못했습니다"); return; }
     const r = await api<{ error?: string }>("/api/leave/sick-cert", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: reqId, path: d.path }) });
-    setMsg(r.ok ? "증명서를 올렸습니다. 대표에게 알림이 갑니다 (본인과 대표만 열람)." : String(r.data.error ?? "올리지 못했습니다"));
+    setMsg(r.ok ? "사후 진단서를 올렸습니다. 대표에게 알림이 갑니다 (본인과 대표만 열람)." : String(r.data.error ?? "올리지 못했습니다"));
     void load();
   }
   async function act(id: string, action: string, extra: Record<string, unknown> = {}) {
@@ -130,7 +131,8 @@ export default function ApplyPage() {
       {msg ? <p className="rounded-lg bg-slate-100 px-3 py-2 text-sm text-slate-700">{msg}</p> : null}
 
       <section className="rounded-xl border border-slate-200 bg-white p-4">
-        <h2 className="text-sm font-bold">연차 · 반차 (승인 없이 바로 확정)</h2>
+        <ProcessCard kind={type.startsWith("half") ? "half" : "annual"} />
+        <h2 className="text-sm font-bold">연차 · 반차 신청</h2>
         <div className="mt-3 flex flex-wrap items-end gap-2">
           <select className={input} value={type} onChange={(e) => setType(e.target.value as LeaveType)}>
             {(["annual", "half_am", "half_pm", "birthday_half"] as LeaveType[]).map((t) => <option key={t} value={t}>{LEAVE_TYPE_LABEL[t]}</option>)}
@@ -151,8 +153,8 @@ export default function ApplyPage() {
               <span className="w-24 text-xs">{LEAVE_TYPE_LABEL[r.leave_type]}</span>
               <span className="text-xs text-slate-600">{r.start_on}{r.end_on !== r.start_on ? ` ~ ${r.end_on}` : ""}</span>
               <b>{fmtDays(r.days)}일</b>
-              {r.leave_type.startsWith("sick") ? <span className="text-xs text-slate-500">{r.sick_approved_at ? `대표 승인: 연차 ${fmtDays(r.annual_days ?? 0)} + 병가 ${fmtDays(r.sick_days ?? 0)}` : r.cert_path ? "증명서 올림 · 대표 확인·상담 대기" : r.end_on < today ? "증명서를 올려 주세요" : "병가 진행 중 · 끝난 뒤 증명서 올리기"}{r.reason ? ` · ${r.reason}` : ""}</span> : null}
-              {r.leave_type.startsWith("sick") && r.status === "confirmed" && !r.sick_approved_at && r.end_on <= today ? <label className="cursor-pointer text-xs text-blue-600 underline">{r.cert_path ? "증명서 다시 올리기" : "증명서 올리기"}<input type="file" className="hidden" accept="application/pdf,image/jpeg,image/png" onChange={(e) => void uploadCert(r.id, e.target.files?.[0])} /></label> : null}
+              {r.leave_type.startsWith("sick") ? <span className="text-xs text-slate-500">{r.sick_approved_at ? `대표 승인: 연차 ${fmtDays(r.annual_days ?? 0)} + 병가 ${fmtDays(r.sick_days ?? 0)}` : r.cert_path ? "사후 진단서 올림 · 대표 확인·상담 대기" : r.end_on < today ? "사후 진단서를 올려 주세요" : "병가 진행 중 · 끝난 뒤 사후 진단서 올리기"}{r.reason ? ` · ${r.reason}` : ""}</span> : null}
+              {r.leave_type.startsWith("sick") && r.status === "confirmed" && !r.sick_approved_at && r.end_on <= today ? <label className="cursor-pointer text-xs text-blue-600 underline">{r.cert_path ? "사후 진단서 다시 올리기" : "사후 진단서 올리기"}<input type="file" className="hidden" accept="application/pdf,image/jpeg,image/png" onChange={(e) => void uploadCert(r.id, e.target.files?.[0])} /></label> : null}
               <span className="text-xs text-slate-400">{r.status === "cancelled" ? "취소됨" : ""}</span>
               {r.status === "confirmed" && r.start_on >= today ? <button className="ml-auto text-xs text-rose-600 underline" disabled={pending} onClick={() => submit(r.id, async () => {
                 const result = await api<{ error?: string }>(`/api/leave/requests?id=${r.id}`, { method: "DELETE" });
@@ -165,7 +167,8 @@ export default function ApplyPage() {
       </section>
 
       <section className="rounded-xl border border-slate-200 bg-white p-4">
-        <h2 className="text-sm font-bold">경조 연차</h2>
+        <ProcessCard kind="congrats" />
+        <h2 className="text-sm font-bold">경조 휴가 신청</h2>
         <div className="mt-3 flex flex-wrap items-end gap-2">
           <select className={input} value={forUser} onChange={(e) => setForUser(e.target.value)}>
             <option value="">본인</option>
@@ -186,7 +189,8 @@ export default function ApplyPage() {
       </section>
 
       <section className="rounded-xl border border-slate-200 bg-white p-4">
-        <h2 className="text-sm font-bold">병가 등록</h2>
+        <ProcessCard kind="sick" />
+        <h2 className="text-sm font-bold">병가 사전 신청</h2>
         <div className="mt-3 flex flex-wrap items-end gap-2">
           <select className={input} value={sType} onChange={(e) => setSType(e.target.value as LeaveType)}>
             <option value="sick_other">{LEAVE_TYPE_LABEL.sick_other}</option>
@@ -197,12 +201,13 @@ export default function ApplyPage() {
           <input type="date" className={input} value={sEnd} onChange={(e) => setSEnd(e.target.value)} />
           <input className={`${input} min-w-[12rem] flex-1`} placeholder="사유 (예: 수술, 입원)" value={sReason} onChange={(e) => setSReason(e.target.value)} />
           <button onClick={() => submit("sick", submitSick)} disabled={pending || !sStart || !sReason} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:bg-slate-300">{pendingAction === "sick" ? "보내는 중" : "등록"}</button>
-          <span className="w-full text-xs text-slate-500">신청 때는 사유와 예상 기간만 적습니다. 증명서는 병가가 끝난 뒤 아래 내 신청 목록에서 올립니다 (본인과 대표만 열람). 증명서를 확인하고 대면 상담한 뒤 대표가 최종 승인합니다.</span>
+          <span className="w-full text-xs text-slate-500">신청 때는 사유와 예상 기간만 적습니다. 사후 진단서는 병가가 끝난 뒤 아래 내 신청 목록에서 올립니다 (본인과 대표만 열람). 사후 진단서를 확인하고 대면 상담한 뒤 대표가 최종 승인합니다.</span>
         </div>
       </section>
 
       <section className="rounded-xl border border-slate-200 bg-white p-4">
-        <h2 className="text-sm font-bold">휴일 근무 (사전 신청 → 대표 승인 → 근무 → 보고 등록 → 대표 승인 → 리프레시 지급)</h2>
+        <ProcessCard kind="weekend" />
+        <h2 className="text-sm font-bold">휴일 근무</h2>
         <div className="mt-3 flex flex-wrap items-end gap-2">
           <input type="date" className={input} value={wOn} onChange={(e) => setWOn(e.target.value)} />
           <select aria-label="프로젝트" className={input} value={projectId} onChange={(e) => setProjectId(e.target.value)}>
@@ -250,7 +255,10 @@ export default function ApplyPage() {
                 <span className="text-[11px] text-slate-400">SV·CD·조직장은 알림만 받습니다</span>
                 <span className="ml-auto flex gap-2">
                   <button className="rounded bg-purple-600 px-2 py-1 text-xs text-white" onClick={() => void act(w.id, w.status === "reported" ? "approve_report" : "approve")}>{w.status === "reported" ? "보고 승인" : "승인"}</button>
-                  <button className="rounded border border-rose-300 px-2 py-1 text-xs text-rose-600" onClick={() => void act(w.id, w.status === "reported" ? "reject_report" : "reject")}>반려</button>
+                  <button className="rounded border border-rose-300 px-2 py-1 text-xs text-rose-600" onClick={() => {
+                    const note = window.prompt("반려 사유를 입력해 주세요.")?.trim();
+                    if (note) void act(w.id, w.status === "reported" ? "reject_report" : "reject", { note });
+                  }}>반려</button>
                 </span>
               </li>
             ))}

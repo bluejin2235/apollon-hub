@@ -698,7 +698,7 @@ export function MinusView({ kind, startOn, endOn, cost, before, minusDays, agree
   return (
     <>
       <Steps at={2} minus />
-      <Title h="남은 연차가 부족해요" p="급여 공제에 동의하면 마이너스 연차로 신청할 수 있습니다." />
+      <Title h="남은 연차가 부족해요" p="급여 공제에 동의해 신청한 뒤 대표이사가 승인하면 확정됩니다." />
       <div className="grid split">
         <section className="card stack">
           <div className="between">
@@ -770,7 +770,7 @@ export function ConfirmView({ data, kind, startOn, endOn, cost, span, before, ex
           </div>
           <Facts rows={[["사용 날짜", rangeFull(startOn, kind === "annual" ? endOn : startOn)], ["연차 종류", KIND_TEXT[kind]], ["사용 일수", fmt(cost)], ...(minusDays > 0 ? ([["마이너스 일수", <span key="m" className="warning">{fmt(minusDays)}</span>]] as [string, ReactNode][]) : [])]} />
           <div className="rule">
-            <Facts rows={minusDays > 0 ? [["신청 전 남은 연차", fmt(before)], ["이번에 사용한 연차", fmt(cost)]] : [["현재 남은 연차", fmt(before)], ["신청 뒤 남는 일수", fmt(before - cost)]]} />
+            <Facts rows={minusDays > 0 ? [["신청 전 남은 연차", fmt(before)], ["이번에 신청한 연차", fmt(cost)]] : [["현재 남은 연차", fmt(before)], ["신청 뒤 남는 일수", fmt(before - cost)]]} />
           </div>
           {minusDays > 0 ? (
             <div className="rule between">
@@ -781,7 +781,7 @@ export function ConfirmView({ data, kind, startOn, endOn, cost, span, before, ex
           {error ? <p className="warning">{error}</p> : null}
         </section>
         <aside className="confirm-flow stack">
-          <h2>승인 없이 바로 확정됩니다</h2>
+          <h2>{editing ? "승인 없이 바로 반영됩니다" : minusDays > 0 ? "대표이사 승인 뒤 확정됩니다" : "승인 없이 바로 확정됩니다"}</h2>
           <ol className="flow">
             <li>
               <Mark name="check" />
@@ -867,7 +867,7 @@ export function DoneView({ kind, startOn, endOn, cost, before, notion, mail, edi
           <li>
             <Mark name="mail" tone={mail === "sent" ? "good" : "warn"} />
             <div>
-              <h3>{minusDays > 0 ? "본인·대표 메일 발송" : "본인 확인 메일"}</h3>
+              <h3>본인 확인 메일</h3>
               <span className={`${mail === "sent" ? "success" : "warning"} small`}>
                 <Link className="text-link" href={minusDays > 0 ? `/leave/annual/mail-preview?kind=minus&id=${id}` : `/leave/annual/mail?${new URLSearchParams({ id, notion })}`}>
                   {mail === "sent" ? "발송됨 · 메일 보기" : "연차대장 오픈 뒤 발송 · 메일 미리보기"}
