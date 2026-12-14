@@ -68,6 +68,8 @@ export type AnnualOverview = {
     usedPlanned: number;
     refreshRemaining: number;
     refreshUsed?: number;
+    nextYearUsed?: number;
+    previousYearAdvance?: { carry: number; grant: number; refresh: number };
     refreshGiven?: number;
     refreshExpires?: string[];
     sample: boolean;

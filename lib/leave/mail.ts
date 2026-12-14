@@ -279,13 +279,16 @@ export async function sendLeaveRejectionMail(admin: SupabaseClient, userId: stri
 }
 
 /** 지난 휴가 수정 요청을 대표가 처리하면 본인에게 결과를 알린다 (시안 08_지난날짜 05). */
-export async function sendChangeResultMail(admin: SupabaseClient, userId: string, id: string, startOn: string, result: "changed" | "cancelled" | "rejected", newStartOn: string | null, note: string | null): Promise<boolean> {
+export async function sendChangeResultMail(admin: SupabaseClient, userId: string, id: string, startOn: string, result: "changed" | "cancelled" | "rejected", newStartOn: string | null, newEndOn: string | null, note: string | null, type: string): Promise<boolean> {
   if (!leaveMailLive()) return false;
   const to = await recipientOf(admin, userId);
   const day = startOn ? fmtMailDate(startOn) : "";
-  const text = result === "changed" ? `${day} 기록의 날짜가 ${newStartOn ? fmtMailDate(newStartOn) : "새 날짜"}로 바뀌었습니다.` : result === "cancelled" ? `${day} 기록이 취소되었습니다.` : `${day} 기록 수정 요청이 반려되었습니다.`;
+  const kind = KIND_MAIL[type] ?? "휴가";
+  const newPeriod = newStartOn ? [newStartOn, ...(newEndOn && newEndOn !== newStartOn ? [newEndOn] : [])].map(fmtMailDate).join(" ~ ") : "";
+  const text = result === "changed" ? kind + " 날짜를 " + newPeriod + "(으)로 바꿨습니다."
+    : result === "cancelled" ? day + " " + kind + " 기록이 취소되었습니다." : kind + " 수정 요청이 반려되었습니다.";
   const body = `<p style="font-size:14px;line-height:1.7;margin:0 0 12px;">${escapeHtml(to.name)}님, 안녕하세요.<br>${escapeHtml(text)}</p>` + (note ? `<p style="font-size:14px;line-height:1.7;margin:0;">사유: ${escapeHtml(note)}</p>` : "");
-  const title = result === "changed" ? "기록 날짜 변경 완료" : result === "cancelled" ? "기록 취소 완료" : "수정 요청 반려";
+  const title = kind + (result === "changed" ? " 날짜 변경 완료" : result === "cancelled" ? " 취소 완료" : " 수정 요청 반려");
   return sendLeaveMail(to, `[연차대장] ${title}`, title, day, body, historyPath(id), "내 연차 내역 보기");
 }
 
@@ -296,12 +299,12 @@ export async function notifyCeoChangeRequest(admin: SupabaseClient, ownerName: s
   const period = startOn === endOn ? fmtMailDate(startOn) : `${fmtMailDate(startOn)} ~ ${fmtMailDate(endOn)}`;
   await sendLeaveMail(
     to,
-    "[연차대장] 지난 휴가·근무 수정 요청이 왔습니다",
-    "지난 휴가·근무 수정 요청",
-    `${ownerName} 님이 지난 기록의 수정을 요청했습니다`,
+    "[연차대장] 휴가·근무 수정 요청이 왔습니다",
+    "휴가·근무 수정 요청",
+    `${ownerName} 님이 기록의 수정을 요청했습니다`,
     `<p style="font-size:14px;line-height:1.7;color:#5A5353;margin:0;">${escapeHtml(KIND_MAIL[type] ?? type)} · ${escapeHtml(period)}<br>승인자: ${escapeHtml(to.name || "대표이사")}</p>`,
     inboxPath("changes", changeId),
-    "수정 요청 보기"
+    "처리하기"
   );
 }
 

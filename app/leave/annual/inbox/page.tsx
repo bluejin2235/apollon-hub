@@ -14,16 +14,15 @@ import {
   TAB_ORDER,
   WeekendReviewView,
   WEEKEND_TABS,
-  type ChangeMethod,
   type InboxData,
   type InboxTab
 } from "@/components/leave-annual/inbox-views";
-import { addDays } from "@/lib/leave/calc";
+import { changeHalfFor, shiftChangeEnd, type ChangeHalf, type ChangeResult } from "@/lib/leave/change-request";
+import { leaveLabel } from "@/components/leave-annual/ledger-ui";
 import { fmt, rangeFull } from "@/lib/leave/annual";
 
 type Done = { rejected: boolean; title: string; sub: string; steps: { h: string; s: string; ok: boolean }[] };
 const EMPTY: InboxData = { negative: [], birthday: [], sick: [], congrats: [], weekendRequest: [], weekendReport: [], changes: [] };
-const diffDays = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000);
 
 type LinkedItem = {
   stageLabel?: string | null; approverName?: string | null;
@@ -52,7 +51,8 @@ function Inner({ linkedId, linkedTab }: { linkedId: string; linkedTab: string })
   const [sickDays, setSickDays] = useState("");
   const [annualDays, setAnnualDays] = useState("");
   const [met, setMet] = useState(false);
-  const [method, setMethod] = useState<ChangeMethod>("change");
+  const [newEnd, setNewEnd] = useState<string | null>(null);
+  const [newHalf, setNewHalf] = useState<ChangeHalf | null>(null);
   const [newDate, setNewDate] = useState<string | null>(null);
   const [ym, setYm] = useState<[number, number] | null>(null);
   useCrumb(done ? "메시지함 · 처리 완료" : "메시지함");
@@ -100,7 +100,8 @@ function Inner({ linkedId, linkedTab }: { linkedId: string; linkedTab: string })
 
   if (forbidden) return <p className="card">메시지함을 볼 권한이 없습니다.</p>;
   if (loading) return <p role="status" className="card">메시지함을 불러오는 중입니다.</p>;
-  const reviewDate = tab === "changes" ? inbox.changes.find((item) => item.id === open || item.requestId === open)?.startOn : null;
+  const change = tab === "changes" ? inbox.changes.find((item) => item.id === open || item.requestId === open) : undefined;
+  const reviewDate = change?.newStartOn ?? change?.startOn;
   const calendarDate = reviewDate || data?.asOf || "";
   const cur = ym ?? [+calendarDate.slice(0, 4), +calendarDate.slice(5, 7)];
 
@@ -110,7 +111,9 @@ function Inner({ linkedId, linkedTab }: { linkedId: string; linkedTab: string })
     setError(null);
     setMet(false);
     setNewDate(null);
-    setMethod("change");
+    setNewEnd(null);
+    setNewHalf(null);
+    setYm(null);
   };
   const back = () => {
     reset();
@@ -237,34 +240,33 @@ function Inner({ linkedId, linkedTab }: { linkedId: string; linkedTab: string })
       );
     }
   }
-  if (open && tab === "changes" && data) {
-    const item = inbox.changes.find((x) => x.id === open || x.requestId === open);
-    if (item) {
-      const submit = () =>
-        void run(async () => {
-          const weekend = item.leaveType === "weekend";
-          let newStart: string | null = null;
-          if (method === "change") {
-            if (!newDate) return "바꿀 날짜를 골라 주세요";
-            if (!weekend && item.leaveType !== "birthday_half") {
-              const span = item.endOn && item.startOn ? diffDays(item.startOn, item.endOn) : 0;
-              const body: Record<string, unknown> = { id: item.requestId, leaveType: item.leaveType, startOn: newDate, endOn: item.leaveType === "annual" ? addDays(newDate, span) : newDate, negativeConsent: true, reason: note.trim() || item.reason };
-              const r = await call("/api/leave/requests", { method: "PATCH", body: JSON.stringify(body) });
-              if (!r.ok) return String(r.d.error ?? "날짜를 바꾸지 못했습니다");
-            }
-            newStart = newDate;
-          } else if (method === "cancel" && !weekend && item.leaveType !== "birthday_half") {
-            const r = await call(`/api/leave/requests?id=${item.requestId}`, { method: "DELETE" });
-            if (!r.ok) return String(r.d.error ?? "취소하지 못했습니다");
-          }
-          const c = await call("/api/leave/admin/change", { method: "POST", body: JSON.stringify({ id: item.id, result: method === "change" ? "changed" : method === "cancel" ? "cancelled" : "rejected", note, newStartOn: newStart }) });
-          if (!c.ok) return String(c.d.error ?? "요청을 닫지 못했습니다");
-          const kind = weekend ? "휴일 근무" : item.leaveType === "birthday_half" ? "생일 반차" : "연차";
-          const t = method === "change" ? `${kind} 날짜를 바꿨어요` : method === "cancel" ? `${kind}를 취소했어요` : "수정 요청을 반려했어요";
-          return { rejected: method === "reject", title: t, sub: `${item.name} 님의 지난 ${kind} 수정 요청을 처리했습니다.`, steps: [{ h: method === "change" ? "날짜 변경" : method === "cancel" ? "취소 처리" : "반려 처리", s: "처리됨", ok: true }, mailStep(c.d)] };
-        });
-      return <ChangeReviewView item={item} data={data} method={method} onMethod={setMethod} ym={cur as [number, number]} onMonth={(y, m) => setYm([y, m])} newDate={newDate} onPick={setNewDate} note={note} onNote={setNote} busy={busy} error={error} onSubmit={submit} onBack={back} />;
-    }
+  if (open && change && data) {
+    const start = newDate ?? change.newStartOn ?? "";
+    const defaultEnd = shiftChangeEnd(change.newStartOn ?? change.startOn, change.newEndOn ?? change.endOn, start);
+    const end = newEnd ?? defaultEnd;
+    const half = newHalf ?? change.newHalf ?? changeHalfFor(change.leaveType, change.portion);
+    const submit = (result: ChangeResult) => void run(async () => {
+      const dates = result === "changed" ? {
+        newStartOn: newDate ?? undefined,
+        newEndOn: newEnd ?? (newDate && change.newEndOn ? end : undefined),
+        newHalf: newHalf ?? undefined
+      } : {};
+      const response = await call("/api/leave/admin/change", { method: "POST", body: JSON.stringify({
+        id: change.id, result, note: result === "rejected" ? note : undefined, ...dates
+      }) });
+      if (!response.ok) return String(response.d.error ?? "수정 요청을 처리하지 못했습니다.");
+      const kind = leaveLabel(change.leaveType);
+      const action = result === "changed" ? "날짜 변경" : result === "cancelled" ? "취소" : "반려";
+      const title = result === "changed" ? kind + " 날짜를 바꿨어요"
+        : result === "cancelled" ? kind + " 취소를 완료했어요" : kind + " 수정 요청을 반려했어요";
+      return { rejected: result === "rejected", title, sub: change.name + " 님의 " + kind + " 수정 요청을 처리했습니다.",
+        steps: [{ h: action, s: "처리됨", ok: true }, mailStep(response.d)] };
+    });
+    return <ChangeReviewView item={change} data={data} ym={cur} onMonth={(y, m) => setYm([y, m])}
+      start={start} end={end} half={half} onStart={(date) => {
+        if (newEnd !== null) setNewEnd(shiftChangeEnd(start, end, date));
+        setNewDate(date);
+      }} onEnd={setNewEnd} onHalf={setNewHalf} note={note} onNote={setNote} busy={busy} error={error} onSubmit={submit} onBack={back} />;
   }
   if (open && open === linkedId) return (
     <section className="card stack">

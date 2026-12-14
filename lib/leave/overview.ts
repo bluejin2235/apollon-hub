@@ -112,6 +112,14 @@ export async function buildAnnualPersonal(admin: SupabaseClient, userId: string,
       debits[use.id.slice(2)] = { refresh, carry, grant };
     }
   }
+  const previousYearAdvance = { carry: 0, grant: 0, refresh: 0 };
+  for (const use of uses.filter((entry) => entry.id.startsWith("d:"))) {
+    for (const part of use.from) {
+      if (carryIds.has(part.lotId)) previousYearAdvance.carry += part.days;
+      if (grantIds.has(part.lotId)) previousYearAdvance.grant += part.days;
+      if (refreshIds.has(part.lotId)) previousYearAdvance.refresh += part.days;
+    }
+  }
   const balance = ledger?.currentBalance ?? summarizeLedger(ledger, year);
   const { carryRemain, carryExpired } = balance;
   const carryExp = carryLots.find((l) => l.expiresOn)?.expiresOn ?? null;
@@ -136,6 +144,8 @@ export async function buildAnnualPersonal(admin: SupabaseClient, userId: string,
     pending,
     balance: {
       ...balance,
+      nextYearUsed: ledger?.debt ?? 0,
+      previousYearAdvance,
       refreshUsed: uses.flatMap((use) => use.from).filter((part) => refreshIds.has(part.lotId)).reduce((sum, part) => sum + part.days, 0),
       refreshExpires: [...new Set(refreshLots.flatMap((lot) => lot.remaining > 0 && lot.expiresOn ? [lot.expiresOn] : []))].sort(),
       carry: carryRemain,

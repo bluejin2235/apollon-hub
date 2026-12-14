@@ -62,17 +62,21 @@ function Balance({ data, year, current, legacy, items, weekend }: { data: Annual
   const waitingForGrant = year > current && legacy?.grant == null && remaining == null;
   const carry = live ? balance.carryGiven ?? balance.carry : legacy?.carryIn;
   const holiday = live ? data.companyHolidayUsed : undefined;
-  const carryUsed = live ? balance.carryUsed - (holiday?.carry ?? 0) : legacy?.carryUsed;
+  const previous = live ? balance.previousYearAdvance : undefined;
+  const previousUsed = (previous?.carry ?? 0) + (previous?.grant ?? 0) + (previous?.refresh ?? 0);
+  const nextYearUsed = live ? balance.nextYearUsed ?? 0 : 0;
+  const holidayApplied = holiday ? holiday.carry + holiday.grant + holiday.refresh : 0;
+  const carryUsed = live ? balance.carryUsed - (holiday?.carry ?? 0) - (previous?.carry ?? 0) : legacy?.carryUsed;
   const carryExpired = live ? balance.carryExpired : legacy?.carryExpired;
   const grant = live ? balance.grant : legacy?.grant;
-  const grantUsed = live ? balance.grantUsed - (holiday?.grant ?? 0) : legacy?.grantUsed;
+  const grantUsed = live ? balance.grantUsed - (holiday?.grant ?? 0) - (previous?.grant ?? 0) : legacy?.grantUsed;
   const refreshWork = live ? weekend.filter((row) => row.status === "done" && row.work_on.startsWith(String(year))) : [];
   const refreshCount = live
     ? refreshWork.filter((row) => Number(row.refresh_days) > 0).length
     : legacy?.refreshRows.filter((row) => (row.days ?? 0) > 0).length ?? 0;
   const refreshGiven = live ? balance.refreshGiven ?? refreshWork.reduce((sum, row) => sum + Number(row.refresh_days ?? 0), 0) : legacy?.refresh;
   const usedRefresh = live ? balance.refreshUsed : legacy?.daily.filter((row) => groupOf(row.kind) === "refresh").reduce((sum, row) => sum + row.days, 0);
-  const otherRefreshUsed = usedRefresh == null ? undefined : usedRefresh - (holiday?.refresh ?? 0);
+  const otherRefreshUsed = usedRefresh == null ? undefined : usedRefresh - (holiday?.refresh ?? 0) - (previous?.refresh ?? 0);
   const refreshRemaining = live ? balance.refreshRemaining : undefined;
   const refreshExpired = live && usedRefresh != null
     ? Math.max(0, (refreshGiven ?? 0) - usedRefresh - balance.refreshRemaining)
@@ -84,7 +88,7 @@ function Balance({ data, year, current, legacy, items, weekend }: { data: Annual
   // 각 행과 상단 잔액에 표시되는 소수 둘째 자리 기준으로 차이를 맞춘다.
   const cents = (days?: number | null) => Math.round(Number((days ?? 0).toFixed(2)) * 100);
   const added = cents(carry) + cents(grant) + cents(refreshGiven);
-  const subtracted = cents(carryExpired) + cents(refreshExpired) + cents(holiday?.days) +
+  const subtracted = cents(carryExpired) + cents(refreshExpired) + cents(holidayApplied) + cents(previousUsed) + cents(nextYearUsed) +
     (archivedUsed == null ? cents(carryUsed) + cents(grantUsed) + cents(otherRefreshUsed) : cents(archivedUsed));
   const adjustment = remaining == null ? 0 : (cents(remaining) - added + subtracted) / 100;
   const sum = (type: string) => items.filter((item) => item.kind === type && (!item.status || item.status === "confirmed") && (type === "birthday_half" || item.startOn <= data.asOf)).reduce((total, item) => total + Number(item.days ?? 0), 0);
@@ -115,10 +119,12 @@ function Balance({ data, year, current, legacy, items, weekend }: { data: Annual
             {cents(refreshExpired) > 0 ? <BalanceEntry label="리프레시 소멸" days={refreshExpired} direction="subtract" /> : null}
           </tbody>
         ) : null}
-        {holiday?.days ? <tbody><BalanceEntry label="전사 휴일" days={holiday.days} direction="subtract" /></tbody> : null}
+        {holidayApplied ? <tbody><BalanceEntry label="전사 휴일" days={holidayApplied} direction="subtract" /></tbody> : null}
+        {previousUsed ? <tbody><BalanceEntry label="전년도 초과 사용분" days={previousUsed} direction="subtract" /></tbody> : null}
+        {nextYearUsed ? <tbody><BalanceEntry label="다음 해에서 미리 쓴 연차" days={nextYearUsed} direction="subtract" /></tbody> : null}
         {adjustment !== 0 ? (
           <tbody>
-            <BalanceEntry label="잔액 조정" days={Math.abs(adjustment)} direction={adjustment > 0 ? "add" : "subtract"} />
+            <BalanceEntry label="기타 장부 차이" days={Math.abs(adjustment)} direction={adjustment > 0 ? "add" : "subtract"} />
           </tbody>
         ) : null}
         {waitingForGrant ? null : <tfoot><tr><th scope="row">남은 연차</th><td className="num" colSpan={2}>{displayDays(remaining)}</td></tr></tfoot>}

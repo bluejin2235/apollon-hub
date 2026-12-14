@@ -12,6 +12,8 @@ import { isLeaveMailPreview, sendLeaveRejectionMail } from "@/lib/leave/mail";
 import { findLeaveOverlap } from "@/lib/leave/request-overlap";
 import { recalcCarryAfter } from "@/lib/leave/carry";
 
+import { readChangeTarget } from "@/lib/leave/change-request";
+
 const NEGATIVE_TYPES = ["annual", "half_am", "half_pm"] as const;
 
 export const runtime = "nodejs";
@@ -65,7 +67,7 @@ export async function GET(request: NextRequest) {
       if (original.error) return failed();
       return detail(row.user_id, {
         startOn: original.data?.work_on ?? original.data?.start_on, endOn: original.data?.work_on ?? original.data?.end_on, days: original.data?.days,
-        status: row.result ?? row.status, reason: row.reason, note: row.result_note
+        status: row.result ?? row.status, reason: readChangeTarget(row).reason, note: row.result_note
       });
     }
     if (weekendTab) {
@@ -192,7 +194,7 @@ export async function GET(request: NextRequest) {
   }));
   const reqIds = (ch.data ?? []).flatMap((c) => c.request_id ? [String(c.request_id)] : []);
   const weekendIds = (ch.data ?? []).flatMap((c) => c.weekend_id ? [String(c.weekend_id)] : []);
-  const orig = reqIds.length ? await a.from("leave_requests").select("id, leave_type, start_on, end_on, days").in("id", reqIds) : { data: [] as { id: string; leave_type: string; start_on: string; end_on: string; days: number }[] };
+  const orig = reqIds.length ? await a.from("leave_requests").select("*").in("id", reqIds) : { data: [] as { id: string; leave_type: string; start_on: string; end_on: string; days: number }[] };
   const weekendOriginals = weekendIds.length ? await a.from("leave_weekend_work").select("id, work_on").in("id", weekendIds) : null;
   if (("error" in orig && orig.error) || weekendOriginals?.error) return NextResponse.json({ error: "수정 요청의 원본을 불러오지 못했습니다." }, { status: 500 });
   const weekendDates = new Map(weekendOriginals?.data?.map((row) => [row.id, row.work_on]));
@@ -211,10 +213,10 @@ export async function GET(request: NextRequest) {
     changes: (ch.data ?? []).map((c) => {
       if (c.weekend_id) {
         const date = weekendDates.get(c.weekend_id) ?? "";
-        return { id: c.id, requestId: c.weekend_id, ...person(c.user_id), reason: c.reason ?? "", requestedAt: c.created_at, leaveType: "weekend", startOn: date, endOn: date, days: 0 };
+        return { id: c.id, requestId: c.weekend_id, ...person(c.user_id), ...readChangeTarget(c), requestedAt: c.created_at, leaveType: "weekend", startOn: date, endOn: date, days: 0 };
       }
       const o = origMap.get(String(c.request_id));
-      return { id: c.id, requestId: c.request_id, ...person(c.user_id), reason: c.reason ?? "", requestedAt: c.created_at, leaveType: o?.leave_type ?? "annual", startOn: o?.start_on ?? "", endOn: o?.end_on ?? "", days: o?.days ?? 0 };
+      return { id: c.id, requestId: c.request_id, ...person(c.user_id), ...readChangeTarget(c), requestedAt: c.created_at, leaveType: o?.leave_type ?? "annual", startOn: o?.start_on ?? "", endOn: o?.end_on ?? "", days: o?.days ?? 0, portion: o?.menstrual_portion ?? (Number(o?.days) === 1 ? "full" : "am") };
     })
   }, { headers });
 }

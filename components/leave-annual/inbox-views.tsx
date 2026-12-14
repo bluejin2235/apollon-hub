@@ -7,7 +7,8 @@ import { useState, type ReactNode } from "react";
 import { refreshDaysForHours } from "@/lib/leave/calc";
 import { WEEKEND_RECOGNITION_NOTICE } from "./weekend-views";
 import { Calendar, Icon, Mark, type CellView } from "./base";
-import { dateFull, fmt, type AnnualOverview } from "@/lib/leave/annual";
+import { canChangeHalf, CHANGE_HALF_LABEL, type ChangeHalf, type ChangeResult, type ChangeTarget } from "@/lib/leave/change-request";
+import { dateFull, fmt, rangeFull, type AnnualOverview } from "@/lib/leave/annual";
 
 const md = (d: string) => `${+d.slice(5, 7)}월 ${+d.slice(8, 10)}일`;
 const mdw = (d: string) => dateFull(d).replace(/^\d+년 /, "");
@@ -21,7 +22,7 @@ export type SickItem = CongratsItem & { leaveType: string; hasCert: boolean; ove
 type WeekendStage = { stage?: "pre" | "first" | "final"; stageLabel?: string; approverName?: string };
 export type WeekendReqItem = Person & WeekendStage & { id: string; workOn: string; project: string; reason: string };
 export type WeekendRepItem = Person & WeekendStage & { id: string; workOn: string; project: string; hours: number | null; note: string; workPlace?: string | null; refreshDays: number | null; expiresOn: string | null };
-export type ChangeItem = Person & { id: string; requestId: string; reason: string; requestedAt: string; leaveType: string; startOn: string; endOn: string; days: number };
+export type ChangeItem = Person & { id: string; requestId: string; reason: string; requestedAt: string; leaveType: string; startOn: string; endOn: string; days: number; portion?: ChangeHalf } & ChangeTarget;
 export type InboxData = { negative: NegativeItem[]; birthday: BirthdayItem[]; sick: SickItem[]; congrats: CongratsItem[]; weekendRequest: WeekendReqItem[]; weekendReport: WeekendRepItem[]; changes: ChangeItem[] };
 export const WEEKEND_TABS = ["weekendRequest", "weekendReport"] as const;
 export type InboxTab = Exclude<keyof InboxData, "congrats">;
@@ -307,77 +308,65 @@ export function WeekendReviewView(p: { kind: "request" | "report"; item: Weekend
 }
 
 /* ===== 05 휴가 수정 요청 처리 ===== */
-export type ChangeMethod = "change" | "cancel" | "reject";
-export function ChangeReviewView(p: { item: ChangeItem; data: AnnualOverview; method: ChangeMethod; onMethod: (m: ChangeMethod) => void; ym: [number, number]; onMonth: (y: number, m: number) => void; newDate: string | null; onPick: (d: string) => void; note: string; onNote: (v: string) => void; busy: boolean; error: string | null; onSubmit: () => void; onBack: () => void }) {
+export function ChangeReviewView(p: { item: ChangeItem; data: AnnualOverview; ym: [number, number]; onMonth: (y: number, m: number) => void; start: string; end: string; half: ChangeHalf | null; onStart: (d: string) => void; onEnd: (d: string) => void; onHalf: (half: ChangeHalf) => void; note: string; onNote: (v: string) => void; busy: boolean; error: string | null; onSubmit: (result: ChangeResult) => void; onBack: () => void }) {
   const i = p.item;
+  const cancel = i.requestKind === "cancel";
   const weekend = i.leaveType === "weekend";
+  const birthday = i.leaveType === "birthday_half";
+  const multiple = i.leaveType === "annual" || i.leaveType.startsWith("sick") ||
+    (i.leaveType === "congrats" && (i.startOn !== i.endOn || i.newStartOn !== i.newEndOn));
   const cell = (c: { date: string }, holiday: boolean): CellView => {
-    if (i.leaveType === "birthday_half" && (holiday || isWeekend(c.date) || c.date.slice(0, 4) !== i.startOn.slice(0, 4))) return { cls: "off" };
-    if (c.date === p.newDate) return { cls: "selected", pressed: true, onClick: () => p.onPick(c.date) };
-    return { onClick: () => p.onPick(c.date) };
+    if (birthday && (holiday || isWeekend(c.date) || c.date.slice(0, 4) !== i.startOn.slice(0, 4))) return { cls: "off" };
+    const pick = () => { if (!p.busy) p.onStart(c.date); };
+    if (c.date === p.start || c.date === p.end) return { cls: "selected", pressed: true, onClick: pick };
+    return { onClick: pick };
   };
-  const label = p.method === "change" ? "날짜 변경 처리" : p.method === "cancel" ? "취소 처리" : "요청 반려";
-  const ready = p.method === "change" ? !!p.newDate : p.method === "reject" ? !!p.note.trim() : true;
+  const original = i.startOn ? rangeFull(i.startOn, i.endOn || i.startOn) : "—";
+  const period = p.start && p.end ? rangeFull(p.start, p.end) : "날짜 선택";
+  const changed = cancel ? "취소" : p.half ? period + " · " + CHANGE_HALF_LABEL[p.half] : period;
   return (
     <>
-      <Head h={i.leaveType === "birthday_half" ? "생일 반차 날짜 변경 요청" : weekend ? "지난 휴일 근무 수정 처리" : "지난 연차 수정 처리"} p="원래 기록과 요청 사유를 확인한 뒤 처리 방법을 선택하세요." onBack={p.onBack} />
+      <Head h={birthday ? "생일 반차 수정 요청" : weekend ? "지난 휴일 근무 수정 처리" : "지난 연차 수정 처리"} onBack={p.onBack} />
       <div className="grid split review">
-        <div className="stack">
-          <section className="card stack">
-            <div className="between">
-              <h2>수정 요청 내용</h2>
-              <span className="badge tint">대표 승인 대기</span>
-            </div>
-            <dl className="facts">
-              <Row k="신청자" v={who(i)} />
-              <Row k="원래 날짜" v={i.startOn ? dateFull(i.startOn) : "-"} />
-              <Row k="종류" v={KIND[i.leaveType] ?? "연차"} />
-              {weekend ? null : <Row k="사용 일수" v={fmt(i.days)} />}
-              <Row k="요청일" v={dateFull(i.requestedAt.slice(0, 10))} />
-            </dl>
-            <div className="details stack">
-              <h3>요청 사유</h3>
-              <p>{i.reason || "사유 없이 요청했습니다. 필요하면 신청자에게 직접 확인하세요."}</p>
-            </div>
-          </section>
-          <div className="notice">
-            <Icon name="mail" />
-            <div>
-              <strong>본인에게 결과 메일을 보냅니다</strong>
-              <p>변경한 날짜, 취소 결과 또는 반려 사유를 알려 줍니다.</p>
-            </div>
-          </div>
-        </div>
         <section className="card stack">
-          <h2>처리 방법</h2>
-          <fieldset className="method">
-            {(["change", "cancel", "reject"] as ChangeMethod[]).map((m) => (
-              <label key={m} className="card">
-                <input type="radio" name="method" checked={p.method === m} onChange={() => p.onMethod(m)} />
-                {m === "change" ? "날짜 바꾸기" : m === "cancel" ? "취소하기" : "요청 반려"}
-              </label>
-            ))}
-          </fieldset>
-          {p.method === "change" ? (
-            <>
-              <Calendar year={p.ym[0]} month={p.ym[1]} onMonth={p.onMonth} today={p.data.asOf} holidays={new Map(p.data.holidays.map((h) => [h.date, h.label]))} cellFor={cell} select />
-              <p className="small muted">{p.newDate ? `바꿀 날짜: ${dateFull(p.newDate)}` : "바꿀 날짜를 선택하세요."}</p>
-            </>
-          ) : null}
-          {p.method === "reject" || (p.method === "change" && i.leaveType === "birthday_half") ? (
-            <label className="stack input-label">
-              {p.method === "change" ? "처리 메모" : "반려 사유"}
-              <textarea className="field" value={p.note} onChange={(e) => p.onNote(e.target.value)} maxLength={300} />
-              {p.method === "reject" && !p.note.trim() ? <span className="small muted">반려 사유를 적어 주세요</span> : null}
-            </label>
-          ) : null}
-          {p.method === "cancel" ? <p className="small muted">취소하면 관련 연차·리프레시 내역과 일정에 반영됩니다.</p> : null}
-          {p.error ? <p className="warning small">{p.error}</p> : null}
+          <h2>수정 요청 내용</h2>
+          <dl className="facts">
+            <Row k="신청자" v={who(i)} />
+            <Row k="종류" v={KIND[i.leaveType] ?? "연차"} />
+            <Row k="원래 날짜 → 바꿀 날짜" v={original + " → " + changed} />
+            {!weekend ? <Row k="기존 사용 일수" v={fmt(i.days)} /> : null}
+            <Row k="요청일" v={dateFull(i.requestedAt.slice(0, 10))} />
+          </dl>
+          <div className="details stack"><h3>요청 사유</h3><p>{i.reason || "등록된 사유가 없습니다."}</p></div>
+          {!cancel ? <>
+            <Calendar year={p.ym[0]} month={p.ym[1]} onMonth={p.onMonth} today={p.data.asOf} holidays={new Map(p.data.holidays.map((h) => [h.date, h.label]))} cellFor={cell} select />
+            {multiple ? <label className="stack input-label">종료일
+              <input className="field" type="date" value={p.end} min={p.start} onChange={(e) => p.onEnd(e.target.value)} disabled={p.busy} />
+            </label> : null}
+            {canChangeHalf(i.leaveType) ? <label className="stack input-label">사용 시간
+              <select className="field" value={p.half ?? ""} onChange={(e) => p.onHalf(e.target.value as ChangeHalf)} disabled={p.busy}>
+                <option value="am">오전</option><option value="pm">오후</option>
+                {i.leaveType === "menstrual" ? <option value="full">종일</option> : null}
+              </select>
+            </label> : null}
+          </> : null}
+        </section>
+        <section className="card stack">
+          <h2>승인 또는 반려</h2>
+          <p className="small muted">처리 결과를 신청자에게 알립니다.</p>
           <div className="actions">
-            <button className="btn" type="button" disabled={!ready || p.busy} onClick={p.onSubmit}>
-              {label}
+            <button className="btn" type="button" disabled={p.busy || (!cancel && (!p.start || !p.end || p.end < p.start))} onClick={() => p.onSubmit(cancel ? "cancelled" : "changed")}>
+              {cancel ? "취소 승인" : "승인"}
             </button>
+            {!i.requestKind ? <button className="btn danger-outline" type="button" disabled={p.busy} onClick={() => p.onSubmit("cancelled")}>기록 취소 승인</button> : null}
           </div>
+          <form className="stack" onSubmit={(event) => { event.preventDefault(); if (!p.busy && p.note.trim()) p.onSubmit("rejected"); }}>
+            <label className="stack input-label">반려 사유
+              <textarea className="field" value={p.note} onChange={(e) => p.onNote(e.target.value)} maxLength={300} required disabled={p.busy} />
+            </label>
+            <div className="actions"><button className="btn alt" type="submit" disabled={p.busy || !p.note.trim()}>반려</button></div>
+          </form>
+          {p.error ? <p role="alert" className="warning small">{p.error}</p> : null}
         </section>
       </div>
     </>

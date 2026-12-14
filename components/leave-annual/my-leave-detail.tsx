@@ -3,6 +3,7 @@
 import { useSubmitLock } from "@/hooks/use-submit-lock";
 import { useState } from "react";
 import { AUTO_BIRTHDAY_REASON } from "@/lib/leave/birthday";
+import { canChangeHalf, changeHalfFor, CHANGE_HALF_LABEL, shiftChangeEnd, type ChangeHalf } from "@/lib/leave/change-request";
 import { rangeFull } from "@/lib/leave/annual";
 import { MENSTRUAL_PORTIONS, type MenstrualPortion } from "@/lib/leave/menstrual";
 import { LedgerDialog, displayDays, leaveLabel, leaveResponse } from "./ledger-ui";
@@ -50,6 +51,8 @@ export function MyLeaveDetail({ item, today, initialMode, openReport, onRefresh,
   const [mode, setMode] = useState<LeaveAction | null>(initialMode);
   const [report, setReport] = useState(openReport);
   const [reason, setReason] = useState("");
+  const [requestKind, setRequestKind] = useState<"change" | "cancel">("change");
+  const [newHalf, setNewHalf] = useState(() => changeHalfFor(item.kind, item.menstrualPortion ?? (item.days === 1 ? "full" : "am")));
   const [portion, setPortion] = useState<MenstrualPortion>(item.menstrualPortion ?? (item.days === 1 ? "full" : "am"));
   const [wantDays, setWantDays] = useState(String(item.days ?? 1));
   const [recordReason, setRecordReason] = useState(item.sick?.reason ?? item.weekend?.reason ?? "");
@@ -67,6 +70,7 @@ export function MyLeaveDetail({ item, today, initialMode, openReport, onRefresh,
   const changeRequested = item.changeRequested;
   const canRequest = item.editable && (birthday || !upcoming) && !changeRequested;
   const multipleDays = item.kind === "annual" || !!item.sick;
+  const requestRange = multipleDays || (item.kind === "congrats" && item.startOn !== item.endOn);
   const weekendUrl = "/api/leave/weekend/" + encodeURIComponent(item.id);
   const canReport = item.weekend?.status === "approved" && item.startOn <= today;
 
@@ -142,7 +146,7 @@ export function MyLeaveDetail({ item, today, initialMode, openReport, onRefresh,
       <div className="actions">
         {canEdit ? <button type="button" className="btn alt" onClick={() => { setReport(false); setStart(item.startOn); setEnd(item.endOn); setNeedsConsent(false); setConsent(false); setError(null); setMode(mode === "edit" ? null : "edit"); }} disabled={busy} aria-expanded={mode === "edit"}>수정</button> : null}
         {canCancel && !item.weekend ? <button type="button" className="btn danger-outline" onClick={() => setMode(mode === "cancel" ? null : "cancel")} disabled={busy} aria-expanded={mode === "cancel"}>취소</button> : null}
-        {canRequest ? <button type="button" className="btn" onClick={() => setMode(mode === "request" ? null : "request")} disabled={busy} aria-expanded={mode === "request"}>수정 요청</button> : null}
+        {canRequest ? <button type="button" className="btn" onClick={() => { setReport(false); setError(null); setStart(item.startOn); setEnd(item.endOn); setMode(mode === "request" ? null : "request"); }} disabled={busy} aria-expanded={mode === "request"}>수정 요청</button> : null}
       </div>
       {mode === "edit" && canEdit ? <form className="details stack" onSubmit={(event) => { event.preventDefault(); edit(); }}>
         <label className="stack input-label">{item.weekend ? "근무일" : item.kind === "congrats" && !item.birthSpouse ? "경조사일" : "시작일"}<input className="field" type="date" required min={today} value={start} onChange={(event) => { setStart(event.target.value); setNeedsConsent(false); setConsent(false); }} /></label>
@@ -163,9 +167,33 @@ export function MyLeaveDetail({ item, today, initialMode, openReport, onRefresh,
       </div> : null}
       {mode === "request" && canRequest ? <form className="details stack" onSubmit={(event) => {
         event.preventDefault();
-        if (reason.trim()) void run(() => leaveResponse("/api/leave/annual/change-request", json({ id: item.id, kind: item.kind, reason: reason.trim() })), "대표에게 수정 요청을 보냈습니다.");
+        if (reason.trim()) void run(() => leaveResponse("/api/leave/annual/change-request", json({ id: item.id, kind: item.kind, reason: reason.trim(), requestKind,
+          ...(requestKind === "change" ? { newStartOn: start, newEndOn: requestRange ? end : start, newHalf } : {}) })), "대표에게 수정 요청을 보냈습니다.");
       }}>
-        <label className="stack input-label">수정 요청 내용<textarea className="field" required maxLength={300} value={reason} onChange={(event) => setReason(event.target.value)} /></label>
+        <label className="stack input-label">요청 구분
+          <select className="field" value={requestKind} onChange={(event) => setRequestKind(event.target.value === "cancel" ? "cancel" : "change")}>
+            <option value="change">날짜 변경 요청</option><option value="cancel">취소 요청</option>
+          </select>
+        </label>
+        {requestKind === "change" ? <>
+          <label className="stack input-label">{requestRange ? "바꿀 날짜 · 시작일" : "바꿀 날짜"}
+            <input className="field" type="date" required value={start} onChange={(event) => {
+              const date = event.target.value;
+              setEnd(shiftChangeEnd(start, end, date));
+              setStart(date);
+            }} />
+          </label>
+          {requestRange ? <label className="stack input-label">바꿀 날짜 · 종료일
+            <input className="field" type="date" required min={start} value={end} onChange={(event) => setEnd(event.target.value)} />
+          </label> : null}
+          {canChangeHalf(item.kind) ? <label className="stack input-label">사용 시간
+            <select className="field" value={newHalf ?? ""} onChange={(event) => setNewHalf(event.target.value as ChangeHalf)}>
+              <option value="am">오전</option><option value="pm">오후</option>
+              {item.kind === "menstrual" ? <option value="full">종일</option> : null}
+            </select>
+          </label> : newHalf ? <p className="small muted">사용 시간 · {CHANGE_HALF_LABEL[newHalf]}</p> : null}
+        </> : null}
+        <label className="stack input-label">수정 요청 사유<textarea className="field" required maxLength={300} value={reason} onChange={(event) => setReason(event.target.value)} /></label>
         <button type="submit" className="btn" disabled={busy || !reason.trim()}>{busy ? "보내는 중" : "대표에게 보내기"}</button>
       </form> : null}
     </LedgerDialog>
