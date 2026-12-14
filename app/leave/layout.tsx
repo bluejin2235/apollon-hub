@@ -15,26 +15,24 @@ export default function LeaveLayout({ children }: { children: ReactNode }) {
   if (status === "checking") return <PortalAuthChecking />;
   const userInfoLine = profile ? formatPortalHeaderUserInfo(profile) : "- / - / -";
   // 연차대장 화면은 자체 공통 틀을 사용한다.
-  const projects = pathname === "/leave/projects";
-  const wide = projects || (pathname ?? "").startsWith("/leave/annual");
-  const Frame = projects ? "div" : "main";
+  const wide = (pathname ?? "").startsWith("/leave/annual");
   const personalHistory = pathname === "/leave/annual/history";
   const guardedLedger = pathname === "/leave/annual" || pathname === "/leave/annual/sick";
   const representativePage = pathname === "/leave/admin";
   const leaveAccess = representativePage ? canAccessLeave(profile, "production") : canAccessLeave(profile);
   return (
-    <div className={projects ? "project-portal min-h-screen bg-slate-50" : "min-h-screen bg-slate-50"}>
+    <div className="min-h-screen bg-slate-50">
       <PortalHeader userInfoLine={userInfoLine} onLogout={() => void signOutAndRedirectToLogin()} role={profile?.role} />
-      <Frame className={wide ? "pt-14" : "mx-auto max-w-5xl px-4 pb-16 pt-20 sm:px-6"}>
+      <main className={wide ? "pt-14" : "mx-auto max-w-5xl px-4 pb-16 pt-20 sm:px-6"}>
         {/* 오픈 전 미리보기: 대상이 아니면 화면 자체를 보이지 않는다 (데이터는 서버 API 가 따로 막는다) */}
-        {profile && !projects && !guardedLedger && !personalHistory && pathname !== "/leave/annual/inbox" && pathname !== "/leave/annual/rules" && !leaveAccess ? (
+        {profile && !guardedLedger && !personalHistory && pathname !== "/leave/annual/inbox" && pathname !== "/leave/annual/rules" && !leaveAccess ? (
           <div className="space-y-2">
             <p className="text-sm text-slate-500">{representativePage ? "대표만 볼 수 있는 화면입니다." : "연차대장은 준비 중입니다."}</p>
           </div>
         ) : (
           children
         )}
-      </Frame>
+      </main>
     </div>
   );
 }

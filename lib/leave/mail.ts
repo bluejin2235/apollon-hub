@@ -326,7 +326,7 @@ export async function sendProjectAddedMail(admin: SupabaseClient, authorId: stri
       const email = profile?.email?.trim();
       if (!email) continue;
       const message: LeaveMailMessage = [{ email, name: profile?.name, ceo: row.position === "대표" },
-        title, title, "", body, "/leave/projects", "프로젝트 코드 보기"];
+        title, title, "", body, "/projects", "프로젝트 코드 보기"];
       if (isLeaveMailPreview()) messages.push(message);
       else if (!(await sendLeaveMail(...message).catch(() => false))) failures++;
     }

@@ -90,7 +90,7 @@ export default function LeaveLedgerPage() {
         <Link href="/leave/annual" className="rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white">연차·반차 (새 화면)</Link>
         <LeaveApplyButton href="/leave/apply" className={applyClass} remaining={d.totalRemaining} />
         <Link href="/leave/admin" className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700">대표 관리</Link>
-        <Link href="/leave/projects" className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700">프로젝트 리스트</Link>
+        <Link href="/projects" className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700">프로젝트 리스트</Link>
         <span className="ml-auto text-xs text-slate-500">기준일 {d.asOf}</span>
       </div>
 
