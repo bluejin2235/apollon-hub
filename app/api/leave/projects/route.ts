@@ -1,9 +1,10 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { canAccessLeaveOnServer, canManageLeaveProjects, requireLeaveUser } from "@/lib/leave/access";
 import { weekendApproval, weekendProjectSv } from "@/lib/leave/weekend-approver";
 import { nameMap } from "@/lib/leave/names";
 import { isMissingLeaveColumn } from "@/lib/leave/ledger-db";
 import { nextProjectCode, projectLabel, PROJECT_TYPES } from "@/components/leave-annual/project-codes";
+import { collectLeaveMailTest, isLeaveMailPreview, sendProjectAddedMail } from "@/lib/leave/mail";
 
 export const runtime = "nodejs";
 
@@ -77,11 +78,23 @@ export async function POST(request: NextRequest) {
     p_sv: null,
     p_cd: null
   };
+  const created = (code: string) => {
+    after(async () => {
+      const send = () => sendProjectAddedMail(gate.admin, gate.user.id, { code, name, type: args.p_type });
+      try {
+        if (isLeaveMailPreview()) await collectLeaveMailTest(send);
+        else await send();
+      } catch (error) {
+        console.error("프로젝트 추가 메일 발송 실패", error);
+      }
+    });
+    return NextResponse.json({ ok: true, code }, { status: 201 });
+  };
   let useRpc = true;
   for (let attempt = 0; attempt < 4; attempt++) {
     if (useRpc) {
       const result = await gate.admin.rpc("create_leave_project", args);
-      if (!result.error) return NextResponse.json({ ok: true, code: result.data }, { status: 201 });
+      if (!result.error) return created(result.data);
       const { code: errorCode } = result.error;
       useRpc = !isMissingFunction(result.error, "create_leave_project");
       if (useRpc) {
@@ -102,7 +115,7 @@ export async function POST(request: NextRequest) {
       code, name: args.p_name, type: args.p_type, status: args.p_status, note: args.p_note,
       sv_user_id: args.p_sv, cd_user_id: args.p_cd, sort_no: (order.data?.sort_no ?? 0) + 1
     });
-    if (!error) return NextResponse.json({ ok: true, code }, { status: 201 });
+    if (!error) return created(code);
     if (error.code === "23505") continue;
     return NextResponse.json({ error: "프로젝트를 저장하지 못했습니다." }, { status: 500 });
   }

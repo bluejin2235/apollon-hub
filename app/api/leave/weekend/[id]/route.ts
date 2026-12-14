@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { canManageLeaveProjects, isLeaveCeo, requireLeaveUser } from "@/lib/leave/access";
+import { isLeaveCeo, requireLeaveUser } from "@/lib/leave/access";
 import { changeWeekend } from "@/lib/leave/weekend-edit";
 import { getCalendarSink } from "@/lib/leave/notion-sink";
 import { isMissingLeaveColumn, kstToday } from "@/lib/leave/ledger-db";
@@ -35,7 +35,7 @@ export async function POST(request: NextRequest, ctx: Ctx) {
   const now = new Date().toISOString();
   const note = typeof body.note === "string" ? body.note.trim().slice(0, 300) || null : null;
   const mailRow = { ...w, id, user_id: String(w.user_id), work_on: String(w.work_on), project: (w.project as string | null) ?? null, sv_id: (w.sv_id as string | null) ?? null };
-  const isCeo = review ? await canManageLeaveProjects(admin, gate.user) : await isLeaveCeo(admin, gate.user);
+  const isCeo = await isLeaveCeo(admin, gate.user);
   const approval = review ? (await loadWeekendApprovals(admin, [w])).get(String(w.id)) : undefined;
   if (review && (!approval || !canReviewWeekend(approval, me, isCeo) ||
       (pre ? approval.stage !== "pre" : first ? approval.stage !== "first" : approval.stage !== "final"))) {
@@ -57,7 +57,7 @@ export async function POST(request: NextRequest, ctx: Ctx) {
     if (error) return NextResponse.json({ error: "저장하지 못했습니다." }, { status: 500 });
     if (!decided) return NextResponse.json({ error: "이미 처리된 신청입니다." }, { status: 409 });
     if (await claimMail(admin, `wk:${id}:${approved ? "approve" : "reject"}`)) {
-      await sendWeekendDecisionMail(admin, mailRow, approved, approved ? null : note).catch(() => undefined);
+      await sendWeekendDecisionMail(admin, mailRow, approved, approved ? null : note, me).catch(() => undefined);
     }
     return NextResponse.json({ ok: true, status });
   }
@@ -128,7 +128,10 @@ export async function POST(request: NextRequest, ctx: Ctx) {
       }
     }
     if (await claimMail(admin, `wk:${id}:done`)) await sendWeekendReportResultMail(admin, { ...mailRow, hours: reportedHours, recognized_hours: recognizedHours, refresh_days: refreshDays, expires_on: expiresOn }, true, null).catch(() => undefined);
-    return NextResponse.json({ ok: true, status: "done", recognizedHours, refreshDays, expiresOn, notion });
+    return NextResponse.json({
+      ok: true, status: "done", recognizedHours, refreshDays, expiresOn, notion,
+      ...(approval?.firstApprovalMissing ? { warning: "1차 승인 기록 없음" } : {})
+    });
   }
   if (action === "cancel" || action === "edit") return changeWeekend(admin, me, isCeo, id, body, action === "cancel");
   if (w.user_id !== me) return NextResponse.json({ error: "본인 신청만 처리할 수 있습니다" }, { status: 403 });

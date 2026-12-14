@@ -172,6 +172,8 @@ function Wizard({ editId, weekend }: { editId: string | null; weekend: boolean }
   const minusDays = serverMinus || (!!calc && calc.days !== null && accLeft === null && cost > before ? Math.round((cost - before) * 100) / 100 : 0);
 
   function pickKind(k: AnnualKind) {
+    setServerMinus(0);
+    setAgreed(false);
     setKind(k);
     if (!editId) {
       setStart(null);
@@ -183,6 +185,7 @@ function Wizard({ editId, weekend }: { editId: string | null; weekend: boolean }
     setStep(left !== null && left < 0.5 ? "blocked" : "date");
   }
   function pickDate(d: string) {
+    setServerMinus(0);
     setAgreed(false);
     if (kind !== "annual" || anchor === null) {
       setStart(d);
@@ -355,7 +358,7 @@ function Wizard({ editId, weekend }: { editId: string | null; weekend: boolean }
   if (step === "short" && start && endEff) return <>
       <ProcessCard kind={kind === "annual" ? "annual" : "half"} />
       <ShortView kind={kind} startOn={start} endOn={endEff} cost={cost} left={Math.min(before, accLeft ?? before)} />
-      <ApplicationFooter onBack={() => { setStart(null); setEnd(null); setAnchor(null); setStep("date"); }} onReset={chooseAgain} />
+      <ApplicationFooter onBack={() => { setStart(null); setEnd(null); setAnchor(null); setServerMinus(0); setAgreed(false); setStep("date"); }} onReset={chooseAgain} />
     </>;
   if (step === "kind") return <KindView onBack={() => router.push(editId ? "/leave/annual/history" : "/leave/annual")} onWeekend={enterWeekend} onMenstrual={menstrualToday ? () => setStep("menstrual") : undefined} onSick={() => { setError(null); setSStart(null); setSEnd(null); setSReason(""); setSPhase("start"); setYm(null); setStep("sform"); }} onPick={pickKind} onCongrats={() => { setError(null); setCRow(null); setStep("cpick"); }} editing={!!editId} />;
   if (step === "blocked" && hire) {

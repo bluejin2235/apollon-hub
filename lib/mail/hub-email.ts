@@ -93,7 +93,7 @@ type HubEmailShellParams = {
   bodyHtml: string;
   headerBg?: string;
   headerLabel?: string;
-  cta?: { href: string; label: string };
+  cta?: { href: string; label: string; showAddress?: boolean };
 };
 
 export function buildReactionEmailBody(params: {
@@ -131,7 +131,12 @@ export function buildHubEmailShell(params: HubEmailShellParams): string {
 
   const ctaHtml = params.cta
     ? `<div style="text-align: center; margin-top: 24px;">
-      <a href="${params.cta.href}" style="display: inline-block; background: ${headerBg}; color: #ffffff; font-size: 14px; font-weight: 500; padding: 12px 32px; border-radius: 8px; text-decoration: none; letter-spacing: 0.02em;">${escapeHtml(params.cta.label)}</a>
+      <table role="presentation" align="center" border="0" cellpadding="0" cellspacing="0" style="margin: 0 auto;">
+        <tr><td align="center" bgcolor="${headerBg}" style="background: ${headerBg}; border-radius: 8px; mso-padding-alt: 12px 32px;">
+          <a href="${escapeHtml(params.cta.href)}" style="display: inline-block; color: #ffffff; font-size: 14px; font-weight: 500; padding: 12px 32px; mso-padding-alt: 0; text-decoration: none;">${escapeHtml(params.cta.label)}</a>
+        </td></tr>
+      </table>
+      ${params.cta.showAddress ? `<p style="margin: 12px 0 0; font-size: 12px; color: #5A5353; overflow-wrap: anywhere;">${escapeHtml(params.cta.href)}</p>` : ""}
     </div>`
     : "";
 

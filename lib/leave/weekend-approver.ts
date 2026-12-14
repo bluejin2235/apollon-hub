@@ -13,19 +13,20 @@ export function weekendApproval(row: WeekendRecord, projectSvId: string | null, 
   // 컬럼이 없는 데이터베이스에서는 대표이사가 기존 방식으로 보고를 처리한다.
   const hasFirstReview = Object.hasOwn(row, "report_first_approved_at");
   // 사전 승인 당시 기록된 담당자가 보고의 1차 승인자다.
-  const firstApprover = hasFirstReview && typeof row.leader_approved_by === "string" && row.leader_approved_by !== row.user_id
+  const firstApprover = typeof row.leader_approved_by === "string" && row.leader_approved_by !== row.user_id
     ? row.leader_approved_by : null;
   const stage = row.status === "requested" ? "pre" : row.status === "reported"
-    ? firstApprover && !row.report_first_approved_at ? "first" : "final"
+    ? hasFirstReview && firstApprover && !row.report_first_approved_at ? "first" : "final"
     : null;
   const approverId = stage === "pre" ? preApprover : stage === "first" ? firstApprover : null;
   const approverName = approverId ? names.get(approverId) || "프로젝트 에스브이" : "대표이사";
   const stageLabel = stage === "pre" ? "사전 승인 대기" : stage === "first" ? "1차 승인 대기" : stage === "final" ? "최종 승인 대기" : null;
-  return { stage, stageLabel, approverId, approverName, projectSvId, hasFirstReview };
+  const firstApprovalMissing = stage === "final" && !hasFirstReview && !!firstApprover;
+  return { stage, stageLabel, approverId, approverName, projectSvId, hasFirstReview, firstApprovalMissing };
 }
 
 export function canReviewWeekend(approval: ReturnType<typeof weekendApproval>, userId: string, ceo: boolean) {
-  return !!approval.stage && (approval.approverId ? approval.approverId === userId : ceo);
+  return !!approval.stage && (ceo || (approval.approverId === userId && approval.projectSvId === userId));
 }
 
 export async function loadWeekendApprovals(admin: SupabaseClient, rows: WeekendRecord[]) {

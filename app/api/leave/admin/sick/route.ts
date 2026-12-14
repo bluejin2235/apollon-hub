@@ -3,7 +3,7 @@ import { canReadSickLedger, requireLeaveCeo, requireLeaveUser } from "@/lib/leav
 import { getCalendarSink } from "@/lib/leave/notion-sink";
 import { nameMap } from "@/lib/leave/names";
 import { certObjectExists } from "@/lib/leave/cert";
-import { sendLeaveRejectionMail } from "@/lib/leave/mail";
+import { sendLeaveRejectionMail, sendOwnLeaveStatusMail } from "@/lib/leave/mail";
 
 export const runtime = "nodejs";
 const SICK_YEAR_LIMIT = 60; // 비업무 병가 연 통합 60일 (31 인사팀 가정: 넘으면 경고만)
@@ -104,6 +104,9 @@ export async function PATCH(request: NextRequest) {
     } catch {
       notion = "failed";
     }
+  }
+  if (!r.sick_approved_at) {
+    await sendOwnLeaveStatusMail(gate.admin, String(r.user_id), id, String(r.leave_type), String(r.start_on), String(r.end_on), "최종 승인").catch(() => false);
   }
   return NextResponse.json({ ok: true, annualDays: annual, sickDays: sick, payRatio: ratio, yearSickDays: yearSick, warnLimit, notion });
 }

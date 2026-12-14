@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { leaveMailLive, sendLeaveConfirmedMail } from "./mail";
+import { leaveMailLive, sendLeaveConfirmedMail, sendOwnLeaveStatusMail } from "./mail";
 import { getCalendarSink } from "./notion-sink";
 import { kstToday, loadLedger } from "./ledger-db";
 import { LEAVE_TYPE_LABEL, type LeaveType } from "./rules";
@@ -33,14 +33,19 @@ export async function createNotionEvent(admin: SupabaseClient, targetId: string,
   }
 }
 
-/** 본인 확인 메일 (연차·반차만). 실패해도 신청은 그대로. */
+/** 확정 또는 접수 내용을 본인에게 안내한다. */
 export async function mailConfirmed(admin: SupabaseClient, targetId: string, id: string, type: LeaveType, startOn: string, endOn: string, days: number, edited: boolean, notion: "created" | "skipped" | "failed", minus = false): Promise<void> {
   if (!leaveMailLive()) return;
-  if (!(type === "annual" || type === "half_am" || type === "half_pm")) return;
   try {
+    if (type === "congrats" || type === "sick_work" || type === "sick_other") {
+      const subject = type === "congrats" ? "확정" : "접수";
+      await sendOwnLeaveStatusMail(admin, targetId, id, type, startOn, endOn, `${edited ? "수정" : "신청"} ${subject}`);
+      return;
+    }
+    if (!(type === "annual" || type === "half_am" || type === "half_pm")) return;
     const ledger = await loadLedger(admin, targetId, kstToday()).catch(() => null);
     const remainingAfter = ledger?.totalRemaining ?? 0;
-    await sendLeaveConfirmedMail(admin, targetId, { id, type, startOn, endOn, days, remainingAfter, edited, notion, minusDays: minus && remainingAfter < 0 ? Math.round(-remainingAfter * 100) / 100 : 0 });
+    await sendLeaveConfirmedMail(admin, targetId, { id, type, startOn, endOn, days, remainingAfter, edited, notion, approvedNegative: minus && !edited, minusDays: minus && remainingAfter < 0 ? Math.round(-remainingAfter * 100) / 100 : 0 });
   } catch {
     /* 메일 실패는 신청을 막지 않는다 */
   }

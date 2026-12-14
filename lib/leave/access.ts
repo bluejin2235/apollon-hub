@@ -44,7 +44,7 @@ export async function requireLeaveUser(
   if (scope === "projects" && !(await isProjectStaff(admin, user.id))) {
     return { error: NextResponse.json({ error: "프로젝트에 접근할 권한이 없습니다." }, { status: 403 }) };
   }
-  if (scope === "weekend-review" && (user.is_anonymous || !(await canManageLeaveProjects(admin, user)) && !(await isWeekendProjectSv(admin, user.id)))) {
+  if (scope === "weekend-review" && (user.is_anonymous || !(await isLeaveCeo(admin, user)) && !(await isWeekendProjectSv(admin, user.id)))) {
     return { error: NextResponse.json({ error: "승인함을 사용할 권한이 없습니다." }, { status: 403 }) };
   }
   if (!allowed && !(await isSickLedgerReader(admin, user))) {

@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { NextRequest, NextResponse } from "next/server";
-import { canReviewWeekend, loadWeekendApprovals, weekendApproval, weekendProjectSv } from "@/lib/leave/weekend-approver";
+import { loadWeekendApprovals, weekendApproval, weekendProjectSv } from "@/lib/leave/weekend-approver";
 import { canManageLeaveProjects, isLeaveCeo, requireLeaveUser } from "@/lib/leave/access";
 import { projectLabel } from "@/components/leave-annual/project-codes";
 import { changeRequestUnavailable, loadOwnChangeResults } from "@/lib/leave/edit";
@@ -66,7 +66,11 @@ export async function GET(request: NextRequest) {
     : { data: [] as Record<string, unknown>[], error: null };
   if (mine.error || forApproval.error) return NextResponse.json({ error: "근무 기록을 불러오지 못했습니다." }, { status: 500 });
   const approvals = await loadWeekendApprovals(gate.admin, forApproval.data ?? []);
-  const actionable = (forApproval.data ?? []).filter((row) => canReviewWeekend(approvals.get(String(row.id))!, gate.user.id, true));
+  // 기존 신청 화면은 사전 승인과 최종 승인만 지원한다.
+  const actionable = (forApproval.data ?? []).filter((row) => {
+    const stage = approvals.get(String(row.id))?.stage;
+    return stage === "pre" || stage === "final";
+  });
   return NextResponse.json({ mine: await withProject(gate.admin, mine.data ?? [], true), forApproval: await withProject(gate.admin, actionable), svCandidates });
 }
 

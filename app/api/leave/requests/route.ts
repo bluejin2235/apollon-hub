@@ -1,6 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { leaveMailLive } from "@/lib/leave/mail";
+import { leaveMailLive, notifyNegativeRequest, sendOwnLeaveStatusMail } from "@/lib/leave/mail";
 import { createNotionEvent, mailConfirmed } from "@/lib/leave/request-confirmation";
 import { isMenstrualDateAllowed, isMenstrualPortion, MENSTRUAL_DATE_RANGE, MENSTRUAL_LIMIT } from "@/lib/leave/menstrual";
 import { LEAVE_PAGE_SIZE, leaveYearPage } from "@/lib/leave/annual";
@@ -81,6 +81,7 @@ async function confirmMenstrual(admin: SupabaseClient, userId: string, body: Rec
     return NextResponse.json(monthly ? { error: MENSTRUAL_LIMIT, code: "menstrual_limit" } : { error: "같은 날짜에 이미 신청한 일정이 있습니다." }, { status: 409 });
   }
   if (error || !data) return NextResponse.json({ error: "신청을 저장하지 못했습니다." }, { status: 500 });
+  after(() => sendOwnLeaveStatusMail(admin, userId, String(data.id), "menstrual", date, date, "신청 확정").then(() => undefined).catch(() => undefined));
   return NextResponse.json({ id: data.id, status: "confirmed", days, mail: "off" });
 }
 
@@ -307,7 +308,10 @@ export async function POST(request: NextRequest) {
   if (error?.code === "P4091") return NextResponse.json({ error: error.message }, { status: 409 });
   if (error?.code === "P4092") return NextResponse.json({ error: error.message }, { status: 400 });
   if (error || !row) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
-  if (warnNegative) return NextResponse.json({ ok: true, id: row.id, status: "requested", days, startOn, endOn, warnNegative, notion: "skipped", mail: "off" });
+  if (warnNegative) {
+    after(() => notifyNegativeRequest(gate.admin, targetId, String(row.id), type, startOn, endOn).catch(() => undefined));
+    return NextResponse.json({ ok: true, id: row.id, status: "requested", days, startOn, endOn, warnNegative, notion: "skipped", mail: "off" });
+  }
   const birthRule = congratsKind === "birth_spouse" ? congratsRow(congratsKind) : undefined;
   if (birthRule && eventOn) {
     const { data: used, error: usageError } = await birthUsage(gate.admin, targetId, eventOn);
@@ -467,6 +471,9 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ error: "연차 잔여를 확인하지 못했습니다." }, { status: 500 });
     }
   }
+  if (!ceo && deducts && cur.status === "confirmed" && warnNegative) return NextResponse.json({
+    error: "잔여 연차가 부족해 수정할 수 없습니다. 기존 휴가를 취소한 뒤 새로 신청해 주세요. 마이너스 연차는 대표 승인이 필요합니다."
+  }, { status: 409 });
   if (warnNegative && body.negativeConsent !== true) return NextResponse.json({
     error: "초과 사용 일수의 급여 공제에 동의해 주세요.", code: "negative_consent_required", negativeDays
   }, { status: 400 });

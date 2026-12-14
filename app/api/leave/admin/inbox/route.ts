@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { canReviewWeekend, loadWeekendApprovals } from "@/lib/leave/weekend-approver";
-import { canManageLeaveProjects, requireLeaveCeo, requireLeaveUser } from "@/lib/leave/access";
+import { canManageLeaveProjects, isLeaveCeo, requireLeaveCeo, requireLeaveUser } from "@/lib/leave/access";
 import { isMissingLeaveColumn, kstToday, loadLeaveProjectLabels } from "@/lib/leave/ledger-db";
 import { changeRequestUnavailable } from "@/lib/leave/edit";
 import { accumulatedSickDays, exceedsSickYearLimit, loadSickYear } from "@/lib/leave/sick-limit";
@@ -22,6 +22,7 @@ export async function GET(request: NextRequest) {
   if ("error" in gate) return gate.error;
   const a = gate.admin;
   const ceo = await canManageLeaveProjects(a, gate.user);
+  const weekendCeo = ceo || await isLeaveCeo(a, gate.user);
   const forbidden = () => NextResponse.json({ error: "이 항목을 볼 권한이 없습니다." }, { status: 403 });
   const id = request.nextUrl.searchParams.get("id");
   if (id) {
@@ -63,10 +64,10 @@ export async function GET(request: NextRequest) {
         .select("*")
         .eq("id", id).maybeSingle();
       if (error) return failed();
-      if (!row) return ceo ? empty() : forbidden();
+      if (!row) return weekendCeo ? empty() : forbidden();
       const approval = (await loadWeekendApprovals(a, [row])).get(String(row.id))!;
       const report = tab === "weekendReport";
-      if (!ceo && (!canReviewWeekend(approval, gate.user.id, false) || (report ? approval.stage !== "first" : approval.stage !== "pre"))) return forbidden();
+      if (!weekendCeo && (!canReviewWeekend(approval, gate.user.id, false) || (report ? approval.stage !== "first" : approval.stage !== "pre"))) return forbidden();
       const projectFor = await loadLeaveProjectLabels(a, [row]);
       return detail(row.user_id, {
         stageLabel: approval.stageLabel, approverName: approval.stageLabel ? approval.approverName : null,
@@ -105,7 +106,7 @@ export async function GET(request: NextRequest) {
     if (data.length < 500) break;
   }
   const approvals = await loadWeekendApprovals(a, pending);
-  const weekend = pending.filter((row) => canReviewWeekend(approvals.get(String(row.id))!, gate.user.id, ceo));
+  const weekend = pending.filter((row) => canReviewWeekend(approvals.get(String(row.id))!, gate.user.id, weekendCeo));
   const headers = { "Cache-Control": "private, no-store" };
   if (request.nextUrl.searchParams.get("scope") === "count") {
     if (!ceo) return NextResponse.json({ count: weekend.length }, { headers });

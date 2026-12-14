@@ -4,7 +4,7 @@ import { EXCLUDED_TEAM_EMAIL, escapeHtml } from "@/lib/mail/hub-email";
 import { addDays } from "./calc";
 import { fmtDays } from "./format";
 import { kstToday, loadLedger } from "./ledger-db";
-import { claimMail, hasLeaveMailSender, isLeaveMailPreview, leaveMailLive, releaseMail, sendLeaveMail, sendRefreshExpiryMail, sendWeekendReportRequest } from "./mail";
+import { ceoRecipient, claimMail, hasLeaveMailSender, isLeaveMailPreview, leaveMailLive, releaseMail, sendLeaveMail, sendRefreshExpiryMail, sendWeekendReportRequest } from "./mail";
 
 export async function runLeaveMailCron(request: NextRequest, run: (admin: SupabaseClient) => Promise<NextResponse>) {
   const cronSecret = process.env.CRON_SECRET;
@@ -65,6 +65,7 @@ export async function runSickCert(admin: SupabaseClient) {
 
   const live = leaveMailLive();
   let sent = 0;
+  const reviewer = live && data?.length ? await ceoRecipient(admin) : null;
   for (const r of data ?? []) {
     if (!live) continue;
     const { data: p } = await admin.from("profiles").select("email, name").eq("id", r.user_id as string).maybeSingle();
@@ -75,8 +76,8 @@ export async function runSickCert(admin: SupabaseClient) {
       { email, name: p?.name },
       "[연차대장] 병가 증명서를 올려 주세요",
       "병가 증명서를 올려 주세요",
-      `${escapeHtml(String(p?.name ?? ""))} 님, ${escapeHtml(String(r.start_on))}${r.end_on !== r.start_on ? ` ~ ${escapeHtml(String(r.end_on))}` : ""} 병가가 끝났습니다`,
-      `<p style="font-size:14px;line-height:1.7;color:#5A5353;margin:0;">증명서(PDF · JPG · PNG, 10MB 이하)를 올려 주세요. 본인과 대표만 열람합니다. 대표가 증명서를 확인하고 대면 상담한 뒤 최종 승인합니다.</p>`,
+      `${String(p?.name ?? "")} 님, ${String(r.start_on)}${r.end_on !== r.start_on ? ` ~ ${String(r.end_on)}` : ""} 병가가 끝났습니다`,
+      `<p style="font-size:14px;line-height:1.7;color:#5A5353;margin:0;">증명서(PDF · JPG · PNG, 10MB 이하)를 올려 주세요. 본인과 대표만 열람합니다. 최종 승인자 ${escapeHtml(reviewer?.name || "대표이사")} 님이 증명서를 확인하고 대면 상담합니다.</p>`,
       "/leave/annual/history?" + new URLSearchParams({ id: String(r.id) }),
       "증명서 올리기"
     );

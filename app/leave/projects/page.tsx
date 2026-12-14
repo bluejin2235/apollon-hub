@@ -300,6 +300,7 @@ export default function LeaveProjectsPage() {
       <dialog ref={dialog} aria-labelledby="new-project-title" onCancel={(event) => { if (busy) event.preventDefault(); }} className="calendar-dialog project-create-dialog">
         <form onSubmit={(event) => void createProject(event)} className="stack">
           <h2 id="new-project-title">프로젝트 추가</h2>
+          <p className="muted small">추가하면 전 직원에게 메일이 갑니다</p>
           <fieldset disabled={busy} className="project-form-grid">
             <label>연도
               <select aria-label="연도" className="field" value={draft.year} onChange={(e) => setDraft({ ...draft, year: e.target.value })}>
