@@ -258,7 +258,7 @@ export async function POST(request: NextRequest) {
     firstYear = !!hire && accruedMonthly(hire, startOn) !== null;
     firstYearHire = firstYear ? hire : null;
     if (hire && firstYear) {
-      const bad = await accrualViolation(gate.admin, targetId, hire, { date: startOn, endOn, days });
+      const bad = await accrualViolation(gate.admin, targetId, hire, { kind: type, date: startOn, endOn, days });
       if (bad) return NextResponse.json({ error: `입사 1년 미만은 입사일 기준 매달 1일씩 생긴 연차만 쓸 수 있습니다 (${bad.date} 기준 생긴 ${bad.accrued.toFixed(2)}일, 그날까지 사용 ${bad.used.toFixed(2)}일). 아직 안 생긴 연차는 미리 쓸 수 없습니다.`, code: "not_accrued" }, { status: 400 });
     }
   }

@@ -1,11 +1,11 @@
 import { approvalLink } from "@/lib/leave/mail-action";
 import { projectChanges, type ProjectSnapshot } from "@/lib/leave/project-fields";
 import { isActiveStaff, activeStaffFilter } from "./staff-status";
-import { isLeaveStaffId, requestDays, type LeaveType } from "./rules";
-import { CHANGE_HALF_LABEL, readChangeTarget } from "./change-request";
+import { isLeaveStaffId } from "./rules";
+import { CHANGE_HALF_LABEL, changeDays, readChangeTarget } from "./change-request";
 import { loadWeekendApprovals } from "./weekend-approver";
 import { nameMap } from "./names";
-import { kstToday, loadLedger, loadLedgerHolidays, sickAnnualDays } from "./ledger-db";
+import { firstDayAmount, kstToday, loadLedger, loadLedgerHolidays, sickAnnualDays } from "./ledger-db";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -381,6 +381,8 @@ export async function sendLeaveRejectionMail(admin: SupabaseClient, userId: stri
 }
 
 type ChangeInfo = {
+  requestedAt?: string;
+  consentDays?: number;
   orig: Record<string, unknown> | null;
   target: ReturnType<typeof readChangeTarget>;
   newHalf?: unknown;
@@ -408,8 +410,12 @@ async function changeTable(admin: SupabaseClient, owner: Person, type: string, i
   let days: number | null = cancel ? 0 : null;
   if (!cancel && next && through && type !== "weekend") {
     const holidays = await loadLedgerHolidays(admin);
-    if (!holidays.error) days = type === "menstrual" ? half === "full" ? 1 : 0.5 :
-      requestDays(newType as LeaveType, next, through, new Set(holidays.data.map(h => h.holiday_on)), { weekdaysOnly: orig?.congrats_kind === "birth_spouse" });
+    if (!holidays.error) {
+      const dates = new Set(holidays.data.map(h => h.holiday_on));
+      const item = { kind: type, startOn: start, endOn: end, days: Number(orig?.days) };
+      days = type === "menstrual" ? half === "full" ? 1 : 0.5 :
+        changeDays(item, { kind: newType, startOn: next, endOn: through }, dates, kstToday(), info.requestedAt, orig?.congrats_kind === "birth_spouse");
+    }
   }
   const originalDays = orig?.days == null ? null : Number(orig.days);
   const comparison = changeComparison([
@@ -420,12 +426,15 @@ async function changeTable(admin: SupabaseClient, owner: Person, type: string, i
   const annual = ["annual", "half_am", "half_pm"].includes(type);
   const sick = type.startsWith("sick");
   const debit = sick ? sickAnnualDays(type, days, days === originalDays && orig?.annual_days != null ? Number(orig.annual_days) : null) : days;
-  const replaceRequest = state === "승인 대기" && orig && (annual || sick) && debit != null
+  const approval = state === "승인 대기" && orig && annual && !cancel && next && through && days != null
+    ? { excludeId: String(orig.id), date: next, endOn: through, days, firstDay: firstDayAmount(newType, days) } : undefined;
+  const replaceRequest = !approval && state === "승인 대기" && orig && (annual || sick) && debit != null
     ? { id: String(orig.id), date: next ?? start, days: cancel ? 0 : debit } : undefined;
-  const ledger = orig ? await loadLedger(admin, String(orig.user_id), kstToday(), { replaceRequest }).catch(() => null) : null;
+  const ledger = orig ? await loadLedger(admin, String(orig.user_id), kstToday(), { approval, replaceRequest }).catch(() => null) : null;
+  const balances = ledger?.approval?.balances;
   return leaveTable(state, [
-    ["요청자", person(owner)], ["요청 사유", target.reason], ["처리 사유", note],
-    ["처리 뒤 남은 연차", daysText(ledger?.totalRemaining)]
+    ["요청자", person(owner)], ["급여 공제 동의", info.consentDays ? "추가 마이너스 연차 " + daysText(info.consentDays) : null], ["요청 사유", target.reason], ["처리 사유", note],
+    ["처리 뒤 남은 연차", balances?.map(b => b.year + "년 " + daysText(b.remaining)).join(" · ") ?? daysText(ledger?.totalRemaining)]
   ], comparison);
 }
 
@@ -460,7 +469,7 @@ export async function notifyCeoChangeRequest(admin: SupabaseClient, ownerName: s
   if (!weekend && original.leave_type !== type) return;
   const orig = original as Record<string, unknown>;
   const body = await changeTable(admin, { name: ownerName, dept: staff?.dept, position: staff?.position },
-    type, { orig, target }, "승인 대기");
+    type, { orig, target, requestedAt: String(row.created_at), consentDays: Number(row.negative_consent_days) }, "승인 대기");
   const title = (type === "annual" ? "연차" : KIND_MAIL[type] ?? "휴가") + (target.requestKind === "cancel" ? " 취소를 요청했습니다" : " 수정을 요청했습니다");
   await sendLeaveMail(to, "[연차대장] " + title, title, fmtMailDate(kstToday()), body, inboxPath("changes", changeId),
     "허브에서 처리", undefined, await approvalLink(admin, "change", changeId, to.id, row, orig));

@@ -1,5 +1,6 @@
 "use client";
 
+import { annualPhase } from "@/lib/leave/in-progress-edit";
 import { FOUNDATION_DAY_LABEL } from "@/lib/leave/holidays";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { forecastBalance, dateShort, fmt, type AnnualOverview, type PublicLeave } from "@/lib/leave/annual";
@@ -288,7 +289,9 @@ export function MyLeaveView({ data, reload, initialKind, initialItem }: { data: 
   const detail = items.find((item) => item.id === selected);
   const refresh = async () => { await Promise.all([load(), reload()]); };
   const renderItem = (item: TimelineItem) => {
-    const canEditDirectly = item.kind !== "birthday_half" && (originalsById.get(item.id)?.startOn ?? item.startOn) >= data.asOf;
+    const original = originalsById.get(item.id) ?? item;
+    const ongoing = annualPhase(original, data.asOf) === "ongoing";
+    const canEditDirectly = !ongoing && item.kind !== "birthday_half" && original.startOn >= data.asOf;
     const debit = year === current && item.startOn <= current + "-12-31" && item.endOn >= current + "-01-01"
       ? item.kind === "company_holiday"
         ? data.holidayDebits?.[item.startOn]
@@ -312,7 +315,7 @@ export function MyLeaveView({ data, reload, initialKind, initialItem }: { data: 
     ) : item.status === "cancelled" ? ["취소", ""] : item.status === "rejected" ? ["반려", "warn"] :
       sick ? [sick.status, sick.tone] :
       item.status === "requested" ? ["대표 승인 대기", "tint"] :
-      item.startOn >= data.asOf ? ["확정됨", "good"] : ["완료", "good"];
+      ongoing ? ["진행 중", "tint"] : item.startOn >= data.asOf ? ["확정됨", "good"] : ["완료", "good"];
     return (
       <li className="history-entry" key={item.id}>
         <TimelineDate date={item.startOn} />
@@ -366,7 +369,7 @@ export function MyLeaveView({ data, reload, initialKind, initialItem }: { data: 
           {!visible.length && source && (year === current || record) ? <p className="muted">선택한 조건의 연차 기록이 없습니다.</p> : null}
         </section>
       </div>
-      {detail ? <MyLeaveDetail key={detail.id} item={detail} today={data.asOf} initialMode={action} openReport={initialItem === detail.id} onRefresh={refresh} onClose={() => setSelected("")} /> : null}
+      {detail ? <MyLeaveDetail key={detail.id} item={detail} today={data.asOf} remaining={data.balance.remaining} holidays={new Set(data.holidays.map((h) => h.date))} initialMode={action} openReport={initialItem === detail.id} onRefresh={refresh} onClose={() => setSelected("")} /> : null}
     </>
   );
 }

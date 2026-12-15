@@ -211,7 +211,7 @@ export async function GET(request: NextRequest) {
         return { id: c.id, requestId: c.weekend_id, ...person(c.user_id), ...readChangeTarget(c), requestedAt: c.created_at, leaveType: "weekend", originalStatus: work?.status ?? "", startOn: date, endOn: date, days: 0 };
       }
       const o = origMap.get(String(c.request_id));
-      return { id: c.id, requestId: c.request_id, ...person(c.user_id), ...readChangeTarget(c), requestedAt: c.created_at, leaveType: o?.leave_type ?? "annual", originalStatus: o?.status ?? "", startOn: o?.start_on ?? "", endOn: o?.end_on ?? "", days: o?.days ?? 0, portion: o?.menstrual_portion ?? (Number(o?.days) === 1 ? "full" : "am") };
+      return { id: c.id, requestId: c.request_id, consentDays: Number(c.negative_consent_days ?? 0), ...person(c.user_id), ...readChangeTarget(c), requestedAt: c.created_at, leaveType: o?.leave_type ?? "annual", originalStatus: o?.status ?? "", startOn: o?.start_on ?? "", endOn: o?.end_on ?? "", days: o?.days ?? 0, portion: o?.menstrual_portion ?? (Number(o?.days) === 1 ? "full" : "am") };
     })
   }, { headers });
 }

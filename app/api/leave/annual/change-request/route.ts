@@ -1,3 +1,5 @@
+import { annualPhase, annualRecord, usedNotice } from "@/lib/leave/in-progress-edit";
+import { editLeave } from "@/lib/leave/request-edit";
 import { readLeaveBody } from "@/lib/leave/json-body";
 import { after, NextRequest, NextResponse } from "next/server";
 import { requireLeaveUser } from "@/lib/leave/access";
@@ -21,7 +23,8 @@ export async function POST(request: NextRequest) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: "id 형식" }, { status: 400 });
 
   const reason = typeof body.reason === "string" ? body.reason.trim().slice(0, 300) : "";
-  if (!reason) return NextResponse.json({ error: "수정 요청 사유를 적어 주세요." }, { status: 400 });
+  const preview = body.preview === true;
+  if (!preview && !reason) return NextResponse.json({ error: "수정 요청 사유를 적어 주세요." }, { status: 400 });
   const weekend = body.kind === "weekend";
   const target = weekend ? "weekend_id" : "request_id";
   const { data: cur, error: readError } = await gate.admin.from(weekend ? "leave_weekend_work" : "leave_requests")
@@ -31,7 +34,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "수정 요청할 기록을 찾지 못했습니다." }, { status: 404 });
   }
   const startOn = weekend ? cur.work_on : cur.start_on;
-  if ((weekend || cur.leave_type !== "birthday_half") && startOn >= kstToday()) return NextResponse.json({ error: "오늘 이후 기록은 내 연차에서 직접 고칠 수 있습니다." }, { status: 400 });
+  const today = kstToday();
+  const ongoing = !weekend && annualPhase(annualRecord(cur), today) === "ongoing";
+  if (!ongoing && (weekend || cur.leave_type !== "birthday_half") && startOn >= today) return NextResponse.json({ error: "오늘 이후 기록은 내 연차에서 직접 고칠 수 있습니다." }, { status: 400 });
 
   const requestKind = body.requestKind;
   if (requestKind !== undefined && requestKind !== "change" && requestKind !== "cancel") {
@@ -41,10 +46,27 @@ export async function POST(request: NextRequest) {
   const newStartOn = requestKind === "change" ? String(body.newStartOn ?? "") : null;
   const newEndOn = newStartOn ? String(body.newEndOn ?? newStartOn) : null;
   const newHalf = requestKind === "change" ? body.newHalf ?? changeHalfFor(type, cur.menstrual_portion) : null;
-  if (requestKind === "change" && (!newStartOn || !newEndOn || !validateChangeDates(type, newStartOn, newEndOn, newHalf))) {
+  let consentDays = 0;
+  if (preview && !ongoing) return NextResponse.json({ error: "진행 중인 연차만 미리 볼 수 있습니다." }, { status: 400 });
+  if (ongoing) {
+    if (requestKind !== "change") return NextResponse.json({ error: usedNotice(startOn, today) }, { status: 400 });
+    if (newHalf !== changeHalfFor(type) || (body.kind != null && body.kind !== type) || (body.leaveType != null && body.leaveType !== type)) {
+      return NextResponse.json({ error: "진행 중인 연차의 종류는 바꿀 수 없습니다." }, { status: 400 });
+    }
+    if (!newEndOn || newEndOn === cur.end_on) return NextResponse.json({ error: "끝나는 날을 변경해 주세요." }, { status: 400 });
+    const checked = await editLeave(gate.admin, gate.user, false, id, { leaveType: type, startOn: newStartOn, endOn: newEndOn }, { preview: true });
+    if (preview || !checked.ok) return checked;
+    const { negativeDays } = await checked.json();
+    if (negativeDays > 0) {
+      if (body.negativeConsent !== true || body.expectedNegativeDays !== negativeDays) return NextResponse.json({
+        code: "negative_consent_required", negativeDays, error: "초과 사용 일수의 급여 공제에 동의해 주세요."
+      }, { status: 400 });
+      consentDays = negativeDays;
+    }
+  } else if (requestKind === "change" && (!newStartOn || !newEndOn || !validateChangeDates(type, newStartOn, newEndOn, newHalf, cur.start_on < cur.end_on))) {
     return NextResponse.json({ error: "바꿀 날짜와 사용 시간을 확인해 주세요." }, { status: 400 });
   }
-  const base = { [target]: id, user_id: gate.user.id, reason };
+  const base = { [target]: id, user_id: gate.user.id, reason, ...(consentDays ? { negative_consent_days: consentDays } : {}) };
   const insert = (row: Record<string, unknown>) => gate.admin.from("leave_change_requests").insert(row).select("id").single();
   let saved = await insert(requestKind ? { ...base, request_kind: requestKind, new_start_on: newStartOn, new_end_on: newEndOn, new_half: newHalf } : base);
   if (requestKind && isMissingLeaveColumn(saved.error, ...CHANGE_DATE_COLUMNS)) {
@@ -52,6 +74,7 @@ export async function POST(request: NextRequest) {
   }
   const { data: change, error } = saved;
   if (error?.code === "23505") return NextResponse.json({ ok: true, already: true });
+  if (isMissingLeaveColumn(error, "negative_consent_days")) return NextResponse.json({ error: "공제 동의를 저장할 데이터베이스 변경이 아직 적용되지 않았습니다." }, { status: 409 });
   if (changeRequestUnavailable(error) || isMissingLeaveColumn(error, target) || isMissingLeaveColumn(error, "reason")) {
     return NextResponse.json({ error: "수정 요청에 필요한 데이터베이스 변경이 아직 적용되지 않았습니다." }, { status: 409 });
   }

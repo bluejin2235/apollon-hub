@@ -27,7 +27,7 @@ class Resend {
   emails = { send: async message => { sent.push(message); return {}; } };
 }
 const mail = loadTs("lib/leave/mail.ts", {
-  "./rules": rules, "./staff-status": staff, "./ledger-db": ledger, "./change-request": change,
+  "./rules": rules, "./staff-status": staff, "./ledger-db": { ...ledger, kstToday: () => "2026-12-15" }, "./change-request": change,
   "./names": {}, "./weekend-approver": weekend, "node:crypto": crypto, "node:async_hooks": asyncHooks,
   "@/lib/leave/mail-action": action, resend: { Resend },
   "@/lib/luna-admin/schedule": { HUB_PUBLIC_ORIGIN: "https://example.invalid" }
@@ -297,4 +297,21 @@ test("휴일 근무 처리는 객체가 아닌 본문을 승인 판정 전에 �
     const response = await route.POST({ json: async () => value }, { params: Promise.resolve({ id: "0".repeat(36) }) });
     assert.equal(response.status, 400);
   }
+});
+
+test("대표 수정 요청 메일은 원본을 제외하고 연장 후 연도별 장부 잔여를 표시한다", async t => {
+  env(t, { VERCEL_ENV: "preview", LEAVE_MAIL_ACTION_SECRET: "", RESEND_API_KEY: "합성", RESEND_FROM_EMAIL: "test@example.invalid" });
+  const original = { ...row, status: "confirmed", start_on: "2026-12-14", end_on: "2026-12-16", days: 3 };
+  const db = fakeDb({
+    leave_requests: [original],
+    leave_change_requests: [{ id: "수정", request_id: row.id, user_id: row.user_id, request_kind: "change",
+      created_at: "2026-12-15T00:00:00Z", new_start_on: original.start_on, new_end_on: "2027-01-04" }],
+    profiles: [{ id: item.actor, email: "review@example.invalid" }],
+    leave_staff: [{ user_id: item.actor, position: "대표" }, { user_id: row.user_id, hire_date: "2020-06-11" }],
+    leave_grants: [{ id: "부여", user_id: row.user_id, kind: "annual", year: 2026, granted_on: "2026-01-01", expires_on: "2026-12-31", days: 17 }]
+  });
+  const from = db.from;
+  db.from = name => { const q = from(name); q.or = () => q; return q; };
+  await mail.notifyCeoChangeRequest(db, "합성", "수정", "annual", original.start_on, original.end_on);
+  assert.match(sent.at(-1).html, /2026년 3\.00일 · 2027년 1\.00일/);
 });

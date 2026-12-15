@@ -1,3 +1,5 @@
+import { annualPhase, annualRecord, firstDayAmount, lockedEnd, ongoingEdit, usedNotice } from "./in-progress-edit";
+import { changeDays, readChangeTarget } from "./change-request";
 import { findLeaveOverlap } from "./request-overlap";
 import { loadLedgerHolidays } from "./ledger-db";
 import { NextResponse } from "next/server";
@@ -55,15 +57,15 @@ export function menstrualForbidden() {
  * 여러 날 신청은 첫날에는 1일(반차 0.5)만, 마지막 날에는 전체를 썼다고 본다 (기간 중 월차가 생기는 경우를 허용).
  * upTo: 동시 신청을 가릴 때 쓴다 — 이 신청보다 먼저 저장된 건(created_at, id 순)만 합한다.
  */
-export async function accrualViolation(admin: SupabaseClient, userId: string, hire: string, extra: { date: string; endOn: string; days: number } | null, upTo?: { createdAt: string; id: string }, exceptId?: string): Promise<{ date: string; accrued: number; used: number } | null> {
-  const { data, error } = await admin.from("leave_requests").select("id, start_on, end_on, days, created_at").eq("user_id", userId).eq("status", "confirmed").in("leave_type", ["annual", "half_am", "half_pm"]);
+export async function accrualViolation(admin: SupabaseClient, userId: string, hire: string, extra: { kind: string; date: string; endOn: string; days: number } | null, upTo?: { createdAt: string; id: string }, exceptId?: string): Promise<{ date: string; accrued: number; used: number } | null> {
+  const { data, error } = await admin.from("leave_requests").select("id, leave_type, start_on, end_on, days, created_at").eq("user_id", userId).eq("status", "confirmed").in("leave_type", ["annual", "half_am", "half_pm"]);
   if (error && exceptId) throw error;
   let rows = (data ?? []).filter((row) => row.id !== exceptId);
   if (upTo) rows = rows.filter((x) => String(x.created_at) < upTo.createdAt || (String(x.created_at) === upTo.createdAt && String(x.id) <= upTo.id));
-  const list = [...rows.map((x) => ({ date: String(x.start_on), endOn: String(x.end_on ?? x.start_on), days: Number(x.days ?? 0) })), ...(extra ? [extra] : [])].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  const list = [...rows.map((x) => ({ kind: String(x.leave_type), date: String(x.start_on), endOn: String(x.end_on ?? x.start_on), days: Number(x.days ?? 0) })), ...(extra ? [extra] : [])].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   let used = 0;
   for (const u of list) {
-    const first = Math.min(u.days, 1);
+    const first = Math.min(u.days, firstDayAmount(u.kind, u.days));
     const a1 = accruedMonthly(hire, u.date);
     if (a1 !== null && used + first > a1 + 1e-9) return { date: u.date, accrued: a1, used: used + first };
     used += u.days;
@@ -72,26 +74,46 @@ export async function accrualViolation(admin: SupabaseClient, userId: string, hi
   }
   return null;
 }
-export async function editLeave(admin: SupabaseClient, user: Pick<User, "id" | "email">, ceo: boolean, id: string, body: Record<string, unknown>, changeRequestId?: string) {
+export async function editLeave(admin: SupabaseClient, user: Pick<User, "id" | "email">, ceo: boolean, id: string, body: Record<string, unknown>, action?: string | { preview: true }) {
+  const preview = typeof action === "object";
+  const changeRequestId = typeof action === "string" ? action : undefined;
   if (body.leaveType === "weekend") return changeWeekend(admin, user.id, ceo, id, body, false);
   const { data: cur, error: readError } = await admin.from("leave_requests").select("*").eq("id", id).maybeSingle();
   if (readError) return NextResponse.json({ error: "휴가를 확인하지 못했습니다." }, { status: 500 });
   if (!cur || !activeLeaveStatus(cur.status)) return NextResponse.json({ error: "수정할 휴가를 찾지 못했습니다." }, { status: 404 });
   if (cur.leave_type === "birthday_half") return NextResponse.json({ error: "생일 반차 날짜는 내 연차에서 수정 요청을 보내고 대표가 승인하면 바뀝니다." }, { status: 403 });
   const today = kstToday();
-  if (!ceo && (cur.user_id !== user.id || cur.start_on < today)) return NextResponse.json({ error: "본인의 오늘 이후 휴가만 직접 수정할 수 있습니다." }, { status: 403 });
-  if (cur.start_on < today || changeRequestId) {
+  const original = annualRecord(cur);
+  const phase = annualPhase(original, today);
+  if (preview && (cur.user_id !== user.id || cur.status !== "confirmed" || phase !== "ongoing")) {
+    return NextResponse.json({ error: "연차 상태가 바뀌었습니다. 다시 확인해 주세요." }, { status: 409 });
+  }
+  if (!preview && !changeRequestId && (phase === "ongoing" || phase === "ended")) {
+    return NextResponse.json({ error: "시작한 연차는 수정 요청을 통해 변경해 주세요." }, { status: 403 });
+  }
+  let lockedThrough = phase === "ongoing" ? today : null;
+  let consentAt: string | null = null;
+  let consentDays = 0;
+  if (!ceo && (cur.user_id !== user.id || (!preview && cur.start_on < today))) return NextResponse.json({ error: "본인의 오늘 이후 휴가만 직접 수정할 수 있습니다." }, { status: 403 });
+  if (!preview && (cur.start_on < today || changeRequestId)) {
     if (!canRequestChange(cur.status, false)) return NextResponse.json({ error: "확정된 휴가의 요청만 처리할 수 있습니다." }, { status: 409 });
-    const query = admin.from("leave_change_requests").select("id").eq("request_id", id).eq("status", "open");
+    const query = admin.from("leave_change_requests").select("*").eq("request_id", id).eq("status", "open");
     if (changeRequestId) query.eq("id", changeRequestId);
     const pending = await query.maybeSingle();
     if (pending.error && !changeRequestUnavailable(pending.error)) return NextResponse.json({ error: "수정 요청을 확인하지 못했습니다." }, { status: 500 });
     if (!pending.data) return NextResponse.json({ error: "지난 휴가는 메시지함의 수정 요청을 통해 처리해 주세요." }, { status: 403 });
+    lockedThrough = lockedEnd(original, today, pending.data.created_at);
+    const target = readChangeTarget(pending.data);
+    if (lockedThrough && changeRequestId && pending.data.user_id === cur.user_id &&
+        target.newStartOn === body.startOn && target.newEndOn === body.endOn) {
+      consentAt = pending.data.created_at;
+      consentDays = Number(pending.data.negative_consent_days ?? 0);
+    }
   }
   const targetId = String(cur.user_id);
   const type = body.leaveType ?? cur.leave_type;
   const annualKinds = ["annual", "half_am", "half_pm"];
-  const deducts = annualKinds.includes(cur.leave_type);
+  const deducts = phase !== null;
   if (type !== cur.leave_type && !(deducts && typeof type === "string" && annualKinds.includes(type))) {
     return NextResponse.json({ error: "이 휴가의 종류는 바꿀 수 없습니다." }, { status: 400 });
   }
@@ -99,7 +121,7 @@ export async function editLeave(admin: SupabaseClient, user: Pick<User, "id" | "
   const kind = type as LeaveType | "menstrual";
   let startOn = String(body.startOn ?? cur.start_on);
   let endOn = String(body.endOn ?? startOn);
-  if (!validLeaveRange(startOn, endOn)) return NextResponse.json({ error: "실제 날짜를 입력해 주세요. 신청 기간은 400일 이하여야 합니다." }, { status: 400 });
+  if (!lockedThrough && !validLeaveRange(startOn, endOn)) return NextResponse.json({ error: "실제 날짜를 입력해 주세요. 신청 기간은 400일 이하여야 합니다." }, { status: 400 });
 
   const changes: Record<string, unknown> = {};
   let days: number | null;
@@ -147,7 +169,13 @@ export async function editLeave(admin: SupabaseClient, user: Pick<User, "id" | "
         const duration = (Date.parse(cur.end_on) - Date.parse(cur.start_on)) / 86400000;
         if (duration > 0) endOn = addDays(startOn, duration);
       }
-      days = requestDays(kind, startOn, endOn, holidays);
+      if (lockedThrough) {
+        const plan = ongoingEdit(original, lockedThrough, { kind, startOn, endOn }, holidays);
+        if (plan.days == null) return NextResponse.json({ error: plan.error }, { status: 400 });
+        days = plan.days;
+      } else if (deducts && changeRequestId) {
+        days = changeDays(original, { kind, startOn, endOn }, holidays, today);
+      } else days = requestDays(kind, startOn, endOn, holidays);
       if (kind === "sick_work" || kind === "sick_other") {
         const reason = String(body.leaveReason ?? cur.reason ?? "").trim().slice(0, 500);
         if (!reason) return NextResponse.json({ error: "병가 사유를 적어 주세요." }, { status: 400 });
@@ -162,7 +190,7 @@ export async function editLeave(admin: SupabaseClient, user: Pick<User, "id" | "
     }
   }
   if (days === null) return NextResponse.json({ error: "쉴 수 있는 평일이 없거나 날짜가 맞지 않습니다." }, { status: 400 });
-  if (!ceo && startOn < today) return NextResponse.json({ error: "변경할 시작일은 오늘 이후여야 합니다." }, { status: 403 });
+  if (!ceo && !preview && startOn < today) return NextResponse.json({ error: "변경할 시작일은 오늘 이후여야 합니다." }, { status: 403 });
   if (deducts) annualDays = days;
   const { data: dup, error: duplicateError } = await findLeaveOverlap(admin, targetId, startOn, endOn, id, holidays);
   if (duplicateError) return NextResponse.json({ error: "겹치는 휴가를 확인하지 못했습니다." }, { status: 500 });
@@ -170,6 +198,7 @@ export async function editLeave(admin: SupabaseClient, user: Pick<User, "id" | "
 
   let warnNegative = false;
   let negativeDays = 0;
+  let balances: { year: string; remaining: number }[] | undefined;
   if (annualDays !== null && annualDays > 0) {
     try {
       let hire: string | undefined;
@@ -177,35 +206,45 @@ export async function editLeave(admin: SupabaseClient, user: Pick<User, "id" | "
         const { data: staff, error } = await admin.from("leave_staff").select("hire_date").eq("user_id", targetId).maybeSingle();
         if (error) throw error;
         hire = staff?.hire_date;
-        const bad = staff?.hire_date && await accrualViolation(admin, targetId, staff.hire_date, { date: startOn, endOn, days }, undefined, id);
+        const bad = staff?.hire_date && await accrualViolation(admin, targetId, staff.hire_date, { kind, date: startOn, endOn, days }, undefined, id);
         if (bad) return NextResponse.json({ error: `입사 1년 미만은 발생한 연차만 쓸 수 있습니다 (${bad.date} 기준 ${bad.accrued}일, 사용 ${bad.used}일).`, code: "not_accrued" }, { status: 400 });
       }
       const firstYear = (date: string) => !!hire && accruedMonthly(hire, date) !== null;
       const ledger = await loadLedger(admin, targetId, today, { approval: {
-        excludeId: id, date: startOn, endOn, days: annualDays, firstYear: firstYear(startOn), singleUse: !deducts,
+        excludeId: id, date: startOn, endOn, days: annualDays, firstYear: firstYear(startOn), singleUse: !deducts, firstDay: firstDayAmount(kind, days),
         ...(cur.status === "confirmed" ? { original: {
           date: cur.start_on, endOn: cur.end_on,
           days: deducts ? Number(cur.days) : sickAnnualDays(cur.leave_type, cur.days, cur.annual_days),
-          firstYear: firstYear(cur.start_on), singleUse: !deducts
+          firstYear: firstYear(cur.start_on), singleUse: !deducts, firstDay: firstDayAmount(original.kind, original.days)
         } } : {})
       } });
       if (!ledger?.approval) throw new Error("연차 잔여 확인 불가");
+      balances = ledger.approval.balances;
       negativeDays = ledger.approval.negativeDays;
       warnNegative = negativeDays > 0;
+      if (lockedThrough && warnNegative && firstYear(startOn)) return NextResponse.json({ error: "입사 1년 미만은 마이너스 연차를 신청할 수 없습니다." }, { status: 400 });
     } catch {
       return NextResponse.json({ error: "연차 잔여를 확인하지 못했습니다." }, { status: 500 });
     }
   }
-  if (cur.status === "confirmed" && warnNegative) return NextResponse.json({
+  if (preview) return NextResponse.json({ days, negativeDays, balances });
+  if (warnNegative && lockedThrough && changeRequestId) {
+    if (!consentAt || !(consentDays >= negativeDays)) return NextResponse.json({
+      error: "변경할 날짜와 초과 일수에 대한 공제 동의가 필요합니다. 반려 후 다시 요청해 주세요."
+    }, { status: 409 });
+    changes.negative_consent_at = consentAt;
+    changes.decided_by = user.id;
+    changes.decided_at = new Date().toISOString();
+  } else if (cur.status === "confirmed" && warnNegative) return NextResponse.json({
     error: "잔여 연차가 부족해 수정할 수 없습니다. 기존 휴가를 취소한 뒤 새로 신청해 주세요. 마이너스 연차는 대표 승인이 필요합니다."
   }, { status: 409 });
-  if (warnNegative && (ceo && (changeRequestId || targetId !== user.id))) return NextResponse.json({
+  else if (warnNegative && (ceo && (changeRequestId || targetId !== user.id))) return NextResponse.json({
     error: "공제 동의가 필요합니다. 직원이 기존 휴가를 취소한 뒤 새로 신청해 주세요.", code: "negative_consent_required", negativeDays
   }, { status: 409 });
-  if (warnNegative && body.negativeConsent !== true) return NextResponse.json({
+  else if (warnNegative && body.negativeConsent !== true) return NextResponse.json({
     error: "초과 사용 일수의 급여 공제에 동의해 주세요.", code: "negative_consent_required", negativeDays
   }, { status: 400 });
-  if (warnNegative) changes.negative_consent_at = new Date().toISOString();
+  else if (warnNegative) changes.negative_consent_at = new Date().toISOString();
 
   const { data: updated, error } = await admin.from("leave_requests")
     .update({ ...changes, leave_type: kind, start_on: startOn, end_on: endOn, days })
@@ -237,11 +276,15 @@ export async function editLeave(admin: SupabaseClient, user: Pick<User, "id" | "
 
 export async function cancelLeave(admin: SupabaseClient, user: Pick<User, "id">, ceo: boolean, id: string, changeRequestId?: string) {
   const today = kstToday();
-  const { data: cur, error } = await admin.from("leave_requests").select("status, start_on, user_id, notion_page_id, leave_type").eq("id", id).maybeSingle();
+  const { data: cur, error } = await admin.from("leave_requests").select("status, start_on, end_on, days, user_id, notion_page_id, leave_type").eq("id", id).maybeSingle();
   if (error) return NextResponse.json({ error: "휴가를 확인하지 못했습니다." }, { status: 500 });
   if (!cur && ceo && !changeRequestId) return changeWeekend(admin, user.id, ceo, id, {}, true);
   if (!cur || !activeLeaveStatus(cur.status)) return NextResponse.json({ error: "취소할 휴가를 찾지 못했습니다." }, { status: 404 });
   if (cur.leave_type === "birthday_half") return NextResponse.json({ error: "생일 반차는 직접 취소할 수 없습니다." }, { status: 403 });
+  const phase = annualPhase(annualRecord(cur), today);
+  if (phase === "ongoing" || (phase === "ended" && !changeRequestId)) return NextResponse.json({
+    error: phase === "ongoing" ? usedNotice(cur.start_on, today) : "지난 연차는 수정 요청으로만 취소할 수 있습니다."
+  }, { status: 403 });
   if (!ceo && (cur.user_id !== user.id || cur.start_on < today)) return NextResponse.json({ error: "본인의 오늘 이후 휴가만 직접 취소할 수 있습니다." }, { status: 403 });
   if (cur.start_on < today || changeRequestId) {
     if (!canRequestChange(cur.status, false)) return NextResponse.json({ error: "확정된 휴가의 요청만 처리할 수 있습니다." }, { status: 409 });

@@ -10,7 +10,8 @@ import { refreshDaysForHours } from "@/lib/leave/calc";
 import { WEEKEND_RECOGNITION_NOTICE } from "./weekend-views";
 import { Calendar, Icon, Mark, type CellView } from "./base";
 import { canRequestChange } from "@/lib/leave/edit";
-import { canChangeHalf, CHANGE_HALF_LABEL, type ChangeHalf, type ChangeResult, type ChangeTarget } from "@/lib/leave/change-request";
+import { lockedEnd } from "@/lib/leave/in-progress-edit";
+import { extendedHalf, canChangeHalf, CHANGE_HALF_LABEL, type ChangeHalf, type ChangeResult, type ChangeTarget } from "@/lib/leave/change-request";
 import { dateFull, fmt, type AnnualOverview } from "@/lib/leave/annual";
 
 const md = (d: string) => `${+d.slice(5, 7)}월 ${+d.slice(8, 10)}일`;
@@ -25,7 +26,7 @@ export type SickItem = CongratsItem & { leaveType: string; hasCert: boolean; ove
 type WeekendStage = { stage?: "pre" | "first" | "final"; stageLabel?: string; approverName?: string; combinedReview?: boolean };
 export type WeekendReqItem = Person & WeekendStage & { id: string; workOn: string; project: string; reason: string };
 export type WeekendRepItem = Person & WeekendStage & { id: string; workOn: string; project: string; hours: number | null; note: string; workPlace?: string | null; refreshDays: number | null; expiresOn: string | null };
-export type ChangeItem = Person & { id: string; requestId: string; originalStatus: string; reason: string; requestedAt: string; leaveType: string; startOn: string; endOn: string; days: number; portion?: ChangeHalf } & ChangeTarget;
+export type ChangeItem = Person & { consentDays?: number; id: string; requestId: string; originalStatus: string; reason: string; requestedAt: string; leaveType: string; startOn: string; endOn: string; days: number; portion?: ChangeHalf } & ChangeTarget;
 export type InboxData = { negative: NegativeItem[]; birthday: BirthdayItem[]; sick: SickItem[]; congrats: CongratsItem[]; weekendRequest: WeekendReqItem[]; weekendReport: WeekendRepItem[]; changes: ChangeItem[] };
 export const WEEKEND_TABS = ["weekendRequest", "weekendReport"] as const;
 export type InboxTab = Exclude<keyof InboxData, "congrats">;
@@ -322,7 +323,8 @@ export function ChangeReviewView(p: { item: ChangeItem; data: AnnualOverview; ym
   const weekend = i.leaveType === "weekend";
   const eligible = canRequestChange(i.originalStatus, weekend);
   const birthday = i.leaveType === "birthday_half";
-  const multiple = i.leaveType === "annual" || i.leaveType.startsWith("sick") ||
+  const locked = lockedEnd({ ...i, kind: i.leaveType }, p.data.asOf, i.requestedAt);
+  const multiple = !!locked || extendedHalf(i.leaveType, i.startOn, i.endOn) || i.leaveType === "annual" || i.leaveType.startsWith("sick") ||
     (i.leaveType === "congrats" && (i.startOn !== i.endOn || i.newStartOn !== i.newEndOn));
   const cell = (c: { date: string }, holiday: boolean): CellView => {
     if (birthday && (holiday || isWeekend(c.date) || c.date.slice(0, 4) !== i.startOn.slice(0, 4))) return { cls: "off" };
@@ -345,15 +347,17 @@ export function ChangeReviewView(p: { item: ChangeItem; data: AnnualOverview; ym
             <Row k="종류" v={KIND[i.leaveType] ?? "연차"} />
             <div className="change-dates"><dt>변경</dt><dd>{original + " → " + changed}</dd></div>
             {!weekend ? <Row k="기존 사용 일수" v={fmt(i.days)} /> : null}
+            {i.consentDays ? <Row k="급여 공제 동의" v={"추가 마이너스 연차 " + fmt(i.consentDays)} /> : null}
             <Row k="요청일" v={dateFull(i.requestedAt.slice(0, 10))} />
           </dl>
           <div className="details stack"><h3>요청 사유</h3><p>{i.reason || "등록된 사유가 없습니다."}</p></div>
           {!cancel ? <>
-            <Calendar year={p.ym[0]} month={p.ym[1]} onMonth={p.onMonth} today={p.data.asOf} holidays={new Map(p.data.holidays.map((h) => [h.date, h.label]))} cellFor={cell} select />
+            {locked ? <p className="notice">시작일과 종류는 고정됩니다. {dateFull(locked)}부터 종료일을 선택할 수 있습니다.</p> :
+              <Calendar year={p.ym[0]} month={p.ym[1]} onMonth={p.onMonth} today={p.data.asOf} holidays={new Map(p.data.holidays.map((h) => [h.date, h.label]))} cellFor={cell} select />}
             {multiple ? <label className="stack input-label">종료일
-              <input className="field" type="date" value={p.end} min={p.start} onChange={(e) => p.onEnd(e.target.value)} disabled={p.busy} />
+              <input className="field" type="date" value={p.end} min={locked || p.start} onChange={(e) => p.onEnd(e.target.value)} disabled={p.busy} />
             </label> : null}
-            {canChangeHalf(i.leaveType) ? <label className="stack input-label">사용 시간
+            {!locked && canChangeHalf(i.leaveType) ? <label className="stack input-label">사용 시간
               <select className="field" value={p.half ?? ""} onChange={(e) => p.onHalf(e.target.value as ChangeHalf)} disabled={p.busy}>
                 <option value="am">오전</option><option value="pm">오후</option>
                 {i.leaveType === "menstrual" ? <option value="full">종일</option> : null}

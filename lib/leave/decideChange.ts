@@ -2,7 +2,8 @@ import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 import { matchesApproval } from "./mail-action";
 import { findLeaveOverlap } from "@/lib/leave/request-overlap";
-import { loadLedgerHolidays } from "@/lib/leave/ledger-db";
+import { annualRecord, lockedEnd } from "./in-progress-edit";
+import { kstToday, loadLedgerHolidays } from "@/lib/leave/ledger-db";
 import { isLeaveMailPreview, sendChangeResultMail } from "@/lib/leave/mail";
 import { canRequestChange } from "@/lib/leave/edit";
 import { changeWeekend } from "@/lib/leave/weekend-edit";
@@ -44,7 +45,11 @@ export async function decideChange(gate: { admin: SupabaseClient; user: User }, 
   const newEndOn = String(b.newEndOn ?? (newStartOn === target.newStartOn ? target.newEndOn : null)
     ?? shiftChangeEnd(target.newStartOn ?? orig?.start_on, target.newEndOn ?? orig?.end_on, newStartOn));
   const newHalf = b.newHalf ?? target.newHalf ?? originalHalf;
-  if (result === "changed" && !validateChangeDates(type, newStartOn, newEndOn, newHalf)) {
+  const locked = !cur.weekend_id && orig && lockedEnd(annualRecord(orig), kstToday(), cur.created_at);
+  // 첫날의 반차 시간은 고정하고 이후 근무일은 종일로 계산한다.
+  const dateType = locked && type.startsWith("half_") ? "annual" : type;
+  if (result === "changed" && (locked && newHalf !== originalHalf ||
+      !validateChangeDates(dateType, newStartOn, newEndOn, dateType === type ? newHalf : null, orig?.start_on < orig?.end_on))) {
     return NextResponse.json({ error: "바꿀 날짜와 사용 시간을 확인해 주세요." }, { status: 400 });
   }
   const halfType = type === "half_am" || type === "half_pm" ? newHalf === "am" ? "half_am" : "half_pm" : type;
@@ -121,7 +126,7 @@ export async function decideChange(gate: { admin: SupabaseClient; user: User }, 
     if (error) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
     if (!done || done.length === 0) return NextResponse.json({ error: "다른 처리자가 요청을 먼저 처리했습니다. 메시지함을 다시 확인해 주세요." }, { status: 409 });
     completed = true;
-    const mailSent = await sendChangeResultMail(gate.admin, String(cur.user_id), String(cur.weekend_id ?? cur.request_id), String(orig?.work_on ?? orig?.start_on ?? ""), result as ChangeResult, newStartOn || null, appliedEndOn || null, note, type, { orig, target, newHalf }).catch(() => false);
+    const mailSent = await sendChangeResultMail(gate.admin, String(cur.user_id), String(cur.weekend_id ?? cur.request_id), String(orig?.work_on ?? orig?.start_on ?? ""), result as ChangeResult, newStartOn || null, appliedEndOn || null, note, type, { orig, target, newHalf, requestedAt: cur.created_at }).catch(() => false);
     return NextResponse.json({ ok: true, mailPreview: isLeaveMailPreview(), mailSent });
   } finally {
     if (!completed) await gate.admin.from("leave_change_requests").update({ handled_at: null })

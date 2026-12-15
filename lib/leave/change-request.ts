@@ -1,6 +1,7 @@
 import { addDays } from "./calc";
 import { validLeaveDate } from "./edit";
-import { validLeaveRange } from "./rules";
+import { firstDayAmount, lockedEnd, ongoingEdit } from "./in-progress-edit";
+import { isLeaveOffDay, validLeaveRange, requestDays, type LeaveType } from "./rules";
 
 export type ChangeResult = "changed" | "cancelled" | "rejected";
 export type ChangeHalf = "am" | "pm" | "full";
@@ -25,9 +26,13 @@ export function canChangeHalf(type: string) {
   return type === "half_am" || type === "half_pm" || type === "menstrual";
 }
 
-export function validateChangeDates(type: string, start: string, end: string, half: unknown) {
+export function extendedHalf(kind: string, start: string, end: string) {
+  return (kind === "half_am" || kind === "half_pm") && start < end;
+}
+
+export function validateChangeDates(type: string, start: string, end: string, half: unknown, allowRange = false) {
   return validLeaveRange(start, end) &&
-    (!(type === "weekend" || changeHalfFor(type)) || start === end) &&
+    (!(type === "weekend" || changeHalfFor(type)) || start === end || (allowRange && extendedHalf(type, start, end))) &&
     (half == null || (canChangeHalf(type) && (half === "am" || half === "pm" || (type === "menstrual" && half === "full"))) ||
       (type === "birthday_half" && half === "pm"));
 }
@@ -55,6 +60,21 @@ export function readChangeTarget(row: Record<string, unknown>): ChangeTarget & {
     newHalf: half === "am" || half === "pm" || half === "full" ? half : null,
     reason: legacy ? reason.slice(legacy[0].length) : reason
   };
+}
+
+export function changeDays(item: { kind: string; startOn: string; endOn: string; days: number },
+  next: { kind: string; startOn: string; endOn: string }, holidays: Set<string>, today: string,
+  requestedAt?: string, weekdaysOnly = false) {
+  const through = lockedEnd(item, today, requestedAt);
+  if (through) return ongoingEdit(item, through, next, holidays).days ?? null;
+  if (item.startOn < item.endOn && ((extendedHalf(item.kind, item.startOn, item.endOn) &&
+      (next.kind === "half_am" || next.kind === "half_pm")) ||
+      (item.kind === "annual" && next.kind === "annual" && firstDayAmount(item.kind, item.days) < 1))) {
+    if (isLeaveOffDay(next.startOn, holidays)) return null;
+    const days = requestDays("annual", next.startOn, next.endOn, holidays);
+    return days == null ? null : days - 1 + firstDayAmount(item.kind, item.days);
+  }
+  return requestDays(next.kind as LeaveType, next.startOn, next.endOn, holidays, { weekdaysOnly });
 }
 
 export function shiftChangeEnd(originalStart: string, originalEnd: string, start: string) {

@@ -2,8 +2,9 @@ import { isActiveStaff, kstToday } from "./staff-status";
 import { FOUNDATION_DAY_KIND, withFoundationDays } from "./holidays";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { projectLabel } from "@/components/leave-annual/project-codes";
+import { firstDayAmount } from "./in-progress-edit";
 import { isLeaveOffDay } from "./rules";
-import { addDays, annualAllocation, buildLedger, carryoverExpiresOn, firstYearMonths, monthlyAccrualDates, summarizeLedger, weekendGrant, yearEndCarry, type LedgerResult, type LotInput, type UngrantedYearBalance, type UseInput } from "./calc";
+import { accruedMonthly, addDays, annualAllocation, buildLedger, carryoverExpiresOn, firstYearMonths, monthlyAccrualDates, summarizeLedger, weekendGrant, yearEndCarry, type LedgerResult, type LotInput, type UngrantedYearBalance, type UseInput } from "./calc";
 
 /** debtBase: extraUses 를 줬을 때, 같은 자료로 계산한 「추가 사용을 빼고」의 마이너스 (신청 전후 비교를 한 번 읽은 자료로 하기 위함) */
 export type LeaveLedger = LedgerResult & {
@@ -24,26 +25,32 @@ export type AnnualRequestApproval = {
   negativeDays: number;
   cumulativeNegativeDays: number;
   balanceReason?: string;
+  balances?: { year: string; remaining: number }[];
 };
 
 function crossesYear(start: string, end: string): boolean {
   return start.slice(0, 4) !== end.slice(0, 4);
 }
 
-function datedAnnualUses(id: string, start: string, end: string, days: number, holidays: ReadonlySet<string>, singleUse = false): UseInput[] {
+function datedAnnualUses(id: string, start: string, end: string, days: number, holidays: ReadonlySet<string>, singleUse = false, firstDay = 1): UseInput[] {
   if (singleUse || start === end) return [{ id, date: start, days }];
   const uses: UseInput[] = [];
   let remaining = days;
   for (let date = start; date <= end && remaining > 0; date = addDays(date, 1)) {
     if (isLeaveOffDay(date, holidays)) continue;
-    const used = Math.min(1, remaining);
+    const used = Math.min(date === start ? firstDay : 1, remaining);
     uses.push({ id, date, days: used });
     remaining -= used;
+  }
+  // 확정 후 휴일이 추가되어도 저장된 일수는 보존한다.
+  if (remaining > 0) {
+    if (uses[0]?.date === start) uses[0].days += remaining;
+    else uses.unshift({ id, date: start, days: remaining });
   }
   return uses;
 }
 
-export { kstToday };
+export { kstToday, firstDayAmount };
 
 export const employedAtYearStart = (leaveDate: string | null, year: string | number): boolean =>
   isActiveStaff({ leave_date: leaveDate }, `${year}-01-01`);
@@ -167,7 +174,7 @@ function buildUngrantedYear(lots: LotInput[], uses: UseInput[], start: string) {
 }
 
 /** DB 의 한 직원 기록으로 장부를 만든다. 기록이 하나도 없으면 null. */
-type ApprovalUse = { date: string; endOn: string; days: number; firstYear?: boolean; singleUse?: boolean };
+type ApprovalUse = { date: string; endOn: string; days: number; firstYear?: boolean; singleUse?: boolean; firstDay?: number };
 
 export async function loadLedger(admin: SupabaseClient, userId: string, asOf: string, opts: { approval?: ApprovalUse & { excludeId?: string; original?: ApprovalUse }; cutoff?: boolean; extraUses?: UseInput[]; replaceRequest?: UseInput; includeRequestDetails?: boolean; includeCurrentBalance?: boolean; includeNextYearBalance?: boolean; reads?: LedgerReads } = {}): Promise<LeaveLedger | null> {
   // opts.cutoff: 기준일 이후의 지급·사용은 장부에서 뺀다 (퇴사 정산·해 말 이월 계산용)
@@ -187,10 +194,11 @@ export async function loadLedger(admin: SupabaseClient, userId: string, asOf: st
   const nextYear = String(Number(asOf.slice(0, 4)) + 1);
   const nextStart = nextYear + "-01-01";
   const nextEnd = nextYear + "-12-31";
+  const approval = opts.approval;
+  const firstYear = approval?.firstYear ?? (!!approval && !!hire && accruedMonthly(hire, approval.date) !== null);
   const projectNextYear = !opts.cutoff && employedAtYearStart(leave, nextYear) &&
     !grants.some((grant) => String(grant.year) === nextYear) &&
-    (opts.includeNextYearBalance || (opts.approval && !opts.approval.firstYear && opts.approval.endOn >= nextStart && opts.approval.date <= nextEnd));
-  const projectionRequests: UseInput[] = [];
+    (opts.includeNextYearBalance || (opts.approval && !firstYear && opts.approval.endOn >= nextStart && opts.approval.date <= nextEnd));
   const confirmedUses: UseInput[] = [
     ...(r.data ?? []).flatMap((x): UseInput[] => {
       if (x.id === opts.approval?.excludeId) return [];
@@ -200,31 +208,16 @@ export async function loadLedger(admin: SupabaseClient, userId: string, asOf: st
       if (sick && days <= 0) return [];
       const id = `${sick ? "s" : "r"}:${x.id}`;
       const end = x.end_on ?? x.start_on;
-      const split = (sick || x.leave_type === "annual") && crossesYear(x.start_on, end);
-      // 병가의 연차 차감분은 별도 날짜가 없으므로 앞 근무일부터 배정한다.
-      const annual = x.leave_type === "annual" && Number.isInteger(days);
-      const datedUses = (dateIndividually: boolean) => {
-        const dated = datedAnnualUses(id, x.start_on, end, days, holidays, !dateIndividually);
-        const remaining = days - dated.reduce((sum, use) => sum + use.days, 0);
-        if (remaining <= 0) return dated;
-        // 확정 뒤 휴일이 추가되어도 이미 저장된 차감 일수는 보존한다.
-        if (!split) return [{ id, date: x.start_on, days }];
-        if (dated[0]?.date === x.start_on) {
-          dated[0].days += remaining;
-          return dated;
-        }
-        return [{ id, date: x.start_on, days: remaining }, ...dated];
-      };
-      if (projectNextYear) projectionRequests.push(...datedUses(split || (annual && x.start_on >= nextStart)));
-      return datedUses(split || (!!opts.approval && annual));
+      const firstDay = firstDayAmount(x.leave_type, days);
+      const single = sick ? !crossesYear(x.start_on, end) : x.leave_type !== "annual" && firstDay === 1;
+      return datedAnnualUses(id, x.start_on, end, days, holidays, single, firstDay);
     }),
     // 전사연휴는 재직 기간에만 자동 차감한다.
     ...(h.data ?? []).filter((x) => x.kind !== "public" && x.kind !== FOUNDATION_DAY_KIND && hire && x.holiday_on >= hire && isActiveStaff({ leave_date: leave }, x.holiday_on))
       .map((x) => ({ id: `h:${x.holiday_on}`, date: String(x.holiday_on), days: n(x.days) }))
   ];
-  const approval = opts.approval;
   const approvalUses = (use: ApprovalUse) => datedAnnualUses(
-    "new", use.date, use.endOn, use.days, holidays, use.singleUse && !crossesYear(use.date, use.endOn)
+    "new", use.date, use.endOn, use.days, holidays, use.singleUse && !crossesYear(use.date, use.endOn), use.firstDay
   );
   const extra = approval ? approvalUses(approval) : opts.extraUses ?? [];
   const original = approval?.original ? approvalUses(approval.original) : [];
@@ -287,9 +280,7 @@ export async function loadLedger(admin: SupabaseClient, userId: string, asOf: st
     const expiresOn = year + "-12-31";
     return lot.expiresOn && lot.expiresOn <= expiresOn ? lot : { ...lot, expiresOn };
   });
-  const projectionInputs = projectNextYear
-    ? [...projectionRequests, ...uses.filter((use) => use.id.startsWith("d:") || use.id.startsWith("h:"))]
-    : [];
+  const projectionInputs = uses;
   const projection = projectNextYear ? buildUngrantedYear(lots, projectionInputs, nextStart) : null;
   const baseUses = through ? uses.filter((use) => use.date <= through) : uses;
   const finalUses = replacement
@@ -347,7 +338,7 @@ export async function loadLedger(admin: SupabaseClient, userId: string, asOf: st
     const uses = [...projectedUses, ...otherUses];
     return { uses, negative: forced + nextDebt + Math.max(0, buildLedger(lotsUsed, uses, asOf).debt - comparisonDebt) };
   }
-  const decision = approval ? assess(approval, extra) : null;
+  const decision = approval ? assess({ ...approval, firstYear }, extra) : null;
   const originalNegative = approval?.original ? assess(approval.original, original, true).negative : 0;
   const result = buildLedger(lotsUsed, decision?.uses ?? finalUses, asOf, { debtSettledBefore: projectedSettlement });
   const negativeDays = Math.max(0, (decision?.negative ?? 0) - originalNegative);
@@ -358,6 +349,22 @@ export async function loadLedger(admin: SupabaseClient, userId: string, asOf: st
       balanceYear, remainingBefore: current.totalRemaining, negativeDays,
       cumulativeNegativeDays: current.debt + negativeDays
     };
+    if (approval.excludeId) {
+      // 원본을 제외한 확정 내역에 변경 후 근무일을 한 번만 반영한다.
+      const changed = [...uses, ...extra];
+      const thisYear = buildLedger(lotsUsed, changed.filter(use => use.date <= yearEnd), asOf, {
+        debtSettledBefore: debtDates.filter(date => date <= yearEnd).at(-1)
+      });
+      requestBalance.balances = [{ year: balanceYear, remaining: thisYear.totalRemaining }];
+      if (approval.endOn >= nextStart) {
+        const next = projection
+          ? buildUngrantedYear(lots, changed, nextStart).balanceOn(nextStart).remaining
+          : buildLedger(lotsUsed, changed.filter(use => use.date <= nextEnd), nextStart, {
+            debtSettledBefore: debtDates.filter(date => date <= nextEnd).at(-1)
+          }).totalRemaining;
+        requestBalance.balances.push({ year: nextYear, remaining: next });
+      }
+    }
     const requestYear = approval.date.slice(0, 4);
     if (!approval.excludeId && approval.endOn.startsWith(requestYear)) {
       const boundary = requestYear + "-01-01";

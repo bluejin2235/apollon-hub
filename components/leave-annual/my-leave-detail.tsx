@@ -5,8 +5,11 @@ import { useSubmitLock } from "@/hooks/use-submit-lock";
 import { useEffect, useState } from "react";
 import { AUTO_BIRTHDAY_REASON } from "@/lib/leave/birthday";
 import { canRequestChange } from "@/lib/leave/edit";
-import { canChangeHalf, changeHalfFor, CHANGE_HALF_LABEL, shiftChangeEnd, type ChangeHalf } from "@/lib/leave/change-request";
-import { rangeFull } from "@/lib/leave/annual";
+import { extendedHalf, canChangeHalf, changeHalfFor, CHANGE_HALF_LABEL, shiftChangeEnd, type ChangeHalf } from "@/lib/leave/change-request";
+import { annualPhase, editDates, monthDay, ongoingEdit, usedNotice } from "@/lib/leave/in-progress-edit";
+import { addDays } from "@/lib/leave/calc";
+import { isLeaveOffDay } from "@/lib/leave/rules";
+import { dateFull, dateShort, dowOf, fmt, rangeFull, WEEK } from "@/lib/leave/annual";
 import { MENSTRUAL_PORTIONS, type MenstrualPortion } from "@/lib/leave/menstrual";
 import { LedgerDialog, displayDays, leaveLabel, leaveResponse } from "./ledger-ui";
 import type { TimelineItem } from "./my-leave";
@@ -42,8 +45,10 @@ function WeekendReport({ row, busy, error, onSend }: { row: MyWeekend; busy: boo
 
 export type LeaveAction = "edit" | "cancel" | "request";
 
-export function MyLeaveDetail({ item, today, initialMode, openReport, onRefresh, onClose }: {
+export function MyLeaveDetail({ item, today, remaining, holidays, initialMode, openReport, onRefresh, onClose }: {
   item: TimelineItem;
+  remaining: number;
+  holidays: Set<string>;
   today: string;
   openReport: boolean;
   initialMode: LeaveAction | null;
@@ -84,13 +89,31 @@ export function MyLeaveDetail({ item, today, initialMode, openReport, onRefresh,
   const [message, setMessage] = useState<string | null>(null);
   const foundation = item.kind === "company_holiday" && item.reason === FOUNDATION_DAY_LABEL;
   const birthday = item.kind === "birthday_half";
-  const upcoming = item.startOn >= today;
+  const ongoing = annualPhase(item, today) === "ongoing";
+  const [negativeDays, setNegativeDays] = useState(0);
+  const upcoming = !ongoing && item.startOn >= today;
   const canEdit = item.editable && upcoming && !birthday;
   const canCancel = canEdit;
   const changeRequested = item.changeRequested;
   const canRequest = canRequestChange(item.status, !!item.weekend) && (birthday || !upcoming) && !changeRequested;
   const multipleDays = item.kind === "annual" || !!item.sick;
-  const requestRange = multipleDays || (item.kind === "congrats" && item.startOn !== item.endOn);
+  const [preview, setPreview] = useState<{ balances?: { year: string; remaining: number }[]; error?: string } | null>(null);
+  useEffect(() => {
+    if (!ongoing || !canRequest || mode !== "request" || !end || end === item.endOn) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      void leaveResponse<{ balances: { year: string; remaining: number }[] }>("/api/leave/annual/change-request", {
+        ...json({ preview: true, id: item.id, kind: item.kind, requestKind: "change",
+          newStartOn: item.startOn, newEndOn: end, newHalf }), signal: controller.signal
+      }).then(result => {
+        if (!controller.signal.aborted) setPreview(result);
+      }).catch(err => {
+        if (!controller.signal.aborted) setPreview({ error: err instanceof Error ? err.message : "잔여를 확인하지 못했습니다." });
+      });
+    }, 200);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [ongoing, canRequest, mode, end, item.id, item.kind, item.startOn, item.endOn, newHalf]);
+  const requestRange = multipleDays || extendedHalf(item.kind, item.startOn, item.endOn) || (item.kind === "congrats" && item.startOn !== item.endOn);
   const weekendUrl = "/api/leave/weekend/" + encodeURIComponent(item.id);
   const canReport = item.weekend?.status === "approved" && item.startOn <= today;
 
@@ -140,6 +163,74 @@ export function MyLeaveDetail({ item, today, initialMode, openReport, onRefresh,
     }, "사후 진단서를 올렸습니다. 대표이사 면담을 거쳐 최종 승인합니다.");
   }
 
+  if (ongoing && canRequest && mode === "request") {
+    const plan = ongoingEdit(item, today, { ...item, endOn: end }, holidays);
+    const kind = item.kind === "annual" ? "연차(종일)" : leaveLabel(item.kind);
+    const dates = editDates(item, today, end);
+    const changed = end !== item.endOn && plan.days != null;
+    function choose(date: string) {
+      setEnd(date);
+      setPreview(null);
+      setNegativeDays(0);
+      setConsent(false);
+      setError(null);
+    }
+    return <LedgerDialog title="연차 수정 요청" onClose={onClose} closeDisabled={busy}>
+      <form className="stack" onSubmit={(event) => {
+        event.preventDefault();
+        if (!changed || !reason.trim()) return;
+        void run(async () => {
+          const response = await fetch("/api/leave/annual/change-request", json({
+            id: item.id, kind: item.kind, reason: reason.trim(), requestKind: "change",
+            newStartOn: item.startOn, newEndOn: end, newHalf, negativeConsent: consent, expectedNegativeDays: negativeDays
+          }));
+          if (!response.ok) {
+            const result = await response.json();
+            if (result.code === "negative_consent_required") {
+              setConsent(false);
+              setNegativeDays(result.negativeDays);
+            }
+            throw new Error(result.error ?? "수정 요청을 보내지 못했습니다.");
+          }
+        }, "대표에게 수정 요청을 보냈습니다.");
+      }}>
+        <p className="small muted">진행 중인 연차입니다 · 오늘 {dateShort(today)}</p>
+        <div className="notice"><strong>{kind}</strong> · {dateShort(item.startOn)} ~ {dateShort(item.endOn)} · {displayDays(item.days)} <span className="badge tint">진행 중</span></div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(145px,1fr))", gap: 10 }}>
+          <label className="stack input-label">종류<input className="field" disabled value={kind + " 🔒"} /></label>
+          <label className="stack input-label">시작일<input className="field" disabled value={dateFull(item.startOn) + " 🔒"} /></label>
+        </div>
+        <strong className="small">이미 쓴 날 · 늘릴 수 있는 날</strong>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(96px,1fr))", gap: 6 }}>
+          {dates.map((date) => <button type="button" key={date} className={"btn " + (date === end && changed ? "" : "alt")}
+            disabled={busy || date < today} onClick={() => choose(date)} style={{ display: "block", textAlign: "left", height: "auto", padding: 9 }}>
+            {monthDay(date)} {WEEK[dowOf(date)]}<br />
+            <small>{isLeaveOffDay(date, holidays) ? "휴일 · 미차감" : date <= today ? date === today ? "쓴 날 · 오늘 🔒" : "쓴 날 🔒" :
+              date === item.endOn ? "원래 끝나는 날" : date > item.endOn ? date === end ? "새로 늘림" : "하루 연장" : "변경할 종료일"}</small>
+          </button>)}
+        </div>
+        <label className="stack input-label">끝나는 날
+          <input className="field" type="date" min={today} max={addDays(item.startOn, 399)} value={end} required disabled={busy} onChange={(e) => choose(e.target.value)} />
+        </label>
+        <p className="notice warn">{plan.error || usedNotice(item.startOn, today)}</p>
+        <div className="notice" aria-live="polite" style={{ background: "#efebff", color: "#4933a7" }}>
+          {plan.days != null ? <><strong>끝나는 날 {monthDay(item.endOn)} → {monthDay(end)}</strong> ·
+            {plan.delta < 0 ? " 줄어든" : " 늘어난"} 일수 <strong>{plan.delta > 0 ? "+" : ""}{fmt(plan.delta)}</strong> ({displayDays(item.days)} → {fmt(plan.days)})<br />
+            이미 쓴 연차 {fmt(plan.used)} · {changed ? preview?.balances?.map(({ year, remaining: balance }) =>
+              <span key={year}><br />{year === today.slice(0, 4) ? "올해" : "다음 해"}({year}년) 남은 연차 예상 {fmt(balance)}</span>)
+              ?? preview?.error ?? "남은 연차 계산 중" : <>남은 연차 {fmt(remaining)}</>}</> : "끝나는 날을 선택해 주세요."}
+        </div>
+        <label className="stack input-label">수정 요청 사유<textarea className="field" required maxLength={300} value={reason} disabled={busy} onChange={(e) => setReason(e.target.value)} /></label>
+        {negativeDays > 0 ? <label className="row"><input type="checkbox" checked={consent} disabled={busy} onChange={(e) => setConsent(e.target.checked)} />추가 마이너스 연차 {fmt(negativeDays)}의 급여 공제에 동의합니다. 대표 승인이 필요합니다.</label> : null}
+        {error ? <p role="alert" className="notice warn">{error}</p> : null}
+        <div className="actions">
+          <button type="button" className="btn alt" disabled={busy} onClick={onClose}>취소</button>
+          <button className="btn" type="submit" disabled={busy || !changed || !reason.trim() || (negativeDays > 0 && !consent)}>{busy ? "보내는 중" : "수정 요청"}</button>
+        </div>
+      </form>
+    </LedgerDialog>;
+  }
+
   return (
     <LedgerDialog wide={Boolean(item.weekend)} title={(item.sick ? "병가" : leaveLabel(item.kind)) + " 상세"} onClose={onClose} closeDisabled={busy}>
       {item.sick ? <SickHistory items={[uploaded && (!item.sick.cert_uploaded_at || uploaded.at >= item.sick.cert_uploaded_at) ? {
@@ -157,7 +248,7 @@ export function MyLeaveDetail({ item, today, initialMode, openReport, onRefresh,
         <div><dt>종류</dt><dd>{foundation ? FOUNDATION_DAY_LABEL : leaveLabel(item.kind)}{birthday ? " · 오후" : ""}</dd></div>
         <div><dt>기간</dt><dd>{rangeFull(item.startOn, item.endOn)}</dd></div>
         <div><dt>일수</dt><dd>{displayDays(item.days)}</dd></div>
-        <div><dt>상태</dt><dd><span className={`badge ${item.status === "cancelled" ? "" : item.status === "rejected" ? "warn" : item.status === "requested" ? "tint" : "good"}`}>{item.status === "cancelled" ? "취소" : item.status === "rejected" ? "반려" : item.status === "requested" ? "대표 승인 대기" : upcoming ? "예정" : "완료"}</span></dd></div>
+        <div><dt>상태</dt><dd><span className={`badge ${item.status === "cancelled" ? "" : item.status === "rejected" ? "warn" : item.status === "requested" ? "tint" : "good"}`}>{item.status === "cancelled" ? "취소" : item.status === "rejected" ? "반려" : item.status === "requested" ? "대표 승인 대기" : ongoing ? "진행 중" : upcoming ? "예정" : "완료"}</span></dd></div>
       </dl></div>}
       {birthday ? <p className="notice">{item.reason === AUTO_BIRTHDAY_REASON ? "자동 등록됨 · " : ""}연차 차감 없음 · 같은 해 근무일로 날짜를 바꾸려면 사유를 적어 수정 요청을 보내 주세요. 대표가 승인하면 반영됩니다.</p> : null}
       {foundation ? <p className="notice">연차 차감 없음</p> : null}
@@ -210,7 +301,7 @@ export function MyLeaveDetail({ item, today, initialMode, openReport, onRefresh,
           {requestRange ? <label className="stack input-label">바꿀 날짜 · 종료일
             <input className="field" type="date" required min={start} value={end} onChange={(event) => setEnd(event.target.value)} />
           </label> : null}
-          {canChangeHalf(item.kind) ? <label className="stack input-label">사용 시간
+          {canChangeHalf(item.kind) ? <label className="stack input-label">{requestRange ? "첫날 사용 시간" : "사용 시간"}
             <select className="field" value={newHalf ?? ""} onChange={(event) => setNewHalf(event.target.value as ChangeHalf)}>
               <option value="am">오전</option><option value="pm">오후</option>
               {item.kind === "menstrual" ? <option value="full">종일</option> : null}
