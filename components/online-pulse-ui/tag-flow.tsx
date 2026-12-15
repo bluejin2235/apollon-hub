@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Fragment, use, useEffect, useRef, useState, type FormEvent } from "react";
 import { Badge, Channel, formatDate, Mark, Missing, Title, VALUE_KINDS } from "./base";
-import { ProjectData, tagsApi, useTagRequests, type Detail } from "./project-data";
+import { ProjectData, tagFailureReason, tagsApi, useTagRequests, type Detail } from "./project-data";
 import { pulseJson } from "@/lib/online-pulse/client";
 import { decodePathSegment, projectPath, projectTags, tagName, tagPath, TRIAL_CHANNELS, type TrialCounts } from "@/lib/online-pulse/tags";
 
@@ -88,9 +88,9 @@ function Flow({ detail, screen, tag, fromAdmin }: { detail: Detail; screen: Scre
         body: JSON.stringify({ action, tag: value, revision: request?.revision })
       });
       if (response.ok) router.push(action === "request" ? tagPath(project.id, value) + "/pending" : action === "delete" ? settings : root + "/summary?" + new URLSearchParams({ 태그: value, 켜기: "1" }));
-      else setError(response.data.error ?? "요청을 저장하지 못했습니다.");
+      else setError("요청을 저장하지 못했습니다. 이유: " + (response.data.error ?? tagFailureReason(response.status).replace(/^.*이유: /, "")));
     } catch {
-      setError("요청을 저장하지 못했습니다.");
+      setError("요청을 저장하지 못했습니다. 이유: 네트워크 연결이 끊겼습니다. 다시 시도해 주세요.");
     } finally {
       setBusy(false);
     }

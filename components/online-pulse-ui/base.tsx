@@ -174,7 +174,7 @@ export function Shell({ pathname, role, today, children }: { pathname: string; r
           <div>
             <header className="top">
               <div><span className="muted">측2</span><b>{title}</b></div>
-              <div className="row"><span className="row muted small"><Icon name="calendar" />{formatDate(today, "calendar")}</span></div>
+              <div className="row"><span className="row muted small"><Icon name="calendar" />{today ? "자료 기준 " + formatDate(today, "calendar") : "자료 기준일 없음"}</span></div>
             </header>
             <main className="content">
               {adminLinks && <nav className="pulse-mobile-admin history-tabs" aria-label={active?.label}>{adminLinks}</nav>}

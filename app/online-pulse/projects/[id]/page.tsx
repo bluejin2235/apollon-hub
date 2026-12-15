@@ -96,7 +96,7 @@ function ProjectView({ data, query }: { data: Detail; query: Query }) {
             {tags.map((name) => (
               <label className="tag-choice" key={name}>
                 <input type="radio" name="태그" value={name} checked={tag === name} onChange={() => { setTag(name); setEnd(""); }} />
-                <span>#{name} · {statuses.get(name) ?? ((project.enabledTags?.includes(name) || project.workTags?.some((tag) => tagName(tag) === name)) ? "켜짐" : "상태 미확인")}</span>
+                <span>#{name} · {statuses.get(name) ?? (storedTags.includes(name) ? "켜짐" : requests?.error ? "상태 확인 실패" : requests ? "켜짐" : "확인 중")}</span>
               </label>
             ))}
             {editable ? <Link className="btn alt" href={root + "/tags/new"}>+ 추가</Link> : null}
