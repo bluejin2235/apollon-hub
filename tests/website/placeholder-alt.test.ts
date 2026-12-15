@@ -4,7 +4,9 @@ import { describe, it } from "node:test";
 import {
   hasHangulInText,
   isNumericOnlyAlt,
+  isMissingAlt,
   isPlaceholderAlt,
+  isTemporaryAlt,
   isShortAlt,
   isWeakEnglishAlt
 } from "../../lib/website/placeholder-alt";
@@ -182,5 +184,38 @@ describe("임시 낱말로 시작하거나 「이미지 낱말 + 번호」 꼴�
     assert.equal(isPlaceholderAlt("임시로 쓴 설명이 아닙니다"), false);
     assert.equal(isPlaceholderAlt("image of the lobby"), false);
     assert.equal(isPlaceholderAlt("사진 촬영 중인 관람객"), false);
+  });
+});
+
+describe("isMissingAlt — 공개를 막는 것은 빈칸뿐 (12-01)", () => {
+  it("빈칸·공백만은 없음", () => {
+    assert.equal(isMissingAlt(null), true);
+    assert.equal(isMissingAlt(undefined), true);
+    assert.equal(isMissingAlt(""), true);
+    assert.equal(isMissingAlt("   "), true);
+  });
+
+  it("글자가 하나라도 있으면 있음 (임시·기호·0·파일 이름 포함)", () => {
+    for (const value of ["임시", "이미지", "-", "0", "IMG_1234.jpg", "test", "꽃", "로비 전경"]) {
+      assert.equal(isMissingAlt(value), false, value);
+    }
+  });
+});
+
+describe("isTemporaryAlt — 공개는 막지 않는 「권장」 알림", () => {
+  it("예전에 막던 임시값은 알림 대상", () => {
+    for (const value of ["임시", "이미지", "-", "000", "IMG_1234.jpg", "임시 이미지", "image 1"]) {
+      assert.equal(isTemporaryAlt(value), true, value);
+    }
+  });
+
+  it("빈칸은 알림이 아니라 없음", () => {
+    assert.equal(isTemporaryAlt(""), false);
+    assert.equal(isTemporaryAlt("  "), false);
+  });
+
+  it("정상 설명은 알림 없음", () => {
+    assert.equal(isTemporaryAlt("트렌디유스 타운 미디어 건축 개념 설계 전경"), false);
+    assert.equal(isTemporaryAlt("꽃"), false);
   });
 });

@@ -37,6 +37,9 @@ import { locField } from "@/components/website/work-editor-ui";
 import { setInsightTags, updateInsight, generateInsightSlug } from "@/lib/website/api";
 import { apiFailMessage } from "@/lib/website/api-fail-message";
 import {
+  KEY_POINTS_MAX,
+  keyPointLines,
+  keyPointsPatch,
   type InsightBasicDraft,
   type InsightDetail,
   type KeyImageRatio
@@ -101,9 +104,9 @@ const HELP = {
   },
   news: {
     title: "출처",
-    use: "상세 상단에 「서울경제 · 원문보기」로 나옵니다",
+    use: "상세 상단 날짜 옆에 「출처 ZDNET」처럼 나옵니다. 원문 주소가 있으면 링크가 걸리고, 없으면 글로만 나옵니다",
     rule: "선택. 비워도 공개됩니다",
-    note: "매체 이름 · 원문 주소 · 보도일. 모든 분류에서 같습니다",
+    note: "출처 이름 · 원문 주소(없어도 됨) · 보도일. 출처 이름은 길어도 됩니다. 예: 에스원 리서치팀, 「2026년 3분기 오피스시장 동향 보고서」 기획주제 「미디어 아키텍처와 부동산 공간의 진화」. 모든 분류에서 같습니다",
     empty: "상세 상단에 출처 줄이 나오지 않습니다"
   },
   key: {
@@ -283,9 +286,12 @@ export function InsightBasicTab({ draft, onChange, insight, categories, siteUrl,
       category_id: d.category_id,
       title: d.title,
       subtitle: d.subtitle,
+      search_title: d.search_title,
       press_outlet: d.press_outlet.trim() || null,
+      press_outlet_en: d.press_outlet_en.trim() || null,
       press_href: d.press_href.trim() || null,
-      press_date: d.press_date.trim() || null
+      press_date: d.press_date.trim() || null,
+      ...(d.key_points_supported ? { key_points: keyPointsPatch(d.key_points) } : {})
     });
     if (!res.ok) {
       showToast({ tone: "error", message: apiFailMessage(res) });
@@ -598,6 +604,43 @@ export function InsightBasicTab({ draft, onChange, insight, categories, siteUrl,
 
           <div className="f">
             <div className="fl">
+              <span className="nm">검색 제목</span>
+              <span className="cc">
+                국문 {draft.search_title.ko.length} · 영문 {draft.search_title.en.length}
+              </span>
+            </div>
+            <div className="seclang">
+              <span className="tag">국문</span>
+              <input
+                className="i"
+                maxLength={120}
+                value={draft.search_title.ko}
+                onChange={(e) =>
+                  patchScreen({ search_title: locField(draft.search_title, "ko", e.target.value) })
+                }
+                onBlur={() => void screenAuto.flush()}
+              />
+            </div>
+            <div className="seclang">
+              <span className="tag">영문</span>
+              <input
+                className="i"
+                lang="en"
+                maxLength={120}
+                value={draft.search_title.en}
+                onChange={(e) =>
+                  patchScreen({ search_title: locField(draft.search_title, "en", e.target.value) })
+                }
+                onBlur={() => void screenAuto.flush()}
+              />
+            </div>
+            <p className="hint-line">
+              브라우저 탭과 검색 결과·공유 제목에만 나옵니다. 화면의 큰 제목은 바뀌지 않습니다. 비우면 위 제목이 쓰입니다.
+            </p>
+          </div>
+
+          <div className="f">
+            <div className="fl">
               <span className="nm">부제</span>
               <button type="button" className="q" onClick={() => toggleHelp("sub")}>
                 ?
@@ -690,7 +733,7 @@ export function InsightBasicTab({ draft, onChange, insight, categories, siteUrl,
                     onChange={(e) => patchScreen({ press_outlet: e.target.value })}
                     onBlur={() => void screenAuto.flush()}
                   />
-                  <p className="hint-line">매체 이름</p>
+                  <p className="hint-line">출처 이름 (매체 이름·자료 이름, 길어도 됩니다)</p>
                 </div>
                 <div>
                   <input
@@ -699,7 +742,7 @@ export function InsightBasicTab({ draft, onChange, insight, categories, siteUrl,
                     onChange={(e) => patchScreen({ press_href: e.target.value })}
                     onBlur={() => void screenAuto.flush()}
                   />
-                  <p className="hint-line">원문 주소</p>
+                  <p className="hint-line">원문 주소 (없으면 링크 없이 글로만 나옵니다)</p>
                 </div>
                 <div>
                   <input
@@ -711,6 +754,18 @@ export function InsightBasicTab({ draft, onChange, insight, categories, siteUrl,
                   <p className="hint-line">보도일</p>
                 </div>
               </div>
+              <div className="row-news-en">
+                <input
+                  className="i"
+                  lang="en"
+                  value={draft.press_outlet_en}
+                  onChange={(e) => patchScreen({ press_outlet_en: e.target.value })}
+                  onBlur={() => void screenAuto.flush()}
+                />
+                <p className="hint-line">
+                  출처 이름 (영문). 영문 페이지에 나옵니다. 비우면 영문 페이지에도 위 국문 출처가 나옵니다
+                </p>
+              </div>
               <p className="hint-line">선택입니다. 비우면 상세 상단에 출처 줄이 나오지 않습니다</p>
               <button type="button" className="q" onClick={() => toggleHelp("news")}>
                 ?
@@ -721,6 +776,52 @@ export function InsightBasicTab({ draft, onChange, insight, categories, siteUrl,
                 onClose={() => setOpenHelp(null)}
               />
             </div>
+
+          {draft.key_points_supported ? (
+            <div className="f" id="insight-field-key-points">
+              <div className="fl">
+                <span className="nm">이 글의 요점 (3줄)</span>
+                <span className="cc">
+                  국문 {keyPointLines(draft.key_points.ko).length} · 영문{" "}
+                  {keyPointLines(draft.key_points.en).length} / {KEY_POINTS_MAX}
+                </span>
+              </div>
+              <div className="seclang">
+                <span className="tag">국문</span>
+                <textarea
+                  className="i"
+                  rows={3}
+                  placeholder={"한 줄에 한 요점\n예) 미디어 아키텍처는 미디어를 중심에 두고 공간을 설계하는 일이다."}
+                  value={draft.key_points.ko}
+                  onChange={(e) =>
+                    patchScreen({ key_points: locField(draft.key_points, "ko", e.target.value) })
+                  }
+                  onBlur={() => void screenAuto.flush()}
+                />
+              </div>
+              <div className="seclang">
+                <span className="tag">영문</span>
+                <textarea
+                  className="i"
+                  rows={3}
+                  lang="en"
+                  placeholder="One key point per line"
+                  value={draft.key_points.en}
+                  onChange={(e) =>
+                    patchScreen({ key_points: locField(draft.key_points, "en", e.target.value) })
+                  }
+                  onBlur={() => void screenAuto.flush()}
+                />
+              </div>
+              {keyPointLines(draft.key_points.ko).length > KEY_POINTS_MAX ||
+              keyPointLines(draft.key_points.en).length > KEY_POINTS_MAX ? (
+                <p className="hint-line warn">3줄까지만 저장됩니다. 4번째 줄부터는 지워 주세요</p>
+              ) : null}
+              <p className="hint-line">
+                선택입니다. 상세 페이지 날짜 아래 「이 글의 요점」 상자에 번호를 붙여 나옵니다. 비우면 상자가 나오지 않습니다. 영문을 비우면 영문 페이지에만 나오지 않습니다
+              </p>
+            </div>
+          ) : null}
         </div>
       </section>
 

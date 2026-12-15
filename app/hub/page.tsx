@@ -204,7 +204,8 @@ const SERVICES: { label: string; sub: string; icon: string; color: string; href:
   { label: "아슐랭", sub: "Restaurant", icon: "ti-tools-kitchen-2", color: "#D85A30", href: "/restaurants" },
   { label: "문의 게시판", sub: "Issues", icon: "ti-message-report", color: "#4f46e5", href: "/issues" },
   { label: "연차대장", sub: "연차 · 휴일근무", icon: "ti-calendar-event", color: "#00D6E8", href: "/leave/annual", leaveFallback: "/leave/annual/inbox" },
-  { label: "프로젝트 관리", sub: "프로젝트 코드", icon: "ti-folder", color: "#EF9F27", href: "/projects" }
+  { label: "프로젝트 관리", sub: "프로젝트 코드", icon: "ti-folder", color: "#EF9F27", href: "/projects" },
+  { label: "온라인 반응", sub: "측2", icon: "ti-chart-line", color: "#2D6BE4", href: "/online-pulse" }
 ];
 
 function weatherIcon(condition: string) {

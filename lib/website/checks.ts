@@ -1,4 +1,5 @@
 import type { CheckInsights, CheckWorks, InsightListItem, WorkListItem } from "@/lib/website/types";
+import { workDisplayTitle } from "@/lib/website/work-title";
 
 export const PROBLEM_FLAGS = [
   "missing_summary_en",
@@ -59,7 +60,7 @@ export type HealthIssue = {
 };
 
 export function workTitle(item: WorkListItem): string {
-  return item.title?.ko?.trim() || item.check?.title_ko || item.slug;
+  return workDisplayTitle(item.title, item.search_title_ko).ko.trim() || item.check?.title_ko || item.slug;
 }
 
 export function summarizeChecks(items: WorkListItem[]): {

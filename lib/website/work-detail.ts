@@ -134,6 +134,10 @@ export type WorkDetail = {
   location_address: Loc | null;
   /** 도시, 국가 순 영문. 국문·영문 사이트에 같은 값이 나온다 */
   location_en: string | null;
+  /** 국문 페이지 검색 결과·브라우저 탭 제목. 비면 제목 (11-26) */
+  search_title_ko: string | null;
+  /** 검색 제목(국·영). 탭 제목·공유 제목에만 쓴다. 화면 제목은 그대로 (12-13) */
+  search_title: Loc | null;
   scale: Loc | null;
   awards: Loc | null;
   year: string | null;
@@ -192,6 +196,8 @@ export type WorkBasicDraft = {
   location_city: Loc;
   location_address: Loc;
   location_en: string;
+  search_title_ko: string;
+  search_title: Loc;
   scale: Loc;
   awards: Loc;
   year: string;
@@ -477,6 +483,8 @@ export function parseWorkDetail(value: unknown): WorkDetail | null {
     location_city: row.location_city ? asLoc(row.location_city) : null,
     location_address: row.location_address ? asLoc(row.location_address) : null,
     location_en: typeof row.location_en === "string" ? row.location_en : null,
+    search_title_ko: typeof row.search_title_ko === "string" ? row.search_title_ko : null,
+    search_title: row.search_title ? asLoc(row.search_title) : null,
     scale: row.scale ? asLoc(row.scale) : null,
     awards: row.awards ? asLoc(row.awards) : null,
     year: typeof row.year === "string" ? row.year : null,
@@ -696,6 +704,8 @@ export function draftFromWork(work: WorkDetail): WorkBasicDraft {
     location_city: asLoc(work.location_city),
     location_address: asLoc(work.location_address),
     location_en: work.location_en ?? "",
+    search_title_ko: work.search_title_ko ?? "",
+    search_title: asLoc(work.search_title),
     scale: asLoc(work.scale),
     awards: asLoc(work.awards),
     year: work.year ?? "",
@@ -733,6 +743,8 @@ export function worksPatchFromDraft(draft: WorkBasicDraft): Record<string, unkno
     location_city: draft.location_city,
     location_address: draft.location_address,
     location_en: draft.location_en.trim() || null,
+    search_title_ko: draft.search_title_ko.trim() || null,
+    search_title: draft.search_title,
     scale: draft.scale,
     awards: draft.awards,
     year: draft.year || null,

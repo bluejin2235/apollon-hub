@@ -1,9 +1,12 @@
 import { supabase } from "@/lib/supabase/client";
 import type { JobPosting, TalentPoolList } from "@/lib/website/career";
 import type {
+  InquiryFiles,
   InquiryFilter,
   InquiryItem,
   InquiryList,
+  InquiryMemoResult,
+  MentionMember,
   NewsletterList
 } from "@/lib/website/contact";
 import type { HomeCandidateList, HomeList, HomeSlot, HomeWrite } from "@/lib/website/home";
@@ -50,7 +53,8 @@ async function websiteFetch<T>(
   path: string,
   init?: RequestInit,
   /** whole: data 만 꺼내지 않고 응답 본문 전체를 data 로 돌려준다 */
-  options?: { whole?: boolean }
+  /** hubPath: /api/website 프록시가 아니라 허브 자체 API 주소 그대로 */
+  options?: { whole?: boolean; hubPath?: boolean }
 ): Promise<ApiResult<T>> {
   const controller = new AbortController();
   const incoming = init?.signal;
@@ -77,7 +81,8 @@ async function websiteFetch<T>(
       else incoming.addEventListener("abort", onIncomingAbort, { once: true });
     }
 
-    const res = await fetch(`/api/website/${path.replace(/^\//, "")}`, {
+    const url = options?.hubPath ? path : `/api/website/${path.replace(/^\//, "")}`;
+    const res = await fetch(url, {
       ...init,
       credentials: "include",
       headers,
@@ -820,6 +825,8 @@ export type SearchHit = {
   type: "work" | "insight" | "page";
   id: string;
   title: { ko?: string; en?: string } | string | null;
+  /** 워크 국문 제목 칸. 화면 이름은 hitTitle(workDisplayTitle 규칙)로 고른다 */
+  search_title_ko?: string | null;
   slug: string;
   key_image: string | null;
   category: string | null;
@@ -1168,18 +1175,48 @@ export function listInquiries(params?: {
   return websiteFetch<InquiryList>(`inquiries${queryString(params)}`);
 }
 
-export function getInquiry(id: string): Promise<ApiResult<InquiryItem>> {
-  return websiteFetch<InquiryItem>(`inquiries/${id}`);
+export function getInquiry(id: string, signal?: AbortSignal): Promise<ApiResult<InquiryItem>> {
+  return websiteFetch<InquiryItem>(`inquiries/${id}`, signal ? { signal } : undefined);
+}
+
+/** Let's Talk 첨부 목록 + 10분짜리 내려받기 주소 */
+export function getInquiryFiles(id: string): Promise<ApiResult<InquiryFiles>> {
+  return websiteFetch<InquiryFiles>(`inquiries/${id}/files`);
 }
 
 export function updateInquiry(
   id: string,
-  body: { is_read?: boolean; replied_at?: string | null | true; memo?: string | null }
+  body: { is_read?: boolean; replied_at?: string | null | true; memo?: string | null },
+  signal?: AbortSignal
 ): Promise<ApiResult<InquiryItem>> {
   return websiteFetch<InquiryItem>(`inquiries/${id}`, {
     method: "PATCH",
-    body: JSON.stringify(body)
+    body: JSON.stringify(body),
+    ...(signal ? { signal } : {})
   });
+}
+
+/** 메모에서 @ 로 고를 수 있는 허브 사람 (이름 · 팀) */
+export function listMentionMembers(): Promise<ApiResult<MentionMember[]>> {
+  return websiteFetch<MentionMember[]>("/api/website-inquiry-mentions", undefined, { hubPath: true });
+}
+
+/**
+ * 내부 메모 저장. 새로 부른 사람에게 허브 알림과 메일을 보낸다.
+ * mentionIds: 목록에서 고른 사람 id (같은 이름이 여럿이어도 고른 사람만 부른다)
+ */
+export function saveInquiryMemo(
+  id: string,
+  memo: string,
+  mentionIds: string[],
+  /** 보고 고친 저장본. 서버 저장본과 다르면 memo_changed 로 거절된다 */
+  expected: string
+): Promise<ApiResult<InquiryMemoResult>> {
+  return websiteFetch<InquiryMemoResult>(
+    "/api/website-inquiry-mentions",
+    { method: "POST", body: JSON.stringify({ inquiryId: id, memo, mentionIds, expected }) },
+    { hubPath: true }
+  );
 }
 
 export function listNewsletter(params?: { q?: string }): Promise<ApiResult<NewsletterList>> {

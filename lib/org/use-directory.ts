@@ -1,0 +1,66 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { supabase } from "@/lib/supabase/client";
+import type { OrgDirectory } from "@/lib/org/types";
+
+export async function authedFetch(input: string, init: RequestInit = {}): Promise<Response> {
+  const {
+    data: { session }
+  } = await supabase.auth.getSession();
+  const headers = new Headers(init.headers);
+  if (session?.access_token) headers.set("Authorization", `Bearer ${session.access_token}`);
+  return fetch(input, { ...init, headers });
+}
+
+/** 서버가 준 오류 문장을 그대로 꺼낸다. */
+export async function readApiError(res: Response, fallback: string): Promise<string> {
+  try {
+    const json = (await res.json()) as { error?: string };
+    return json.error || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+type DirectoryState = {
+  directory: OrgDirectory | null;
+  loading: boolean;
+  error: string;
+  reload: () => Promise<void>;
+};
+
+/** 조직도 · 구성원 자료. enabled 가 true 가 될 때 한 번 불러오고, reload 로 다시 부른다. */
+export function useOrgDirectory(enabled: boolean, options: { admin?: boolean } = {}): DirectoryState {
+  const admin = Boolean(options.admin);
+  const [directory, setDirectory] = useState<OrgDirectory | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  const reload = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const res = await authedFetch(admin ? "/api/org/directory?admin=1" : "/api/org/directory");
+      if (!res.ok) {
+        setError(await readApiError(res, "조직도를 불러오지 못했습니다."));
+        return;
+      }
+      setDirectory((await res.json()) as OrgDirectory);
+    } catch {
+      setError("조직도를 불러오지 못했습니다.");
+    } finally {
+      setLoading(false);
+    }
+  }, [admin]);
+
+  useEffect(() => {
+    // 열 때마다 다시 불러온다 (숨긴 번호 · 퇴사자가 남아 보이지 않게)
+    if (enabled && !loading) {
+      void reload();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled]);
+
+  return { directory, loading, error, reload };
+}

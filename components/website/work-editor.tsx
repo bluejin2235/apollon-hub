@@ -6,12 +6,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { getMeta, getWork, publishWork, publishWorkPreview, setWorkCategories, unhideWork, updateWork, generatePublishNote } from "@/lib/website/api";
 import { apiFailMessage } from "@/lib/website/api-fail-message";
 import { fillBasic, fillBody, fillFaq, fillRelated, PROBLEM_FLAGS } from "@/lib/website/checks";
-import { isPlaceholderAlt } from "@/lib/website/placeholder-alt";
+import { isMissingAlt } from "@/lib/website/placeholder-alt";
 import { altReviewState, NO_ALT_REVIEW, type AltReviewState } from "@/lib/website/alt-review";
 import { useKeyAltReview } from "@/lib/website/alt-review-store";
 import { applyTextDupChecks } from "@/lib/website/text-dup";
 import { fallbackChangeNote, firstPublishNote, skipPublishCheck } from "@/lib/website/publish";
 import type { WorkSiteVisibility } from "@/lib/website/types";
+import { workDisplayTitle } from "@/lib/website/work-title";
 import type { CheckWorks, WebsiteCategory } from "@/lib/website/types";
 import {
   draftFromWork,
@@ -47,6 +48,7 @@ import { WorkInterviewTab } from "@/components/website/work-interview-tab";
 import { WorkRelatedTab } from "@/components/website/work-related-tab";
 import { FullSaveProvider, useFullSave } from "@/components/website/full-save-registry";
 import { showToast } from "@/components/website/toast";
+import { mergeReloadedDraft } from "@/lib/website/reload-draft";
 import { isPreviewOpen, openPreview, PREVIEW_POPUP_BLOCKED, refreshPreview } from "@/lib/website/preview-window";
 
 function barBtnClass(opts?: { accent?: boolean; off?: boolean; checkRed?: boolean }) {
@@ -96,7 +98,7 @@ function tabDot(tab: EditorTab, check: CheckWorks | null, work: WorkDetail | nul
   if (tab === "basic") {
     if (
       !work?.summary?.ko?.trim() ||
-      isPlaceholderAlt(work?.key_image_alt?.ko)
+      isMissingAlt(work?.key_image_alt?.ko)
     ) {
       return "warn";
     }
@@ -143,7 +145,7 @@ function problemCount(
   const summaryKo = draft?.summary.ko ?? work?.summary?.ko ?? "";
   const altKo = draft?.key_image_alt.ko ?? work?.key_image_alt?.ko ?? "";
   if (!summaryKo.trim()) n += 1;
-  if (isPlaceholderAlt(altKo)) n += 1;
+  if (isMissingAlt(altKo)) n += 1;
   // 대표 이미지를 바꾼 뒤 국문 설명을 아직 확인하지 않음
   if (keyAltReview.ko) n += 1;
   if (work && (findMissingWorkImageAlts(work).count > 0 || check.missing_image_alt)) n += 1;
@@ -221,6 +223,10 @@ function WorkEditorInner({ workId, siteUrl }: { workId: string; siteUrl: string 
 
   const [work, setWork] = useState<WorkDetail | null>(null);
   const [draft, setDraft] = useState<WorkBasicDraft | null>(null);
+  /** 마지막으로 서버에서 받은 값. 다시 불러올 때 아직 저장 안 된 칸을 가린다 */
+  const baseDraftRef = useRef<WorkBasicDraft | null>(null);
+  const editSeqRef = useRef(0);
+  const editedSinceRef = useRef(new Map<string, number>());
   const [keyAltReviewRecord] = useKeyAltReview("work", workId);
   const [categories, setCategories] = useState<WebsiteCategory[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -245,6 +251,8 @@ function WorkEditorInner({ workId, siteUrl }: { workId: string; siteUrl: string 
   const publishNavTimer = useRef<number | null>(null);
 
   const load = useCallback(async () => {
+    // 이 번호 뒤에 고친 칸은 불러온 값으로 덮지 않는다
+    const startSeq = editSeqRef.current;
     try {
       const [workRes, metaRes] = await Promise.all([getWork(workId), getMeta()]);
       if (!workRes.ok) {
@@ -257,7 +265,10 @@ function WorkEditorInner({ workId, siteUrl }: { workId: string; siteUrl: string 
         return;
       }
       setWork(parsed);
-      setDraft(draftFromWork(parsed));
+      const fresh = draftFromWork(parsed);
+      const base = baseDraftRef.current;
+      baseDraftRef.current = fresh;
+      setDraft((prev) => mergeReloadedDraft(prev, fresh, base, editedSinceRef.current, startSeq));
       setCheckOverride(null);
       if (metaRes.ok) setCategories(metaRes.data.workCategories ?? []);
       setError(null);
@@ -443,6 +454,8 @@ function WorkEditorInner({ workId, siteUrl }: { workId: string; siteUrl: string 
 
   const onChangeDraft = useCallback((patch: Partial<WorkBasicDraft>) => {
     setDraft((prev) => (prev ? { ...prev, ...patch } : prev));
+    editSeqRef.current += 1;
+    for (const key of Object.keys(patch)) editedSinceRef.current.set(key, editSeqRef.current);
     setFullSaveState((cur) => (cur === "saving" ? cur : "dirty"));
   }, []);
 
@@ -604,7 +617,8 @@ function WorkEditorInner({ workId, siteUrl }: { workId: string; siteUrl: string 
     }
   }
 
-  const titleKo = draft.title.ko.trim() || work.slug;
+  // 머리 제목만 화면 규칙(국문 제목 칸 먼저)을 따른다. 기본 탭의 제목 입력 칸은 title.ko · title.en 그대로다
+  const titleKo = workDisplayTitle(draft.title, draft.search_title_ko).ko.trim() || work.slug;
 
   return (
     <div className="relative pb-28">

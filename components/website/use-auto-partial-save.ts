@@ -2,7 +2,8 @@
 
 /**
  * 홈페이지 어드민 자동 부분저장 공용 훅.
- * - 입력 멈춤 → 디바운스 후 원본 저장
+ * - 입력 멈춤 5초 뒤 원본 저장 (12-01 블루진 확정 「자동저장을 5초로 변경」, 전에는 1.5초).
+ *   한글 조합 중에는 저장하지 않고 조합이 끝난 뒤로 미룬다
  * - blur / 「부분 저장」 / 공개 전 flush → 대기 중인 변경을 즉시 저장
  * - 저장 중에 또 바뀌면 끝난 뒤 한 번 더 저장
  * - 실패하면 error. 다시 flush 하면 재시도
@@ -18,8 +19,56 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useFullSaveOptional } from "@/components/website/full-save-registry";
 import type { PartialSaveState } from "@/components/website/partial-save-btn";
 
-export const AUTO_PARTIAL_SAVE_DEBOUNCE_MS = 1500;
+export const AUTO_PARTIAL_SAVE_DEBOUNCE_MS = 5000;
 export const AUTO_PARTIAL_SAVED_FLASH_MS = 1200;
+
+/** 조합 중이면 이만큼 뒤에 다시 본다 */
+const COMPOSING_RETRY_MS = 500;
+
+/** 한글 등 입력기 조합 중인지. 문서 전체의 compositionstart / compositionend 로 센다 */
+let composing = false;
+let composeListening = false;
+
+function listenComposition() {
+  if (composeListening || typeof document === "undefined") return;
+  composeListening = true;
+  document.addEventListener("compositionstart", () => {
+    composing = true;
+  }, true);
+  document.addEventListener("compositionend", () => {
+    composing = false;
+  }, true);
+  // 조합 중에 칸을 벗어나면 compositionend 가 안 올 때가 있다
+  document.addEventListener("focusout", () => {
+    composing = false;
+  }, true);
+}
+
+export function isComposingNow(): boolean {
+  return composing;
+}
+
+/** 시험용 */
+export function setComposingForTest(value: boolean) {
+  composing = value;
+}
+
+type TimerRef = { current: ReturnType<typeof setTimeout> | null };
+
+/** 자동 저장 타이머. 때가 되어도 한글 조합 중이면 저장하지 않고 조합이 끝날 때까지 미룬다 */
+export function armAutoSaveTimer(ref: TimerRef, run: () => void, ms: number = AUTO_PARTIAL_SAVE_DEBOUNCE_MS) {
+  listenComposition();
+  if (ref.current) clearTimeout(ref.current);
+  const tick = () => {
+    if (composing) {
+      ref.current = setTimeout(tick, COMPOSING_RETRY_MS);
+      return;
+    }
+    ref.current = null;
+    run();
+  };
+  ref.current = setTimeout(tick, ms);
+}
 
 export type AutoPartialSaveStatus = PartialSaveState | "error";
 
@@ -125,12 +174,8 @@ export function useAutoPartialSave({
   const schedule = useCallback(() => {
     if (!enabledRef.current) return;
     markDirty();
-    clearTimer();
-    timerRef.current = setTimeout(() => {
-      timerRef.current = null;
-      void runPersist();
-    }, debounceMs);
-  }, [clearTimer, debounceMs, markDirty, runPersist]);
+    armAutoSaveTimer(timerRef, () => void runPersist(), debounceMs);
+  }, [debounceMs, markDirty, runPersist]);
 
   useEffect(() => {
     if (!flushId || !fullSave) return;
