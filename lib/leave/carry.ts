@@ -45,3 +45,11 @@ export async function recalcCarryAfter(admin: SupabaseClient, userId: string, da
     }
   }
 }
+
+export async function weekendCarryWarning(admin: SupabaseClient, userId: string, date: string, today: string) {
+  try {
+    await recalcCarryAfter(admin, userId, date, today, true);
+  } catch {
+    return "이월 재계산 실패, 다시 저장하거나 대표 관리에서 재계산";
+  }
+}

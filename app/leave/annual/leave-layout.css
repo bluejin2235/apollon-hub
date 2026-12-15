@@ -39,6 +39,8 @@
 .lv .own-balance .extra-leave > div { display: flex; justify-content: space-between; gap: 8px; padding-block: 6px; font-weight: 400; }
 .lv .own-balance .extra-leave dd { margin: 0; text-align: right; white-space: nowrap; }
 .lv .own-balance .balance-notes { display: grid; gap: 4px; word-break: keep-all; }
+.lv :is(.ledger-bar, .ledger-event-link).former { background: #e5e7eb; color: #4b5563; }
+.lv :is(.ledger-bar, .ledger-event-link).former .dot { background: #6b7280; }
 .lv .ledger-bar { border: 0; text-align: left; }
 .lv .ledger-bar:not(.last) { margin-right: calc(-1px - var(--bar-overhang, 6px)); }
 .lv .ledger-bar:not(.first):not(.last) { border-radius: 0; }

@@ -179,24 +179,32 @@ test("퇴사일 당일까지 통과하고 다음 날에는 안내 화면과 접�
   const record = { user_id: "가상", leave_date: staff.kstToday() };
   const profile = { id: record.user_id, role: "멤버" };
   const db = fakeDb({ leave_staff: [record], profiles: [profile] });
+  let sessionUser = { id: record.user_id };
+  const signedOut = [];
   const { updateSession } = loadTs("lib/supabase/middleware.ts", {
     "@/lib/leave/staff-status": staff, "@/lib/leave/rules": rules,
     "@supabase/supabase-js": { createClient: () => db },
-    "@supabase/ssr": { createServerClient: () => ({ auth: { getUser: async () => ({ data: { user: { id: record.user_id } } }) } }) },
+    "@supabase/ssr": { createServerClient: () => ({ auth: { getUser: async () => ({ data: { user: sessionUser } }), signOut: async options => signedOut.push(options) } }) },
     "@/lib/auth/website-tester": { getProfileRole: async () => "멤버", isWebsiteTesterRole: () => false },
     "next/server": { NextResponse: { next: () => "통과", redirect: url => url.pathname, json: Response.json } }
   });
   const visit = pathname => updateSession({ nextUrl: { pathname }, url: "https://example.invalid" + pathname });
   assert.equal(await visit("/hub"), "통과");
+  assert.equal(await visit("/departed"), "/");
+  sessionUser = null;
+  assert.equal(await visit("/departed"), "/");
+  sessionUser = { id: record.user_id };
   record.leave_date = "2020-01-01";
   assert.equal(await visit("/hub"), "/departed");
   assert.equal(await visit("/settings"), "/departed");
   assert.equal((await visit("/api/leave/requests")).status, 403);
   assert.equal(await visit("/departed"), "통과");
+  assert.deepEqual(signedOut, [{ scope: "local" }]);
   record.leave_date = null;
   profile.status = "퇴사";
   assert.equal(await visit("/hub"), "/departed");
   record.user_id = profile.id = [...rules.LEAVE_TEST_USER_IDS][0];
+  sessionUser = { id: record.user_id };
   record.leave_date = "2020-01-01";
   assert.equal(await visit("/hub"), "통과");
 });

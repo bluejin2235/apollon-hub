@@ -1,8 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 import { activeWeekendStatus, canRequestChange, changeRequestUnavailable, validLeaveDate } from "./edit";
-import { refreshDaysForHours, refreshExpiresOn } from "./calc";
-import { recalcCarryAfter } from "./carry";
+import { weekendCarryWarning } from "./carry";
 import { isMissingLeaveColumn, kstToday, loadLedgerHolidays } from "./ledger-db";
 import { getCalendarSink } from "./notion-sink";
 import { isWeekend } from "./rules";
@@ -46,11 +45,8 @@ export async function changeWeekend(admin: SupabaseClient, actor: string, ceo: b
       status: "requested", sv_approved_by: null, sv_approved_at: null,
       leader_approved_by: null, leader_approved_at: null, reject_note: null,
       hours: null, work_note: null, refresh_days: null, expires_on: null, notion_page_id: null,
-      ...Object.fromEntries(["report_first_approved_at", "report_reject_note", "recognized_hours", "work_place"]
+      ...Object.fromEntries(["valid_from", "report_first_approved_at", "report_reject_note", "recognized_hours", "work_place"]
         .filter((column) => Object.hasOwn(row, column)).map((column) => [column, null]))
-    } : row.status === "done" ? {
-      refresh_days: refreshDaysForHours(Number(row.recognized_hours ?? row.hours), workOn),
-      expires_on: refreshExpiresOn(workOn)
     } : {})
   };
   const saved = await admin.from("leave_weekend_work").update(changes).eq("id", id)
@@ -59,7 +55,7 @@ export async function changeWeekend(admin: SupabaseClient, actor: string, ceo: b
   if (saved.error) return NextResponse.json({ error: "저장하지 못했습니다." }, { status: 500 });
   if (!saved.data) return NextResponse.json({ error: "근무 기록이 이미 변경되었습니다. 다시 불러와 주세요." }, { status: 409 });
   const earliest = workOn < row.work_on ? workOn : row.work_on;
-  if (row.status === "done" && earliest < `${today.slice(0, 4)}-01-01`) await recalcCarryAfter(admin, row.user_id, earliest, today);
+  const warning = row.status === "done" ? await weekendCarryWarning(admin, row.user_id, earliest, today) : undefined;
   if (row.notion_page_id) {
     if (cancel || dateChanged) await getCalendarSink().cancel(row.notion_page_id).catch(() => undefined);
     else {
@@ -67,5 +63,5 @@ export async function changeWeekend(admin: SupabaseClient, actor: string, ceo: b
       await getCalendarSink().update(row.notion_page_id, { title: `${profile.data?.name ?? ""} 휴일 근무`, start: workOn, leaveType: "weekend_work" }).catch(() => undefined);
     }
   }
-  return NextResponse.json({ ok: true, status: cancel ? "cancelled" : dateChanged ? "requested" : row.status });
+  return NextResponse.json({ ok: true, warning, status: cancel ? "cancelled" : dateChanged ? "requested" : row.status });
 }

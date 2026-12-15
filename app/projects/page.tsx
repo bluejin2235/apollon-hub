@@ -61,7 +61,7 @@ export default function ProjectsPage() {
   const [canRetry, setCanRetry] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [sort, setSort] = useState<ProjectSort>(null);
+  const [sort, setSort] = useState<ProjectSort>({ key: "code", direction: "ascending" });
   const [filter, setFilter] = useState({ status: "", type: "", query: "" });
   const [draft, setDraft] = useState(blankProject);
   const [formError, setFormError] = useState("");
@@ -251,10 +251,13 @@ export default function ProjectsPage() {
       {canDelete ? <dialog ref={deleteDialog} aria-labelledby="delete-project-title" onClose={() => setDeleteTarget(null)}
         className="pm-dialog pm-confirm-dialog pm-stack">
         <h2 id="delete-project-title">프로젝트를 삭제할까요?</h2>
+        {deleteTarget && <div className="pm-details">
+          <strong><span className="pm-accent">{deleteTarget.code}</span>　{deleteTarget.name}</strong>
+          <p className="pm-muted">상태 {deleteTarget.status} · SV {deleteTarget.sv_name || "미정"} · CD {deleteTarget.cd_name || "미정"}</p>
+        </div>}
         <p className="pm-error">삭제하면 되돌릴 수 없습니다.</p>
-        <p className="pm-details">{deleteTarget ? `${deleteTarget.code}_${deleteTarget.name}` : ""}</p>
         <div className="pm-actions">
-          <button type="button" className="pm-btn pm-alt" onClick={() => deleteDialog.current?.close()}>돌아가기</button>
+          <button type="button" className="pm-btn pm-alt" onClick={() => deleteDialog.current?.close()}>취소</button>
           <button type="button" className="pm-btn pm-danger" onClick={() => { if (deleteTarget) void deleteProject(deleteTarget); }}>삭제</button>
         </div>
       </dialog> : null}
@@ -300,7 +303,7 @@ export default function ProjectsPage() {
               })}
             </div>
             <label className="pm-form-wide">{heading("note", "비고")}
-              <textarea rows={2} maxLength={300} className="pm-field" value={draft.note} onChange={(e) => setDraft({ ...draft, note: e.target.value })} />
+              <textarea className="pm-field" rows={2} maxLength={300} value={draft.note} onChange={(e) => setDraft({ ...draft, note: e.target.value })} />
             </label>
           </fieldset>
           {formError ? <p role="alert" className="pm-error">{formError}</p> : null}

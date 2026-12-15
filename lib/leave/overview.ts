@@ -1,4 +1,4 @@
-import { isActiveStaff, employedInYear } from "@/lib/leave/staff-status";
+import { departedProfileIds, isActiveStaff, employedInYear } from "@/lib/leave/staff-status";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { kstToday, loadLedger, loadLedgerHolidays, loadLedgerStaff, sampleLedger, type LeaveLedger, type LedgerReads } from "@/lib/leave/ledger-db";
 import { birthdaySearchEnd, effectiveBirthdayDates, staffBirthday } from "@/lib/leave/birthday";
@@ -87,7 +87,7 @@ export async function buildAnnualPersonal(admin: SupabaseClient, userId: string,
   if (sample) ledger = sampleLedger(asOf);
   const uses = (ledger?.uses ?? []).filter((u) => u.date.slice(0, 4) === year);
   const lots = ledger?.lots ?? [];
-  const refreshLots = lots.filter((lot) => lot.kind === "refresh");
+  const refreshLots = lots.filter((lot) => lot.kind === "refresh" && lot.grantedOn <= asOf);
   const refreshIds = new Set(refreshLots.map((lot) => lot.id));
   const carryLots = lots.filter((lot) => lot.kind === "carryover" && lot.grantedOn.slice(0, 4) === year);
   const carryIds = new Set(carryLots.map((lot) => lot.id));
@@ -211,7 +211,24 @@ export async function buildCalendarMonth(admin: SupabaseClient, first: string, l
     };
     if (!row.user_id || !existing.has(key(event))) events.push(event);
   }
-  return events;
+  // 1월 달력의 앞쪽에는 전년도 12월도 들어가므로 가운데 날짜로 표시 연도를 정한다.
+  const year = addDays(first, 14).slice(0, 4);
+  const employees = [...new Set(events.map(event => event.userId).filter(Boolean))];
+  const hidden = new Set<string>();
+  for (let i = 0; i < employees.length; i += 100) {
+    const batch = employees.slice(i, i + 100);
+    const [staff, departed] = await Promise.all([
+      admin.from("leave_staff").select("user_id, leave_date").in("user_id", batch),
+      departedProfileIds(admin, batch)
+    ]);
+    if (staff.error) throw staff.error;
+    const dates = new Map(staff.data.map(row => [row.user_id, row.leave_date]));
+    for (const id of batch) {
+      const leave_date = dates.get(id);
+      if ((departed.has(id) || !isActiveStaff({ leave_date })) && leave_date?.slice(0, 4) !== year) hidden.add(id);
+    }
+  }
+  return events.filter(event => !hidden.has(event.userId));
 }
 
 export async function buildAnnualTeam(admin: SupabaseClient, asOf = kstToday(), includeCalendar = true): Promise<AnnualTeam> {
@@ -232,8 +249,9 @@ export async function buildAnnualTeam(admin: SupabaseClient, asOf = kstToday(), 
   ]);
   if (holidayRows.error) throw holidayRows.error;
   const staffRows = allStaffRows.filter((row) => isLeaveStaffId(row.user_id));
-  const activeStaff = staffRows.filter((row) => isActiveStaff(row, asOf));
-  const former = staffRows.filter((row) => !isActiveStaff({ leave_date: row.leave_date }, asOf));
+  const inactive = await departedProfileIds(admin, staffRows.map(row => row.user_id));
+  const activeStaff = staffRows.filter((row) => !inactive.has(row.user_id) && isActiveStaff(row, asOf));
+  const former = staffRows.filter((row) => inactive.has(row.user_id) || !isActiveStaff({ leave_date: row.leave_date }, asOf));
   const staffIds = [...activeStaff, ...former.filter((row) => employedInYear(row, Number(year)))].map((row) => String(row.user_id));
   const nameIds = [...new Set([...staffRows, ...teamRows].map((row) => String(row.user_id)))];
   const ledgers = new Map<string, LeaveLedger | null>();

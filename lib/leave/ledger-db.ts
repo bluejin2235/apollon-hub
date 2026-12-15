@@ -3,7 +3,7 @@ import { FOUNDATION_DAY_KIND, withFoundationDays } from "./holidays";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { projectLabel } from "@/components/leave-annual/project-codes";
 import { isLeaveOffDay } from "./rules";
-import { addDays, annualAllocation, buildLedger, carryoverExpiresOn, firstYearMonths, monthlyAccrualDates, summarizeLedger, yearEndCarry, type LedgerResult, type LotInput, type UngrantedYearBalance, type UseInput } from "./calc";
+import { addDays, annualAllocation, buildLedger, carryoverExpiresOn, firstYearMonths, monthlyAccrualDates, summarizeLedger, weekendGrant, yearEndCarry, type LedgerResult, type LotInput, type UngrantedYearBalance, type UseInput } from "./calc";
 
 /** debtBase: extraUses 를 줬을 때, 같은 자료로 계산한 「추가 사용을 빼고」의 마이너스 (신청 전후 비교를 한 번 읽은 자료로 하기 위함) */
 export type LeaveLedger = LedgerResult & {
@@ -116,14 +116,9 @@ export type LedgerReads = {
 };
 
 export async function loadDoneWeekendWork(admin: SupabaseClient, userId: string, history = false) {
-  const columns = "id, work_on, hours, refresh_days, expires_on";
-  const read = <Columns extends string>(select: Columns) => {
-    const query = admin.from("leave_weekend_work").select(select).eq("user_id", userId).eq("status", "done");
-    return history ? query.gte("work_on", "2021-01-01").order("work_on") : query;
-  };
-  const result = await read(history ? `${columns}, recognized_hours, project, project_id, work_note` : `${columns}, recognized_hours`);
-  if (isMissingLeaveColumn(result.error, "recognized_hours", "project_id")) return await read("*");
-  return result;
+  // 선택 칸이 없는 환경에서도 직원마다 실패 후 재조회하지 않도록 서버에서 필요한 값만 꺼낸다.
+  const query = admin.from("leave_weekend_work").select("*").eq("user_id", userId).eq("status", "done");
+  return history ? query.gte("work_on", "2021-01-01").order("work_on") : query;
 }
 
 function buildUngrantedYear(lots: LotInput[], uses: UseInput[], start: string) {
@@ -271,9 +266,8 @@ export async function loadLedger(admin: SupabaseClient, userId: string, asOf: st
       kind: "refresh" as const,
       label: `주말근무 ${String(x.work_on).slice(5)} (${x.recognized_hours == null || x.recognized_hours === x.hours
         ? `인정 ${n(x.hours as Num)}시간` : `보고 ${n(x.hours as Num)}시간 → 인정 ${n(x.recognized_hours as Num)}시간`})`,
-      grantedOn: String(x.work_on),
-      days: n(x.refresh_days as Num),
-      expiresOn: x.expires_on ? String(x.expires_on) : null
+      grantedOn: x.valid_from ?? addDays(String(x.work_on), 1),
+      ...weekendGrant(x)
     }))
   ];
   const uses: UseInput[] = [
@@ -405,7 +399,7 @@ export async function loadLedger(admin: SupabaseClient, userId: string, asOf: st
     ...result,
     ...(opts.includeNextYearBalance && projection ? { nextYearBalance: projection.balanceOn(nextStart) } : {}),
     ...(requestBalance ? { approval: requestBalance } : {}),
-    ...(opts.includeCurrentBalance ? { currentBalance: summarizeLedger(result, asOf.slice(0, 4)) } : {}),
+    ...(opts.includeCurrentBalance ? { currentBalance: summarizeLedger({ ...result, asOf }, asOf.slice(0, 4)) } : {}),
     ...(base ? { debtBase: base.debt, remainingBase: base.totalRemaining } : {}),
     ...(requestsById ? { requestsById } : {}),
     asOf,

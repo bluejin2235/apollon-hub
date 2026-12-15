@@ -71,6 +71,14 @@ export const refreshExpiresOn = (workDate: string): string => {
   const last = new Date(Date.UTC(ny, nm, 0)).getUTCDate();
   return `${ny}-${String(nm).padStart(2, "0")}-${String(Math.min(d, last)).padStart(2, "0")}`;
 };
+/** 완료 건의 수동 조정값을 우선하고 비어 있는 값만 근무 기록으로 계산한다. */
+export function weekendGrant(row: {
+  work_on: string; hours?: number | null; recognized_hours?: number | null;
+  refresh_days?: number | null; expires_on?: string | null;
+}) {
+  const days = Number(row.refresh_days ?? refreshDaysForHours(Number(row.recognized_hours ?? row.hours), row.work_on));
+  return { days, expiresOn: row.expires_on ?? (days ? refreshExpiresOn(row.work_on) : null) };
+}
 /** 이월분은 다음 해 6월 30일까지 */
 export const carryoverExpiresOn = (carryYear: number): string => `${carryYear}-06-30`;
 
@@ -116,11 +124,11 @@ export type LeaveLotBalances = {
   grantRemain: number;
 };
 
-export function summarizeLedger(ledger: LedgerResult | null, year: string) {
+export function summarizeLedger(ledger: (LedgerResult & { asOf?: string }) | null, year: string) {
   const lots = ledger?.lots ?? [];
   const carryLots = lots.filter((lot) => lot.kind === "carryover" && lot.grantedOn.slice(0, 4) === year);
   const grantLots = lots.filter((lot) => lot.kind === "annual" && lot.grantedOn.slice(0, 4) === year);
-  const refreshLots = lots.filter((lot) => lot.kind === "refresh");
+  const refreshLots = lots.filter((lot) => lot.kind === "refresh" && (!ledger?.asOf || lot.grantedOn <= ledger.asOf));
   const uses = (ledger?.uses ?? []).filter((use) => use.date.slice(0, 4) === year);
   return {
     remaining: ledger?.totalRemaining ?? 0,

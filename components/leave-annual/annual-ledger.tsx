@@ -36,7 +36,7 @@ export function AnnualLedger({ tab, canSeeSick, kind }: { tab: LedgerTab; canSee
         <OverviewView key={kind} data={data} team={team} teamError={teamError} onRetryTeam={retryTeam}
           ym={current} onMonth={(y, m) => setYm([y, m])} initialKind={kind} />
       ) : tab === "weekend" ? (
-        <WeekendLedger current={year} staff={[...(team?.everyone ?? []), ...(team?.formerStaff ?? [])]} />
+        <WeekendLedger current={year} staff={team?.everyone ?? []} />
       ) : canSeeSick ? <SickLedger today={data.asOf} /> : null}
     </div>
   );
