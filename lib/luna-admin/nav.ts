@@ -261,9 +261,8 @@ export function buildLunaAdminUrl(
   extra?: Record<string, string>
 ): string {
   const params = new URLSearchParams();
-  if (menu !== "dashboard") {
-    params.set("menu", menu);
-  }
+  // 설정 첫 화면이 구성원 관리로 바뀌어, LUNA 대시보드도 menu 를 꼭 붙여 구분한다.
+  params.set("menu", menu);
   const resolved = canonicalAdminSub(menu, sub ?? defaultSubForAdminMenu(menu));
   if (resolved) {
     params.set("sub", resolved);
