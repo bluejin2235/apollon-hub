@@ -1,4 +1,3 @@
-import { isLeaveStaffId } from "@/lib/leave/rules";
 import { isActiveStaff } from "@/lib/leave/staff-status";
 import { createClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
@@ -21,7 +20,7 @@ async function portalAccess(userId: string) {
     admin.from("leave_staff").select("leave_date").eq("user_id", userId).maybeSingle()
   ]);
   if (staff.error || profile.error) return null;
-  return { role: profile.data?.role ?? null, departed: isLeaveStaffId(userId) && !isActiveStaff({ ...staff.data, status: profile.data?.status }) };
+  return { role: profile.data?.role ?? null, departed: !isActiveStaff({ ...staff.data, status: profile.data?.status }) };
 }
 
 export async function updateSession(request: NextRequest) {

@@ -9,7 +9,7 @@ import * as preview from "../../lib/leave/preview.ts";
 
 const id = "10000000-0000-4000-8000-000000000001";
 const people = ["이택진", "양진영", "가상직원"].map((name, i) => ({
-  name, id: "20000000-0000-4000-8000-00000000000" + i, email: i ? i + "@example.invalid" : preview.LEAVE_DEFAULT_PREVIEW_EMAILS[0]
+  name, role: i === 2 ? "슈퍼관리자" : "직원", id: "20000000-0000-4000-8000-00000000000" + i, email: i ? i + "@example.invalid" : preview.LEAVE_DEFAULT_PREVIEW_EMAILS[0]
 }));
 const [ceo, director, staff] = people;
 const project = { id, updated_at: null, code: "A26B01", name: "전시", type: "상용_B2B", status: "종료", sv_user_id: null, cd_user_id: director.id, note: null };
@@ -33,7 +33,7 @@ function api(user, admin = fakeDb(tables)) {
 }
 const request = (body) => ({ json: async () => body, nextUrl: { searchParams: new URLSearchParams({ id, manage: "1" }) } });
 
-test("직원은 조회만 가능하고 이택진과 양진영만 등록·수정하며 대표만 삭제한다", async () => {
+test("대표와 지정 담당자는 등록·수정하고 슈퍼관리자만 삭제한다", async () => {
   for (const user of people) {
     const admin = fakeDb(tables);
     admin.rpc = async (name, args) => {
@@ -47,14 +47,21 @@ test("직원은 조회만 가능하고 이택진과 양진영만 등록·수정�
     const view = await (await route.GET(request())).json();
     assert.equal(view.projects.length, 1);
     assert.equal(view.canManage, user !== staff);
-    assert.equal(view.canDelete, user === ceo);
+    assert.equal(view.canDelete, user === staff);
     assert.equal(view.staff.length, user === staff ? 0 : 3);
     const create = request({ name: "전시", year: "2026", typeCode: "B", status: "진행중", cdUserId: director.id });
     assert.equal((await route.POST(create)).status, user === staff ? 403 : 201);
     if (user === staff) assert.equal((await route.PATCH(request({ id, updated_at: null, status: "진행중" }))).status, 403);
     assert.equal((await route.PATCH(request({ id, updated_at: null, code: "A26B02" }))).status, user === staff ? 403 : 400);
-    assert.equal((await route.DELETE(request())).status, user === ceo ? 409 : 403);
+    assert.equal((await route.DELETE(request())).status, user === staff ? 409 : 403);
   }
+});
+
+test("미리보기 메일이 없는 슈퍼관리자도 휴일근무 대장에 접근한다", async () => {
+  const admin = fakeDb(tables);
+  assert.equal((await access.checkLeaveAccess(admin, staff, "weekend-ledger", false)).user.id, staff.id);
+  assert.equal((await access.checkLeaveAccess(admin, staff, "ledger", false)).error.status, 403);
+  assert.equal(await access.isLeaveSuperAdmin(admin, { ...staff, is_anonymous: true }), false);
 });
 
 test("변경한 칸만 저장하며 기존 담당자와 코드를 보존한다", async () => {

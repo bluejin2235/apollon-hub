@@ -18,6 +18,7 @@ const ledgerModule = await import("../../lib/leave/ledger-db.ts");
 const { loadLedger } = ledgerModule;
 const { recalcCarryAfter } = await import("../../lib/leave/carry.ts");
 const rules = await import("../../lib/leave/rules.ts");
+const { forecastBalance } = await import("../../lib/leave/annual.ts");
 const calc = await import("../../lib/leave/calc.ts");
 const birthday = await import("../../lib/leave/birthday.ts");
 const overview = await import("../../lib/leave/overview.ts");
@@ -63,14 +64,14 @@ for (const [label, grants] of [["실제 부여", [grant(2026, 17)]], ["올해 �
   test("오류 44와 연말·연초 경계 – " + label, async () => {
     const admin = fixture({ grants });
     const ledger = await assess(admin, "2026-12-28", "2027-01-06");
-    assert.deepEqual(ledger.nextYearBalance, { carry: 16, used: 0, remaining: 16, uses: [] });
+    assert.deepEqual(ledger.nextYearBalance, { forecastRemaining: 33, carry: 16, used: 0, remaining: 16, uses: [] });
     expectApproval(ledger, "confirmed", "2026", 16, 0, 0);
     assert.equal(ledger.totalRemaining, 12);
 
     const saved = fixture({ grants, requests: [annual("2026-12-01"), annual("2026-12-28", "2027-01-06", 7)] });
     const after = await loadLedger(saved, userId, today, { includeNextYearBalance: true });
     assert.deepEqual(after.nextYearBalance, {
-      carry: 12, used: 3, remaining: 9, uses: [{ date: "2027-01-04", days: 3, kind: "annual" }]
+      forecastRemaining: 26, carry: 12, used: 3, remaining: 9, uses: [{ date: "2027-01-04", days: 3, kind: "annual" }]
     });
 
     for (const start of ["2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", holiday, "2027-01-04"]) {
@@ -230,4 +231,20 @@ test("공통의 전사 달력 일정은 제외하고 본인 생일 반차는 앞
   assert.equal((await findLeaveOverlap(admin, testId, "2027-06-10", "2027-06-10")).data[0].id, row.id);
   assert.deepEqual((await findLeaveOverlap(admin, testId, "2027-06-11", "2027-06-11")).data, []);
   assert.ok(!admin.calls.some((call) => call.mutation));
+});
+
+
+test("예상 잔액은 리프레시 만료일과 이월 기한을 실제 장부와 같은 순서로 적용한다", async () => {
+  const refresh = [{ id: "가", user_id: userId, status: "done", work_on: "2026-12-12",
+    hours: 8, refresh_days: 1.5, expires_on: "2027-03-12" }];
+  for (const date of ["2027-03-12", "2027-03-15", "2027-07-01"]) {
+    const requests = [annual(date)];
+    const projected = await loadLedger(fixture({ refresh, requests }), userId, today, { includeNextYearBalance: true });
+    const forecast = forecastBalance("2020-06-11", 2027, projected.nextYearBalance);
+    const actual = await loadLedger(fixture({ refresh, requests, grants: [grant(2027, 17),
+      { ...grant(2027, 17), id: "이월", kind: "carryover", expires_on: "2027-06-30" }] }), userId, "2027-01-01");
+    assert.equal(forecast.remaining, actual.totalRemaining);
+    assert.equal(forecast.refresh, 1.5);
+    assert.equal(actual.uses.at(-1).from[0].lotId, date === "2027-03-12" ? "w:가" : date === "2027-03-15" ? "g:이월" : "g:annual-2027");
+  }
 });

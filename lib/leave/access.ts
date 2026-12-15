@@ -1,3 +1,4 @@
+import { isSuperAdminUser } from "@/lib/luna/auth";
 import { isActiveStaff } from "./staff-status";
 import { NextRequest, NextResponse } from "next/server";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
@@ -28,11 +29,13 @@ export function canAccessLeaveOnServer(user: User): boolean {
   return canAccessLeave(user, process.env.VERCEL_ENV ?? "", leavePreviewEmails());
 }
 
+type LeaveScope = "weekend-ledger" | "ledger" | "ceo" | "projects" | "weekend-review";
+
 export async function requireLeaveUser(
   request: NextRequest,
-  scope?: "ledger" | "ceo" | "projects" | "weekend-review"
+  scope?: LeaveScope
 ): Promise<{ user: User; admin: SupabaseClient } | { error: NextResponse }> {
-  const ledger = scope === "ledger";
+  const ledger = scope === "ledger" || scope === "weekend-ledger";
   const user = await getApiUser(request);
   if (scope === "projects" && (!user || user.is_anonymous)) {
     return { error: NextResponse.json({ error: "로그인이 필요합니다." }, { status: 401 }) };
@@ -45,14 +48,12 @@ export async function requireLeaveUser(
   return checkLeaveAccess(admin, user, scope, allowed);
 }
 
-export async function checkLeaveAccess(admin: SupabaseClient, user: User, scope: "ledger" | "ceo" | "projects" | "weekend-review" | undefined, allowed: boolean) {
+export async function checkLeaveAccess(admin: SupabaseClient, user: User, scope: LeaveScope | undefined, allowed: boolean) {
   const [employee, profile] = await Promise.all([
     admin.from("leave_staff").select("hire_date, leave_date").eq("user_id", user.id).maybeSingle(),
     admin.from("profiles").select("status").eq("id", user.id).maybeSingle()
   ]);
-  const employment = isLeaveStaffId(user.id)
-    ? { ...employee.data, status: profile.data?.status }
-    : { hire_date: employee.data?.hire_date };
+  const employment = { ...employee.data, status: profile.data?.status };
   if (employee.error || profile.error || !isActiveStaff(employment, kstToday())) {
     return { error: NextResponse.json({ error: "재직 여부를 확인해 주세요." }, { status: 403 }) };
   }
@@ -62,7 +63,7 @@ export async function checkLeaveAccess(admin: SupabaseClient, user: User, scope:
   if (scope === "weekend-review" && (user.is_anonymous || !(await isLeaveCeo(admin, user)) && !(await isWeekendProjectSv(admin, user.id)))) {
     return { error: NextResponse.json({ error: "메시지함을 사용할 권한이 없습니다." }, { status: 403 }) };
   }
-  if (!allowed && !(await isSickLedgerReader(admin, user))) {
+  if (!allowed && !(scope === "weekend-ledger" && await isLeaveSuperAdmin(admin, user)) && !(await isSickLedgerReader(admin, user))) {
     return { error: NextResponse.json({ error: "볼 수 있는 권한이 없습니다." }, { status: 403 }) };
   }
   return { user, admin };
@@ -102,6 +103,10 @@ export async function isLeaveCeo(admin: SupabaseClient, user: User): Promise<boo
   // 직원 표에서 직책이 「대표」로 확인될 때만 대표다. 표에 없거나 조회가 실패하면 대표가 아니다 (코덱스 검수 1).
   const { data, error } = await admin.from("leave_staff").select("position").eq("user_id", user.id).maybeSingle();
   return !error && !!data && data.position === "대표";
+}
+
+export async function isLeaveSuperAdmin(admin: SupabaseClient, user: User) {
+  return !user.is_anonymous && isLeaveStaffId(user.id) && await isSuperAdminUser(admin, user);
 }
 
 export async function canManageLeaveProjects(admin: SupabaseClient, user: User): Promise<boolean> {

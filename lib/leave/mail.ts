@@ -433,7 +433,9 @@ async function changeTable(admin: SupabaseClient, owner: Person, type: string, i
   const ledger = orig ? await loadLedger(admin, String(orig.user_id), kstToday(), { approval, replaceRequest }).catch(() => null) : null;
   const balances = ledger?.approval?.balances;
   return leaveTable(state, [
-    ["요청자", person(owner)], ["급여 공제 동의", info.consentDays ? "추가 마이너스 연차 " + daysText(info.consentDays) : null], ["요청 사유", target.reason], ["처리 사유", note],
+    ["요청자", person(owner)],
+    ["일수", !cancel && days != null && days === originalDays ? daysText(days) : null],
+    ["급여 공제 동의", info.consentDays ? "추가 마이너스 연차 " + daysText(info.consentDays) : null], ["요청 사유", target.reason], ["처리 사유", note],
     ["처리 뒤 남은 연차", balances?.map(b => b.year + "년 " + daysText(b.remaining)).join(" · ") ?? daysText(ledger?.totalRemaining)]
   ], comparison);
 }

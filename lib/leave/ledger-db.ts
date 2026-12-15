@@ -160,6 +160,11 @@ function buildUngrantedYear(lots: LotInput[], uses: UseInput[], start: string) {
     buildLedger(available, [...appliedUses, ...extra], date, { debtSettledBefore: start });
   return {
     carriedDebt: debt,
+    forecastRemaining(days: number) {
+      const annual: LotInput = { id: "forecast", kind: "annual", label: "올해 부여 예정",
+        grantedOn: start, expiresOn: year + "-12-31", days };
+      return buildLedger([...available, annual], appliedUses, start, { debtSettledBefore: start }).totalRemaining;
+    },
     balanceOn(date: string): UngrantedYearBalance {
       return { carry: carry - debt, used, remaining: ledgerOn(date).totalRemaining, uses: entries };
     },
@@ -404,7 +409,10 @@ export async function loadLedger(admin: SupabaseClient, userId: string, asOf: st
   }
   return {
     ...result,
-    ...(opts.includeNextYearBalance && projection ? { nextYearBalance: projection.balanceOn(nextStart) } : {}),
+    ...(opts.includeNextYearBalance && projection ? { nextYearBalance: {
+      ...projection.balanceOn(nextStart),
+      forecastRemaining: projection.forecastRemaining(hire ? annualAllocation(hire, Number(nextYear)) ?? 0 : 0)
+    } } : {}),
     ...(requestBalance ? { approval: requestBalance } : {}),
     ...(opts.includeCurrentBalance ? { currentBalance: summarizeLedger({ ...result, asOf }, asOf.slice(0, 4)) } : {}),
     ...(base ? { debtBase: base.debt, remainingBase: base.totalRemaining } : {}),

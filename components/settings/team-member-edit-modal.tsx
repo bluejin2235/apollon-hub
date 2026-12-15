@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
+import { authedFetch, readApiError } from "@/lib/org/use-directory";
 import { supabase } from "@/lib/supabase/client";
 
 type Role = "슈퍼관리자" | "중간관리자" | "멤버";
@@ -73,13 +74,23 @@ export function TeamMemberEditModal({ member, onClose, onSaved }: Props) {
         }
       }
 
+      if (status === "퇴사") {
+        const result = await authedFetch("/api/admin/members/" + member.id, {
+          method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status })
+        });
+        if (!result.ok) {
+          setError(await readApiError(result, "퇴사 처리에 실패했습니다."));
+          return;
+        }
+      }
+
       const { error: upErr } = await supabase
         .from("profiles")
         .update({
           name: name.trim(),
           department: department.trim(),
           role,
-          status
+          ...(status === "퇴사" ? {} : { status })
         })
         .eq("id", member.id);
 

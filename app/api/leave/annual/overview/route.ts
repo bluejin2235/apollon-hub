@@ -12,7 +12,7 @@ const HISTORY_TIMEOUT_MS = 4_000;
 /** 조회 범위에 따라 개인 자료 또는 전사 자료를 반환한다. */
 export async function GET(request: NextRequest) {
   const scope = request.nextUrl.searchParams.get("scope");
-  const gate = scope === "history" ? await requireOwnLeaveHistoryUser(request, true) : await requireLeaveUser(request, "ledger");
+  const gate = scope === "history" ? await requireOwnLeaveHistoryUser(request, true) : await requireLeaveUser(request, scope === "personal" ? "weekend-ledger" : "ledger");
   if ("error" in gate) return gate.error;
   const { admin, user } = gate;
   const asOf = kstToday();

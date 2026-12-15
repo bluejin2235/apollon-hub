@@ -125,11 +125,12 @@ export default function ProjectsPage() {
   }
 
   async function deleteProject(project: Project) {
-    if (busy) return;
+    if (!canDelete || busy) return;
     deleteDialog.current?.close();
     setBusy(true);
     const result = await call(endpoint + "?id=" + encodeURIComponent(project.id), "DELETE");
     setNotice(result.ok ? "프로젝트를 삭제했습니다." : result.data.error ?? "삭제하지 못했습니다.");
+    if (result.status === 403) setCanDelete(false);
     if (result.ok) await load();
     setBusy(false);
   }

@@ -2,7 +2,7 @@ import { departedIds, kstToday } from "@/lib/leave/staff-status";
 import { isLeaveStaffId, isWeekend } from "@/lib/leave/rules";
 import { NextRequest, NextResponse } from "next/server";
 import { projectLabel } from "@/components/leave-annual/project-codes";
-import { isLeaveCeo, requireLeaveCeo, requireLeaveUser } from "@/lib/leave/access";
+import { isLeaveSuperAdmin, requireLeaveUser } from "@/lib/leave/access";
 import { LEAVE_PAGE_SIZE, leaveYearPage } from "@/lib/leave/annual";
 import { addDays, weekendGrant } from "@/lib/leave/calc";
 import { readLeaveBody } from "@/lib/leave/json-body";
@@ -40,7 +40,7 @@ async function loadWeekendRows(
 }
 
 export async function GET(request: NextRequest) {
-  const gate = await requireLeaveUser(request, "ledger");
+  const gate = await requireLeaveUser(request, "weekend-ledger");
   if ("error" in gate) return gate.error;
   const params = request.nextUrl.searchParams;
   const range = leaveYearPage(params);
@@ -86,7 +86,7 @@ export async function GET(request: NextRequest) {
     for (const project of oldProjects?.data ?? []) {
       oldLabels.set(project.name, oldLabels.has(project.name) ? null : projectLabel(project));
     }
-    const canEdit = isLeaveStaffId(gate.user.id) && await isLeaveCeo(gate.admin, gate.user);
+    const canEdit = await isLeaveSuperAdmin(gate.admin, gate.user);
     return NextResponse.json({
       canEdit,
       hasMore: merged.length > range.offset + LEAVE_PAGE_SIZE,
@@ -115,11 +115,11 @@ function version(row: Record<string, unknown>) {
 }
 
 export async function PATCH(request: NextRequest) {
-  const gate = await requireLeaveCeo(request);
+  const gate = await requireLeaveUser(request, "weekend-ledger");
   if ("error" in gate) return gate.error;
   const { admin, user } = gate;
   const fail = (error: string, status = 400) => NextResponse.json({ error }, { status });
-  if (!isLeaveStaffId(user.id)) return fail("대표만 수정할 수 있습니다.", 403);
+  if (!await isLeaveSuperAdmin(admin, user)) return fail("슈퍼관리자만 수정할 수 있습니다.", 403);
   const body = await readLeaveBody(request);
   if (!body || typeof body.id !== "string" || Object.keys(body).some(key => !["id", "version", "values", "confirmed"].includes(key))) {
     return fail("수정 요청을 확인해 주세요.");
@@ -180,6 +180,19 @@ export async function PATCH(request: NextRequest) {
     }
   }
   if (Object.hasOwn(row, "updated_at")) patch.updated_at = new Date().toISOString();
+  try {
+    const log = await admin.from("leave_weekend_edit_log").insert({
+      actor_id: user.id, source_table: table, record_id: id, employee_id: row.user_id, changes
+    });
+    if (log.error) {
+      if (["42P01", "PGRST205"].includes(log.error.code)) {
+        return fail("수정 기록 표가 아직 없어 저장할 수 없습니다. 관리자에게 문의하세요", 409);
+      }
+      return fail("수정 기록을 저장하지 못했습니다.", 500);
+    }
+  } catch {
+    return fail("수정 기록을 저장하지 못했습니다.", 500);
+  }
   let update = admin.from(table).update(patch).eq("id", id);
   for (const field of guardedFields) {
     if (!Object.hasOwn(row, field)) continue;
@@ -190,14 +203,6 @@ export async function PATCH(request: NextRequest) {
   if (saved.error?.code === "23505") return fail("같은 날의 근무 기록이 이미 있습니다.", 409);
   if (saved.error) return fail("휴일근무 기록을 저장하지 못했습니다.", 500);
   if (!saved.data) return conflict();
-  try {
-    const log = await admin.from("leave_weekend_edit_log").insert({
-      actor_id: user.id, source_table: table, record_id: id, employee_id: row.user_id, changes
-    });
-    if (log.error && !["42P01", "PGRST205"].includes(log.error.code)) console.warn("휴일근무 수정 이력 기록 실패", log.error.code);
-  } catch {
-    console.warn("휴일근무 수정 이력 기록 실패");
-  }
   if (row.status === "done" && changes.some(c => ["refresh", "date", "starts", "ends"].includes(c.key))) {
     const warning = await weekendCarryWarning(admin, row.user_id, [row.work_on, values.date].sort()[0], today);
     if (warning) return NextResponse.json({ ok: true, warning });

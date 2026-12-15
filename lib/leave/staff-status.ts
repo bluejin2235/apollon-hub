@@ -9,6 +9,10 @@ export function isActiveStaff(row: Employment, today = kstToday()) {
   return row.status !== "퇴사" && (!row.hire_date || row.hire_date <= today) && (!row.leave_date || row.leave_date >= today);
 }
 
+export function validDepartureOrder(hireDate: string | null, leaveDate: string) {
+  return !!hireDate && hireDate < leaveDate;
+}
+
 export function employedInYear(row: Employment, year: number) {
   return (!row.hire_date || row.hire_date <= `${year}-12-31`) &&
     isActiveStaff({ leave_date: row.leave_date }, `${year}-01-01`);

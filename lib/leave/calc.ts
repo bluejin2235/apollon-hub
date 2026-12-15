@@ -110,6 +110,7 @@ export function yearEndCarry(ledger: LedgerResult | null) {
 }
 
 export type UngrantedYearBalance = {
+  forecastRemaining?: number;
   carry: number;
   used: number;
   remaining: number;

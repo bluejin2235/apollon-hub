@@ -106,6 +106,7 @@ function Balance({ data, year, current, legacy, items, weekend }: { data: Annual
         <table className="ledger-entries small" aria-label="부여 전 연차 명세">
           <thead><tr><th scope="col">항목</th><th scope="col">더하기 (+)</th><th scope="col">빼기 (−)</th></tr></thead>
           <tbody>
+            {forecast.refresh > 0 && <BalanceEntry label="리프레시" days={forecast.refresh} direction="add" />}
             <BalanceEntry label="전년 이월 예정" days={forecast.carry} direction="add" />
             <BalanceEntry label={`${year}년 부여 예정`} days={forecast.grant} direction="add" />
             <BalanceEntry label={`${year}년 사용 예정(합계)`} days={forecast.used} direction="subtract" />
@@ -353,7 +354,7 @@ export function MyLeaveView({ data, reload, initialKind, initialItem }: { data: 
               </select>
               <select className="field ledger-select" aria-label="연차 종류 거르기" value={kind} onChange={(event) => setKind(event.target.value)}>
                 <option value="">모든 종류</option>
-                {FILTERS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                {FILTERS.filter(([value]) => value !== "menstrual" || data.me.showHealth).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
               </select>
             </div>
           </div>

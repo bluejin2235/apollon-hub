@@ -321,7 +321,7 @@ function DetailDialog({
             className={dangerBtn}
             disabled={busy || member.status === "퇴사" || member.id === selfId}
             onClick={() => {
-              if (window.confirm(`${member.name} 님을 퇴사 처리할까요? 더 이상 로그인할 수 없습니다.`)) {
+              if (window.confirm(`${member.name} 님을 퇴사 처리할까요? 퇴사일이 비어 있으면 오늘로 저장됩니다. 더 이상 로그인할 수 없습니다.`)) {
                 void patch({ status: "퇴사" }, "퇴사 처리했습니다.").then((ok) => {
                   if (ok) onClose();
                 });

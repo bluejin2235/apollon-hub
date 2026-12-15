@@ -30,7 +30,7 @@ type Sick = {
   id: string; user_id: string; name: string; leave_type: string; start_on: string; end_on: string; days: number;
   annual_days: number | null; sick_days: number | null; sick_pay_ratio: number | null; reason: string | null; yearSickDays: number; hasCert: boolean; sick_approved_at: string | null; id2?: string;
 };
-type Staff = { hireDate: string | null; leaveDate: string | null; active: boolean; id: string; name: string; dept: string | null; position: string | null; gender: "M" | "F" | null; partLeaderId: string | null };
+type Staff = { departed: boolean; hireDate: string | null; leaveDate: string | null; active: boolean; id: string; name: string; dept: string | null; position: string | null; gender: "M" | "F" | null; partLeaderId: string | null };
 type Settle = {
   name: string; hireDate: string; leaveDate: string | null; asOf: string; annualRemaining: number; carryoverRemaining: number;
   refreshRemaining: number; totalRemaining: number; debt: number; result: string;
@@ -378,9 +378,9 @@ export default function LeaveAdminView() {
           </select>
           {selectedStaff && <>
             <span>{selectedStaff.name}{!selectedStaff.active && <DepartureBadge />} · 입사일 {selectedStaff.hireDate || "미등록"}</span>
-            <label>퇴사일 <input className={input} type="date" value={leaveDate} disabled={savingDate} onChange={(e) => setLeaveDraft(e.target.value)} /></label>
+            <label>퇴사일 <input className={input} type="date" value={leaveDate} required={selectedStaff.departed} disabled={savingDate} onChange={(e) => setLeaveDraft(e.target.value)} /></label>
             <button type="button" className="text-blue-700 disabled:text-slate-400" disabled={savingDate || !leaveDate || leaveDate === selectedStaff.leaveDate} onClick={() => void saveDeparture(leaveDate)}>퇴사일 저장</button>
-            <button type="button" className="text-blue-700 disabled:text-slate-400" disabled={savingDate || !selectedStaff.leaveDate} onClick={() => void saveDeparture(null)}>퇴사일 지우기</button>
+            <button type="button" className="text-blue-700 disabled:text-slate-400" disabled={savingDate || selectedStaff.departed || !selectedStaff.leaveDate} onClick={() => void saveDeparture(null)}>퇴사일 지우기</button>
           </>}
         </div>
         <p className="mt-2 text-xs text-slate-500">퇴사일 당일까지 재직으로 처리합니다. 지난 기록은 보존됩니다.</p>

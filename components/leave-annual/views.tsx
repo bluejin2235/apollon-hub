@@ -156,7 +156,7 @@ function StaffBalances({ team, current, year, onYear, onPerson }: {
 }) {
   const [includeFormer, setIncludeFormer] = useState(false);
   const people = year === current && !includeFormer ? team.everyone : [...team.everyone, ...(team.formerStaff ?? [])]
-    .filter((person) => (!person.firstYear || person.firstYear <= year) && (!person.lastYear || person.lastYear >= year))
+    .filter((person) => (!person.firstYear || person.firstYear <= year) && (!person.departed || (person.lastYear != null && person.lastYear >= year)))
     .sort((a, b) => a.name.localeCompare(b.name, "ko"));
   const rows = people.map((person) => {
     if (year === current) return { person, ...person };

@@ -45,7 +45,7 @@ admin.from = (table) => {
 const gate = async () => ({ admin, user: { id: "본인" } });
 const mocks = {
   "next/server": { NextResponse: { json: Response.json } },
-  "@/lib/leave/access": { requireLeaveUser: gate, requireLeaveCeo: gate, canManageLeaveProjects: () => true, isLeaveCeo: () => true },
+  "@/lib/leave/access": { requireLeaveUser: gate, requireLeaveCeo: gate, isLeaveSuperAdmin: () => false, canManageLeaveProjects: () => true, isLeaveCeo: () => true },
   "@/lib/leave/ledger-db": ledger, "@/lib/leave/rules": rules,
   "@/lib/leave/weekend-approver": weekend, "@/lib/leave/mail": {}
 };
@@ -101,7 +101,7 @@ test("퇴사한 직원의 접근 및 대리 신청을 거부한다", async () =>
   assert.equal((await access.requireLeaveUser({})).error.status, 403);
   const db = fakeDb({ leave_staff: tables.leave_staff, profiles: [current, tester].map(id => ({ id, status: "퇴사" })) });
   assert.equal((await access.checkLeaveAccess(db, { id: current }, undefined, true)).error.status, 403);
-  assert.equal((await access.checkLeaveAccess(db, { id: tester }, undefined, true)).user.id, tester);
+  assert.equal((await access.checkLeaveAccess(db, { id: tester }, undefined, true)).error.status, 403);
   assert.ok((await status.departedIds(db, [current])).has(current));
   const directory = loadTs("app/api/leave/staff/route.ts", {
     ...mocks, "@/lib/leave/access": { requireLeaveUser: async () => ({ admin: db }) }
@@ -176,5 +176,55 @@ test("퇴사자와 공통 계정은 프로젝트에 새로 지정할 수 없다"
       const response = await route.PATCH({ json: async () => ({ id: current, updated_at: null, [key]: id }) });
       assert.equal(response.status, 400);
     }
+  }
+});
+
+
+test("퇴사일 없는 퇴사자는 재직 목록과 연차 부여·이월 재계산에서 제외하고 날짜 삭제를 거절한다", async () => {
+  const db = fakeDb({ leave_staff: [employee(current, null)], profiles: [{ id: current, status: "퇴사" }] });
+  const from = db.from;
+  db.from = table => {
+    const query = from(table);
+    query.lt = query.lte = () => query;
+    return query;
+  };
+  const deps = { ...mocks, "@/lib/leave/access": { requireLeaveCeo: async () => ({ admin: db }) },
+    "@/lib/leave/calc": {}, "@/lib/leave/carry": {} };
+  const staff = loadTs("app/api/leave/admin/staff/route.ts", deps);
+  const grants = loadTs("app/api/leave/admin/grants/route.ts", deps);
+  const request = extra => ({ json: async () => ({ userId: current, year: 2026, days: 10, ...extra }) });
+  assert.equal((await (await staff.GET({})).json()).staff[0].active, false);
+  assert.equal((await staff.PATCH(request({ leaveDate: null }))).status, 400);
+  assert.deepEqual((await (await grants.POST(request({ dryRun: true }))).json()).plan, []);
+  assert.equal((await (await grants.POST(request({ recalc: true }))).json()).changed, 0);
+  assert.equal((await grants.PUT(request())).status, 400);
+  assert.deepEqual((await overview.buildAnnualTeam(db, today, false)).everyone, []);
+});
+
+test("구성원 퇴사 처리 전에 한국 날짜를 채우고 기존 날짜 보존 및 저장 실패를 검사한다", async () => {
+  for (const mode of ["빈 날짜", "기존 날짜", "저장 실패", "직원 없음"]) {
+    const db = fakeDb({ leave_staff: mode === "직원 없음" ? [] : [employee(current, mode === "기존 날짜" ? "2026-11-01" : null)] });
+    const writes = [];
+    const from = db.from;
+    db.from = table => {
+      const query = from(table);
+      query.update = patch => {
+        writes.push([table, patch.leave_date ?? patch.status]);
+        if (mode === "저장 실패") query.eq("user_id", "없는 직원");
+        return query;
+      };
+      return query;
+    };
+    const route = loadTs("app/api/admin/members/[id]/route.ts", {
+      "next/server": { NextResponse: Response },
+      "@/lib/leave/staff-status": { ...status, kstToday: () => today },
+      "@/lib/org/server": { requireActor: async () => ({ actor: { id: former }, svc: db }),
+        STATUS_VALUES: ["퇴사"], logAdminChange: async () => {}, jsonError: (error, status) => Response.json({ error }, { status }) }
+    });
+    const response = await route.PATCH({ json: async () => ({ status: "퇴사" }) }, { params: { id: current } });
+    const ok = mode === "빈 날짜" || mode === "기존 날짜";
+    assert.equal(response.status, ok ? 200 : 409);
+    assert.deepEqual(writes, [...(["빈 날짜", "저장 실패"].includes(mode) ? [["leave_staff", today]] : []),
+      ...(ok ? [["profiles", "퇴사"]] : [])]);
   }
 });

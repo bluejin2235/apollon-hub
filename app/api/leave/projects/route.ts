@@ -2,7 +2,7 @@ import { readLeaveBody } from "@/lib/leave/json-body";
 import { isLeaveStaffId } from "@/lib/leave/rules";
 import { departedIds, departedProfileIds, isActiveStaff } from "@/lib/leave/staff-status";
 import { after, NextRequest, NextResponse } from "next/server";
-import { isLeaveCeo, requireLeaveUser } from "@/lib/leave/access";
+import { isLeaveSuperAdmin, requireLeaveUser } from "@/lib/leave/access";
 import { weekendApproval, weekendProjectSv } from "@/lib/leave/weekend-approver";
 import { nameMap } from "@/lib/leave/names";
 import { isMissingLeaveColumn } from "@/lib/leave/ledger-db";
@@ -170,7 +170,7 @@ async function requireProjectManager(request: NextRequest) {
 export async function DELETE(request: NextRequest) {
   const gate = await requireLeaveUser(request, "projects");
   if ("error" in gate) return gate.error;
-  if (!await isLeaveCeo(gate.admin, gate.user)) return NextResponse.json({ error: "대표만 삭제할 수 있습니다." }, { status: 403 });
+  if (!await isLeaveSuperAdmin(gate.admin, gate.user)) return NextResponse.json({ error: "슈퍼관리자만 삭제할 수 있습니다." }, { status: 403 });
   const id = request.nextUrl.searchParams.get("id");
   if (!isUuid(id)) return NextResponse.json({ error: "프로젝트를 다시 골라 주세요." }, { status: 400 });
   const linked = () => NextResponse.json({ error: "연결된 휴일근무 또는 리프레시 기록이 있습니다. 상태를 종료로 바꿔 주세요." }, { status: 409 });

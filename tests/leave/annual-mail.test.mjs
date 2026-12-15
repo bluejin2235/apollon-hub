@@ -46,6 +46,7 @@ test("예상 부여분은 화면에만 더하고 판정 잔액은 유지한다",
 test("보건 휴가 사용은 여성만 표시하고 신청 카드 명칭을 유지한다", () => {
   assert.deepEqual(["M", null, undefined, "F"].map(annual.showHealthLeave), [false, false, false, true]);
   const source = readFileSync("components/leave-annual/my-leave.tsx", "utf8");
+  assert.match(source, /FILTERS\.filter.*value !== "menstrual" \|\| data.me.showHealth/);
   assert.match(source, /data.me.showHealth && <div><dt>보건 휴가 사용/);
   assert.doesNotMatch(source, /생리|판정 기준|아직 부여 전/);
   assert.match(readFileSync("components/leave-annual/views.tsx", "utf8"), /<h2>생리 휴가/);
@@ -60,6 +61,7 @@ test("빈 메일 행과 동일한 변화는 생략하고 영 일은 유지한다
   assert.match(box, /기존 → 변경/);
   assert.match(box, /<s>기존일<\/s> →/);
   assert.doesNotMatch(box, /일수/);
+  assert.match(mail.changeComparison([["일수", "1일", "2일"]]), /일수.*<s>1일<\/s> → <b.*2일/);
 });
 
 const item = { kind: "negative", id: crypto.randomUUID(), actor: crypto.randomUUID(), version: "합성" };
@@ -205,8 +207,11 @@ test("퇴사일 당일까지 통과하고 다음 날에는 안내 화면과 접�
   assert.equal(await visit("/hub"), "/departed");
   record.user_id = profile.id = [...rules.LEAVE_TEST_USER_IDS][0];
   sessionUser = { id: record.user_id };
-  record.leave_date = "2020-01-01";
+  assert.equal(await visit("/hub"), "/departed");
+  profile.status = "근무";
   assert.equal(await visit("/hub"), "통과");
+  record.leave_date = "2020-01-01";
+  assert.equal(await visit("/hub"), "/departed");
 });
 
 test("운영 확정 메일에는 시험 표시와 노션 준비 문구를 넣지 않는다", async t => {
@@ -243,6 +248,7 @@ test("생일 반차 수정 요청과 처리 결과는 바뀐 날짜만 비교하
   assert.doesNotMatch(after, /mail-action/);
   for (const html of [before, after]) {
     assert.match(html, /<s>2026년 12월 21일.*<\/s> → <b.*2026년 12월 22일/);
+    assert.equal(html.match(/일수/g)?.length, 1);
     assert.match(html, /일정 변경/);
     assert.match(html, /처리 뒤 남은 연차/);
     assert.doesNotMatch(html, /일수 변화|0.50일 →|>\s*-\s*</);

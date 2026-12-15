@@ -181,7 +181,9 @@ export function publicLeaveKind(kind: string): string {
 /** 화면 전용 예상치. 승인 판정용 잔액에는 예정 부여분을 더하지 않는다. */
 export function forecastBalance(hireDate: string | null, year: number, balance: UngrantedYearBalance) {
   const grant = hireDate ? annualAllocation(hireDate, year) : null;
-  return { ...balance, grant, remaining: grant == null ? null : balance.carry + grant - balance.used };
+  const remaining = grant == null ? null : balance.forecastRemaining ?? balance.remaining + grant;
+  const refresh = remaining == null || grant == null ? 0 : remaining - grant - balance.carry + balance.used;
+  return { ...balance, grant, refresh, remaining };
 }
 
 export const showHealthLeave = (gender: unknown) => gender === "F";

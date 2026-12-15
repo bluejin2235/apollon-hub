@@ -57,7 +57,7 @@ function setup(actor, logMissing = false, options = {}) {
   const row = { ...original };
   const tables = {
     leave_holidays: options.holidays ?? [], leave_weekend_work: [row], hub_projects: [{ id: projectId, code: "A26B01", name: "전시" }],
-    profiles: [{ id: "직원", name: "가상" }], leave_staff: [{ user_id: actor, position: actor === "일반" ? "직원" : "대표" }]
+    profiles: [{ id: "직원", name: "가상" }, { id: actor, role: ["일반", "대표직책"].includes(actor) ? "직원" : "슈퍼관리자" }], leave_staff: [{ user_id: actor, position: actor === "대표직책" ? "대표" : "직원" }]
   };
   const admin = fakeDb(tables, logMissing ? { leave_weekend_edit_log: { code: "42P01" } } : options.errors ?? {});
   const from = admin.from;
@@ -88,8 +88,7 @@ function setup(actor, logMissing = false, options = {}) {
   const gate = async () => ({ admin, user });
   const route = loadTs("app/api/leave/weekend/ledger/route.ts", {
     "next/server": server, "node:crypto": crypto,
-    "@/lib/leave/access": { requireLeaveUser: gate, isLeaveCeo: access.isLeaveCeo,
-      requireLeaveCeo: async () => await access.isLeaveCeo(admin, user) ? gate() : { error: Response.json({}, { status: 403 }) } },
+    "@/lib/leave/access": { requireLeaveUser: gate, isLeaveSuperAdmin: access.isLeaveSuperAdmin },
     "@/lib/leave/ledger-db": ledger, "@/lib/leave/rules": rules, "@/lib/leave/annual": annual,
     "@/lib/leave/calc": calc, "@/lib/leave/legacy": legacy, "@/lib/leave/weekend-ledger": edit,
     "@/lib/leave/staff-status": { ...staff, kstToday: () => options.today ?? "2026-12-15" },
@@ -101,15 +100,15 @@ function setup(actor, logMissing = false, options = {}) {
 }
 
 test("일반 직원과 공통 계정은 수정 단추 권한도 저장 권한도 없다", async () => {
-  for (const actor of ["일반", ...rules.LEAVE_TEST_USER_IDS]) {
+  for (const actor of ["일반", "대표직책", ...rules.LEAVE_TEST_USER_IDS]) {
     const { get, save } = setup(actor);
     assert.equal((await get()).canEdit, false);
     assert.equal((await save("", {})).status, 403);
   }
 });
 
-test("대표가 확인한 수동 일수만 저장하고 이전 값, 수정자 및 충돌을 확인한다", async () => {
-  const { get, save, row, admin } = setup("대표");
+test("슈퍼관리자가 확인한 수동 일수만 저장하고 이전 값, 수정자 및 충돌을 확인한다", async () => {
+  const { get, save, row, admin } = setup("관리자");
   const data = await get();
   assert.equal(data.canEdit, true);
   const version = data.rows[0].version;
@@ -120,7 +119,7 @@ test("대표가 확인한 수동 일수만 저장하고 이전 값, 수정자 �
   assert.equal(row.refresh_days, 1);
   assert.equal((await save(version, change, true)).status, 409);
   const log = admin.calls.find(c => c.table === "leave_weekend_edit_log").mutation;
-  assert.equal(log.actor_id, "대표");
+  assert.equal(log.actor_id, "관리자");
   assert.deepEqual(log.changes.find(c => c.key === "refresh"), { key: "refresh", label: "리프레시 (일)", before: 1.5, after: 1 });
   const balance = await ledger.loadLedger(admin, "직원", "2026-12-15");
   assert.equal(calc.summarizeLedger(balance, "2026").refreshRemaining, 1);
@@ -129,8 +128,18 @@ test("대표가 확인한 수동 일수만 저장하고 이전 값, 수정자 �
   assert.equal(calc.summarizeLedger(future, "2026").refreshRemaining, 0);
 });
 
-test("수정 이력 표와 수정 시각이 없어도 원본을 비교하고 저장한다", async () => {
-  const { get, save, row } = setup("대표", true);
+test("수정 기록 표가 없거나 기록 저장에 실패하면 원본을 바꾸지 않는다", async () => {
+  for (const code of ["42P01", "PGRST205", "42501"]) {
+    const { get, save, row } = setup("관리자", false, { errors: { leave_weekend_edit_log: { code } } });
+    const response = await save((await get()).rows[0].version, { place: "현장" });
+    assert.equal(response.status, code === "42501" ? 500 : 409);
+    if (code !== "42501") assert.equal((await response.json()).error, "수정 기록 표가 아직 없어 저장할 수 없습니다. 관리자에게 문의하세요");
+    assert.deepEqual(row, original);
+  }
+});
+
+test("수정 시각이 없어도 원본을 비교한다", async () => {
+  const { get, save, row } = setup("관리자");
   delete row.updated_at;
   const { version } = (await get()).rows[0];
   assert.equal((await save(version, { place: "현장" })).status, 200);
@@ -138,7 +147,7 @@ test("수정 이력 표와 수정 시각이 없어도 원본을 비교하고 저
 });
 
 test("완료 전에는 수정할 수 없고 최초 승인 시각 변경은 조회 후와 저장 직전 모두 충돌한다", async () => {
-  const pending = setup("대표");
+  const pending = setup("관리자");
   for (const status of ["reported", "requested", "approved"]) {
     pending.row.status = status;
     if (status === "reported") assert.equal((await pending.get()).rows[0].version, undefined);
@@ -148,7 +157,7 @@ test("완료 전에는 수정할 수 없고 최초 승인 시각 변경은 조�
   }
   for (const late of [true, false]) {
     const approve = row => { row.report_first_approved_at = "2026-10-07T00:00:00Z"; };
-    const { row, get, save } = setup("대표", false, { beforeUpdate: late ? approve : undefined });
+    const { row, get, save } = setup("관리자", false, { beforeUpdate: late ? approve : undefined });
     row.report_first_approved_at = null;
     const { version } = (await get()).rows[0];
     if (!late) approve(row);
@@ -158,7 +167,7 @@ test("완료 전에는 수정할 수 없고 최초 승인 시각 변경은 조�
 });
 
 test("부여 일수와 만료일이 비어 있으면 대장과 잔여 모두 인정 시간으로 계산한다", async () => {
-  const { row, get, admin } = setup("대표");
+  const { row, get, admin } = setup("관리자");
   Object.assign(row, { hours: 5, refresh_days: null, expires_on: null });
   const entry = (await get()).rows[0];
   assert.equal(entry.refresh, 1.5);
@@ -171,7 +180,7 @@ test("부여 일수와 만료일이 비어 있으면 대장과 잔여 모두 인
 
 test("미래 근무와 평일 변경, 근무 당일 사용을 막고 등록된 휴일과 주말은 허용한다", async () => {
   for (const [date, expected] of [["2026-12-19", 400], ["2026-10-06", 400], ["2026-10-07", 200], ["2026-10-10", 200]]) {
-    const { get, save } = setup("대표", false, { holidays: [{ holiday_on: "2026-10-07" }] });
+    const { get, save } = setup("관리자", false, { holidays: [{ holiday_on: "2026-10-07" }] });
     const { version } = (await get()).rows[0];
     assert.equal((await save(version, { date, starts: calc.addDays(date, 1), ends: calc.refreshExpiresOn(date) })).status, expected);
   }
@@ -179,7 +188,7 @@ test("미래 근무와 평일 변경, 근무 당일 사용을 막고 등록된 �
 });
 
 test("인정 3시간에 종료일만 남아도 근무 내용을 저장한다", async () => {
-  const { get, save, row } = setup("대표");
+  const { get, save, row } = setup("관리자");
   Object.assign(row, { recognized_hours: 3, refresh_days: 0 });
   const entry = (await get()).rows[0];
   assert.equal(entry.starts, null);
@@ -188,7 +197,7 @@ test("인정 3시간에 종료일만 남아도 근무 내용을 저장한다", a
 });
 
 test("소급 저장 후 이월 조회가 실패하면 저장을 유지하고 재계산 경고를 보낸다", async () => {
-  const { get, save, row } = setup("대표", false, { today: "2027-01-02", errors: { leave_grants: { code: "오류" } } });
+  const { get, save, row } = setup("관리자", false, { today: "2027-01-02", errors: { leave_grants: { code: "오류" } } });
   const { version } = (await get()).rows[0];
   const response = await save(version, { refresh: 1 }, true);
   assert.deepEqual(await response.json(), { ok: true, warning: "이월 재계산 실패, 다시 저장하거나 대표 관리에서 재계산" });
@@ -196,7 +205,7 @@ test("소급 저장 후 이월 조회가 실패하면 저장을 유지하고 재
 });
 
 test("기존 경로는 같은 날의 수동 조정을 보존하고 날짜 변경 시 사용 시작일까지 초기화한다", async () => {
-  const { admin, row } = setup("대표");
+  const { admin, row } = setup("관리자");
   Object.assign(row, { work_on: "2026-10-03", refresh_days: 1, valid_from: "2026-10-10", expires_on: "2027-02-01" });
   const { changeWeekend } = loadTs("lib/leave/weekend-edit.ts", {
     "next/server": { NextResponse: { json: Response.json } }, "./edit": changeRules, "./carry": carry,

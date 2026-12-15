@@ -252,7 +252,7 @@ export async function buildAnnualTeam(admin: SupabaseClient, asOf = kstToday(), 
   const inactive = await departedProfileIds(admin, staffRows.map(row => row.user_id));
   const activeStaff = staffRows.filter((row) => !inactive.has(row.user_id) && isActiveStaff(row, asOf));
   const former = staffRows.filter((row) => inactive.has(row.user_id) || !isActiveStaff({ leave_date: row.leave_date }, asOf));
-  const staffIds = [...activeStaff, ...former.filter((row) => employedInYear(row, Number(year)))].map((row) => String(row.user_id));
+  const staffIds = [...activeStaff, ...former.filter((row) => row.leave_date && employedInYear(row, Number(year)))].map((row) => String(row.user_id));
   const nameIds = [...new Set([...staffRows, ...teamRows].map((row) => String(row.user_id)))];
   const ledgers = new Map<string, LeaveLedger | null>();
   let next = 0;
