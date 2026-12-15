@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { Badge, formatDate, Missing, SampleBadge, Title, ProjectTabs, VALUE_KINDS } from "@/components/online-pulse-ui/base";
 import { ProjectData, useTagRequests, type Detail } from "@/components/online-pulse-ui/project-data";
 import { pulseJson } from "@/lib/online-pulse/client";
-import { decodePathSegment, projectPath, projectTags, tagName, tagPath, type TagRequest } from "@/lib/online-pulse/tags";
+import { decodePathSegment, projectPath, projectTags, tagPath, type TagRequest } from "@/lib/online-pulse/tags";
 import { addDays, periodOptions } from "@/lib/online-pulse/period";
 import type { PulseProjectDetail } from "@/lib/online-pulse/types";
 
