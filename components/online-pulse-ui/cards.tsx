@@ -1,0 +1,73 @@
+import Link from "next/link";
+import { interestExplanation } from "@/lib/online-pulse/period";
+import type { ReactNode } from "react";
+import type { PulseDataSource, PulseProjectsFile, PulseProjectSummary } from "@/lib/online-pulse/types";
+import { Badge, Channel, formatDate, Mark, Missing, SampleBadge } from "./base";
+
+export const projectHref = (id: string) => `/online-pulse/projects/${encodeURIComponent(id)}`;
+
+export function SearchCard({ title, status, description, value, note, href, linkLabel, period, source }: {
+  title: string;
+  status: ReactNode;
+  description: ReactNode;
+  value?: string;
+  note: string;
+  href: string;
+  linkLabel: string;
+  period?: string;
+  source: PulseDataSource;
+}) {
+  return (
+    <section className="card stack project-card">
+      <div className="between"><Mark name="projects" />{status}</div>
+      <h2>{title}</h2>
+      <p className="muted">{description}</p>
+      <div className="stack metric">
+        <span><Channel id="naver" /> {value === undefined ? <Missing /> : <Badge tone="tint">불러온 값</Badge>} <SampleBadge source={source} /></span>
+        <strong className="big accent">{value}</strong>
+        <p>{note}</p>
+      </div>
+      <div className="between rule">
+        <span className="muted small">{period}</span>
+        <Link className="text-link" href={href}>{linkLabel}</Link>
+      </div>
+    </section>
+  );
+}
+
+export function ProjectCard({ project, source }: { project: PulseProjectSummary; source: PulseDataSource }) {
+  const ratio = project.interestCalculation ?? { reason: "검색 관심 자료를 확인할 수 없습니다." };
+  const saved = ratio.value === undefined && project.ratioToBaseline.value !== null;
+  const representative = ratio.value ?? project.ratioToBaseline.value;
+  const value = representative == null ? undefined : `${representative.toLocaleString("ko-KR", { maximumFractionDigits: 2 })}배`;
+  const open = formatDate(project.openDate);
+  const weekDates = saved ? project.ratioToBaseline.postWeekDates : ratio.postWeekDates;
+  const weeks = weekDates?.length || (saved ? project.ratioToBaseline.postWeeksUsed : ratio.weeks);
+  const weekNote = (weeks != null ? weeks + "주 집계" : "집계 주수 미확인") +
+    " (" + (weekDates?.length ? weekDates.join(", ") : "날짜는 수집기 연동 후 표시") + ")";
+  const tone = project.status === "수집 중" ? "good" : ["곧 종료", "설정 오류"].includes(project.status) ? "warn" : undefined;
+  return (
+    <SearchCard
+      title={project.name}
+      status={<Badge tone={tone}>{project.status}</Badge>}
+      description={open ? `오픈 ${open}` : <Missing />}
+      value={value}
+      note={saved || value !== undefined ? weekNote : interestExplanation(ratio)}
+      period={!saved && ratio.postStart && ratio.postEnd ? "공개 후 " + formatDate(ratio.postStart) + " ~ " + formatDate(ratio.postEnd) : undefined}
+      href={projectHref(project.id)}
+      linkLabel="프로젝트 보기"
+      source={source}
+    />
+  );
+}
+
+export function BaselineCard({ name, source, data }: {
+  name?: string; source: PulseDataSource; data?: NonNullable<PulseProjectsFile["baselineCards"]>[string];
+}) {
+  return <SearchCard title={name ?? "기준어"} status={<Badge>기준어</Badge>} description="네이버 검색 관심 비교"
+    value={data?.value?.toLocaleString("ko-KR", { maximumFractionDigits: 2 })?.concat("점")}
+    period={data && formatDate(data.dates[0]) + " ~ " + formatDate(data.dates.at(-1))}
+    note="최근 7일 검색 관심 일평균"
+    href={"/online-pulse/compare?" + new URLSearchParams({ 기준어: name ?? "", 프로젝트: data?.projectId ?? "" })}
+    linkLabel="비교에서 보기" source={source} />;
+}
