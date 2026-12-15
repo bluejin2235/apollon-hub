@@ -100,7 +100,7 @@ export function ProjectTabs({ screen, href, gap }: {
   return (
     <nav className={mobileOnly ? "history-tabs pulse-project-tabs pulse-mobile-tabs" : "history-tabs pulse-project-tabs"} aria-label="태그 지표">
       {PROJECT_METRIC_TABS.map(([id, label]) => <Link key={id} href={href(id)} aria-current={screen === id ? "page" : undefined}>{label}</Link>)}
-      <Link className="pulse-mobile-tab" href={href("empty", gap)} aria-current={screen === "empty" ? "page" : undefined}>빈칸</Link>
+      <Link className="pulse-mobile-tab" href={href("empty", gap)} aria-current={screen === "empty" ? "page" : undefined}>빈 값</Link>
       <Link className="pulse-mobile-tab" href={href("")} aria-current={screen === "tags" ? "page" : undefined}>태그</Link>
     </nav>
   );
@@ -118,7 +118,7 @@ const PROJECT_TITLES: Record<string, string> = {
   interest: "관심",
   reviews: "후기",
   reactions: "반응",
-  empty: "빈 상태"
+  empty: "빈 값"
 };
 
 const NAV = [

@@ -47,7 +47,7 @@ function Chart({ days, title, baseline }: { days: Day[]; title: string; baseline
           <circle cx={x(index)} cy={y(value)} r="4"><title>{number(value)}</title></circle>
         </g>}
         <text className={index === days.length - 1 ? "pulse-axis-end" : index % 2 === 1 ? "pulse-axis-intermediate" : undefined} x={x(index)} y="190" textAnchor="middle">{shortDate.format(new Date(date))}</text>
-        {value === undefined && <text x={x(index)} y="207" textAnchor="middle">빈칸</text>}
+        {value === undefined && <text x={x(index)} y="207" textAnchor="middle">빈 값</text>}
       </Fragment>;
     })}
   </svg></div>;
@@ -68,7 +68,7 @@ function ChartCard({ title, days, reaction = false, baseline, unit }: { title: s
   return <section className="card stack">
     <div className="between"><h2>{title}</h2></div><Chart title={title} days={days} baseline={baseline} />
     {!!days.length && <ChartValues labels={days.map(({ date }) => formatDate(date))} series={[{ name: title, unit, values: days.map(({ value }) => value) }]} />}
-    {reaction && <div className="pulse-wrap small"><span className="row"><i className="pulse-key" />집계 값</span><span className="row"><i className="missing-key" />수집 안 됨 · 빈칸</span></div>}
+    {reaction && <div className="pulse-wrap small"><span className="row"><i className="pulse-key" />집계 값</span><span className="row"><i className="missing-key" />수집 안 됨 · 빈 값</span></div>}
   </section>;
 }
 
@@ -213,7 +213,7 @@ function Metrics({ detail, screen, query }: { detail: Detail; screen: Screen; qu
         return <div key={day}><span>{formatDate(day)}</span><strong><Value value={nearby?.get(day)} unit={chosenGap.row.key === "naver" ? "점" : chosenGap.row.key === "youtube" ? "개" : "건"} /></strong></div>;
       })}</div>}
     </section>}
-    <section className="card stack pulse-space"><h2>채널별 빈칸 안내</h2>
+    <section className="card stack pulse-space"><h2>채널별 빈 값 안내</h2>
       {tracked.map(({ id, key, metric, label, days, weekly, enabled }) => {
         const missing = days.filter(({ value }) => value === undefined);
         const manual = id === "facebook" || id === "tiktok";

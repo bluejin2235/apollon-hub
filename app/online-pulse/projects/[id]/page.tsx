@@ -69,6 +69,10 @@ function ProjectView({ data, query }: { data: Detail; query: Query }) {
   const dateRange = (date: string) => formatDate(addDays(date, -6)) + " ~ " + formatDate(date);
   const [end, setEnd] = useState(typeof query["끝"] === "string" && dates.includes(query["끝"]) ? query["끝"] : "");
   const statuses = new Map(requests?.tags.map(({ tag, phase }) => [tag, PHASES[phase]]));
+  const heroNumber = project.interestCalculation?.value ?? project.ratioToBaseline.value;
+  const heroValue = heroNumber == null ? undefined : heroNumber.toLocaleString("ko-KR", { maximumFractionDigits: 2 });
+  const curve = (project.loveCurve ?? []).filter(({ percent }) => Number.isFinite(percent) && percent >= 0);
+  const curveMax = Math.max(100, ...curve.map(({ percent }) => percent));
   const open = formatDate(project.openDate);
   const refreshed = formatDate(project.generatedAt ?? uploadedAt, "time");
   function viewHref(page: string) {
@@ -88,6 +92,29 @@ function ProjectView({ data, query }: { data: Detail; query: Query }) {
     <>
       <Title title={project.name} description={<>{open ? `오픈 ${open}` : <Missing />} · {project.status} <SampleBadge source={source} /></>} />
       <ProjectTabs screen="tags" href={viewHref} />
+      <div className="grid pulse-form">
+        <section className="card stack project-card">
+          <span className="muted small">네이버 검색 관심 · 오픈 전 12주 평균 대비</span>
+          <div>
+            <strong className="big accent">{heroValue ?? ""}</strong>
+            {heroValue ? <span className="muted">배</span> : <Missing />}
+          </div>
+          {curve.length >= 2 ? (
+            <svg viewBox="0 0 240 90" role="img" aria-label="사랑 곡선 (오픈 4주 뒤 = 100)" className="pulse-chart">
+              <polyline fill="none" stroke="currentColor" strokeWidth="2" points={curve.map(({ weekFromOpen, percent }) =>
+                `${10 + ((weekFromOpen - curve[0].weekFromOpen) / Math.max(1, curve.at(-1)!.weekFromOpen - curve[0].weekFromOpen)) * 220},${80 - (percent / curveMax) * 70}`).join(" ")} />
+            </svg>
+          ) : <p className="muted small">사랑 곡선은 오픈 뒤 자료가 쌓이면 보입니다.</p>}
+          {curve.length >= 2 ? <span className="muted small">사랑 곡선 (오픈 4주 뒤 = 100)</span> : null}
+        </section>
+        <section className="card stack">
+          <h2>수집 기간</h2>
+          <div className="between"><span className="muted">종료 예정</span><strong>{project.collectEnd ? formatDate(project.collectEnd) : <Missing />}</strong></div>
+          <div className="between"><span className="muted">종료까지</span><strong>{project.daysLeft != null && project.daysLeft >= 0 ? project.daysLeft + "일 남음" : "-"}</strong></div>
+          <p className="muted small">종료 14일 전에 관리자에게 회사 메일로 알립니다.</p>
+          {editable ? <div><button type="button" className="btn" onClick={() => { setSettings(true); window.setTimeout(() => document.getElementById("project-settings")?.scrollIntoView({ behavior: "smooth" }), 50); }}>연장하기</button></div> : null}
+        </section>
+      </div>
       <form className="stack" onSubmit={showSummary}>
         <fieldset className="tag-picker">
           <legend>태그</legend>
