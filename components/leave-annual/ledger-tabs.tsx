@@ -6,21 +6,18 @@ import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { type StaffBalance } from "@/lib/leave/annual";
 import { YearSelect, leaveResponse } from "./ledger-ui";
 
-export type WeekendLedgerRow = {
+import type { WeekendValues } from "@/lib/leave/weekend-ledger";
+import { WeekendEditor } from "./weekend-editor";
+import { useAnnual } from "./base";
+
+export type WeekendLedgerRow = WeekendValues & {
   id: string;
+  version?: string;
   userId: string | null;
   name: string;
   departed?: boolean;
   project: string | null;
-  date: string | null;
-  reported: number | null;
-  recognized: number | null;
   pending?: boolean;
-  refresh: number | null;
-  place: string | null;
-  note: string | null;
-  starts: string | null;
-  ends: string | null;
 };
 
 export type SickLedgerRow = {
@@ -46,17 +43,19 @@ const period = (from: string, to: string) => from === to ? from : (
   <><span className="company-ledger-date">{from} ~</span>{" "}<span className="company-ledger-date">{to}</span></>
 );
 
-function LedgerTable({ labels, rows, variant }: {
+function LedgerTable({ labels, rows, variant, edit }: {
+  edit?: (index: number) => ReactNode;
   labels: string[];
   rows: { id: string; cells: ReactNode[]; note?: string | null }[];
   variant: "weekend" | "sick";
 }) {
   return (
     <table className={"company-ledger-table company-ledger-" + variant} aria-label={variant === "weekend" ? "휴일근무 기록" : "병가 기록"}>
-      <thead><tr>{labels.map((label) => <th key={label} scope="col">{label}</th>)}</tr></thead>
-      {rows.map(({ id, cells, note }) => (
+      <thead><tr>{edit && <th className="weekend-action" scope="col" aria-label="수정" />}{labels.map((label) => <th key={label} scope="col">{label}</th>)}</tr></thead>
+      {rows.map(({ id, cells, note }, index) => (
         <tbody key={id}>
           <tr>
+            {edit && <td className="weekend-action">{edit(index)}</td>}
             {cells.map((cell, i) => (
               <Fragment key={labels[i]}>
                 {i === 0 ? <th scope="row">{cell}</th> : (
@@ -66,7 +65,7 @@ function LedgerTable({ labels, rows, variant }: {
             ))}
           </tr>
           {variant === "weekend" ? (
-            <tr className="company-ledger-note"><td colSpan={labels.length}><strong>근무 내용</strong> {note || "—"}</td></tr>
+            <tr className="company-ledger-note"><td colSpan={labels.length + Number(!!edit)}><strong>근무 내용</strong> {note || "—"}</td></tr>
           ) : null}
         </tbody>
       ))}
@@ -74,8 +73,10 @@ function LedgerTable({ labels, rows, variant }: {
   );
 }
 
-export function WeekendLedgerTable({ rows }: { rows: WeekendLedgerRow[] }) {
-  return <LedgerTable variant="weekend" labels={weekendLabels} rows={rows.map((row) => ({
+export function WeekendLedgerTable({ rows, onEdit }: { rows: WeekendLedgerRow[]; onEdit?: (row: WeekendLedgerRow) => void }) {
+  return <LedgerTable variant="weekend" edit={onEdit && ((index) => (
+    <button type="button" disabled={rows[index].pending} aria-label={rows[index].name + " 휴일근무 수정"} onClick={() => onEdit(rows[index])}>수정</button>
+  ))} labels={weekendLabels} rows={rows.map((row) => ({
     id: row.id,
     cells: [<span key="name">{row.name}{row.departed && <DepartureBadge />}</span>, row.project || "—", row.date ?? "—", row.reported == null ? null : hours(row.reported),
       row.pending ? "승인 대기" : row.recognized == null ? null : hours(row.recognized), row.refresh == null ? "—" : row.refresh.toFixed(2),
@@ -101,7 +102,7 @@ export function SickLedgerTable({ rows, today, onCertificate }: {
   }))} />;
 }
 
-type WeekendPage = { rows: WeekendLedgerRow[]; hasMore: boolean };
+type WeekendPage = { canEdit: boolean; rows: WeekendLedgerRow[]; hasMore: boolean };
 type ListResult<T> = { data: T; error?: never } | { data?: never; error: string };
 
 function useLedgerList<T>(url: string) {
@@ -128,12 +129,14 @@ function LedgerMessage({ error, retry }: { error?: string; retry: () => void }) 
 }
 
 export function WeekendLedger({ current, staff }: { current: number; staff: Pick<StaffBalance, "userId" | "name" | "departed">[] }) {
+  const { reload, retryTeam } = useAnnual();
+  const [editing, setEditing] = useState<WeekendLedgerRow | null>(null);
   const [year, setYear] = useState(current);
   const [employee, setEmployee] = useState("");
   const [page, setPage] = useState(0);
   const params = new URLSearchParams({ year: String(year), page: String(page), employee });
   const { result, retry } = useLedgerList<WeekendPage>("/api/leave/weekend/ledger?" + params);
-  const employees = [...new Map(staff.map(({ userId, name, departed }) => [userId, departed ? name + " (퇴사)" : name])).entries()]
+  const employees = [...new Map(staff.filter(row => !row.departed).map(({ userId, name }) => [userId, name])).entries()]
     .sort((a, b) => a[1].localeCompare(b[1], "ko"));
   return (
     <section className="card stack company-ledger" aria-labelledby="company-weekend-title">
@@ -148,7 +151,13 @@ export function WeekendLedger({ current, staff }: { current: number; staff: Pick
         </label>
       </div>
       {!result?.data ? <LedgerMessage error={result?.error} retry={retry} /> : result.data.rows.length
-        ? <WeekendLedgerTable rows={result.data.rows} /> : <p className="muted">해당하는 휴일근무 기록이 없습니다.</p>}
+        ? <WeekendLedgerTable rows={result.data.rows} onEdit={result.data.canEdit ? setEditing : undefined} /> : <p className="muted">해당하는 휴일근무 기록이 없습니다.</p>}
+      {editing && <WeekendEditor row={editing} onClose={() => setEditing(null)} onSaved={() => {
+        setEditing(null);
+        retry();
+        retryTeam();
+        void reload(true);
+      }} />}
       {page > 0 || result?.data?.hasMore ? <div className="row">
         <button type="button" className="btn alt" disabled={page === 0} onClick={() => setPage(page - 1)}>이전</button>
         <span>{page + 1}쪽</span>

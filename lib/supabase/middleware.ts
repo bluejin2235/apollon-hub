@@ -26,13 +26,13 @@ async function portalAccess(userId: string) {
 
 export async function updateSession(request: NextRequest) {
   const { pathname } = request.nextUrl;
-  if (pathname === "/api/leave/mail-action" || pathname === "/departed") return NextResponse.next();
+  if (pathname === "/api/leave/mail-action") return NextResponse.next();
   let supabaseResponse = NextResponse.next({ request });
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   if (!url || !key) {
-    return supabaseResponse;
+    return pathname === "/departed" ? NextResponse.redirect(new URL("/", request.url), 303) : supabaseResponse;
   }
 
   const supabase = createServerClient(url, key, {
@@ -56,13 +56,19 @@ export async function updateSession(request: NextRequest) {
     data: { user }
   } = await supabase.auth.getUser();
 
+  if (!user && pathname === "/departed") return NextResponse.redirect(new URL("/", request.url), 303);
   if (user) {
     const access = await portalAccess(user.id);
     if (!access) return new NextResponse("재직 여부를 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.", { status: 503 });
     if (access.departed) {
+      if (pathname === "/departed") {
+        await supabase.auth.signOut({ scope: "local" });
+        return supabaseResponse;
+      }
       if (pathname.startsWith("/api/")) return NextResponse.json({ error: "퇴사 처리된 계정입니다" }, { status: 403 });
       return NextResponse.redirect(new URL("/departed", request.url), 303);
     }
+    if (pathname === "/departed") return NextResponse.redirect(new URL("/", request.url), 303);
     const { role } = access;
     if (isWebsiteTesterRole(role)) {
       // 허용: /website · /issues · /api/issues 등. 설정·라이선스·물품창고·아르테·트렌드레이더는 막음.

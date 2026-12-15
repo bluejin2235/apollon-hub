@@ -1,11 +1,15 @@
-import { departedIds } from "@/lib/leave/staff-status";
-import { isLeaveStaffId } from "@/lib/leave/rules";
+import { departedIds, kstToday } from "@/lib/leave/staff-status";
+import { isLeaveStaffId, isWeekend } from "@/lib/leave/rules";
 import { NextRequest, NextResponse } from "next/server";
 import { projectLabel } from "@/components/leave-annual/project-codes";
-import { requireLeaveUser } from "@/lib/leave/access";
+import { isLeaveCeo, requireLeaveCeo, requireLeaveUser } from "@/lib/leave/access";
 import { LEAVE_PAGE_SIZE, leaveYearPage } from "@/lib/leave/annual";
-import { addDays, refreshDaysForHours, refreshExpiresOn } from "@/lib/leave/calc";
-import { isMissingLeaveColumn, loadLeaveProjectLabels } from "@/lib/leave/ledger-db";
+import { addDays, weekendGrant } from "@/lib/leave/calc";
+import { readLeaveBody } from "@/lib/leave/json-body";
+import { weekendCarryWarning } from "@/lib/leave/carry";
+import { createHash } from "node:crypto";
+import { pendingMessage, refreshWarning, uuid, validateWeekend, weekendChanges, weekendValues, type WeekendValues } from "@/lib/leave/weekend-ledger";
+import { isMissingLeaveColumn, loadLedgerHolidays, loadLeaveProjectLabels } from "@/lib/leave/ledger-db";
 import { legacyRefreshRow, refreshRecordKey } from "@/lib/leave/legacy";
 import { nameMap } from "@/lib/leave/names";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -50,9 +54,10 @@ export async function GET(request: NextRequest) {
       loadWeekendRows(gate.admin, "leave_weekend_work", range, employee),
       loadWeekendRows(gate.admin, "leave_legacy_refresh", range, employee)
     ]);
-    const currentKeys = new Set(current.filter((row) => row.status === "done").map((row) =>
-      refreshRecordKey(row.user_id, row.work_on, row.expires_on ?? null, row.refresh_days == null ? null : Number(row.refresh_days))
-    ));
+    const currentKeys = new Set(current.filter((row) => row.status === "done").map((row) => {
+      const grant = weekendGrant(row);
+      return refreshRecordKey(row.user_id, row.work_on, grant.expiresOn, grant.days);
+    }));
     const importedKeys = new Set<string>();
     const merged = [
       ...current.map((row) => ({ row, legacy: false })),
@@ -81,33 +86,121 @@ export async function GET(request: NextRequest) {
     for (const project of oldProjects?.data ?? []) {
       oldLabels.set(project.name, oldLabels.has(project.name) ? null : projectLabel(project));
     }
+    const canEdit = isLeaveStaffId(gate.user.id) && await isLeaveCeo(gate.admin, gate.user);
     return NextResponse.json({
+      canEdit,
       hasMore: merged.length > range.offset + LEAVE_PAGE_SIZE,
       rows: page.map(({ row, legacy }) => {
         const project = (!row.project_id && oldLabels.get(row.project)) || projectFor(row);
-        if (legacy) {
-          const entry = legacyRefreshRow(row, project);
-          return {
-            id: "legacy-" + row.id, userId: row.user_id ?? null, departed: departed.has(row.user_id), name: names.get(row.user_id) || row.person_name || "이름 미등록",
-            project: entry.project, date: entry.workOn, reported: entry.hours, recognized: null, refresh: entry.days,
-            place: entry.place, note: entry.workNote, starts: entry.validFrom, ends: entry.validTo
-          };
-        }
-        const recognized = row.status === "done" ? row.recognized_hours ?? row.hours ?? null : null;
-        const refresh = row.status !== "done" ? null : row.refresh_days != null
-          ? Number(row.refresh_days)
-          : recognized == null ? null : refreshDaysForHours(Number(recognized), row.work_on);
         return {
-          id: row.id, userId: row.user_id, departed: departed.has(row.user_id), name: names.get(row.user_id) || "이름 미등록",
-          project,
-          date: row.work_on, reported: row.hours, recognized, refresh, pending: row.status === "reported",
-          place: row.work_place ?? null, note: row.work_note,
-          starts: refresh ? addDays(row.work_on, 1) : null,
-          ends: refresh ? row.expires_on ?? refreshExpiresOn(row.work_on) : null
+          ...weekendValues(row, legacy), project, pending: !legacy && row.status !== "done",
+          id: legacy ? "legacy-" + row.id : row.id, userId: row.user_id ?? null,
+          departed: departed.has(row.user_id), name: names.get(row.user_id) || row.person_name || "이름 미등록",
+          ...(canEdit && (legacy || row.status === "done") ? { version: version(row) } : {})
         };
       })
     }, { headers: { "Cache-Control": "private, no-store" } });
   } catch {
     return failed();
   }
+}
+
+const approvalFields = ["status", "sv_approved_at", "sv_approved_by", "leader_approved_at", "leader_approved_by",
+  "report_first_approved_at", "report_reject_note", "reject_note"];
+const guardedFields = ["user_id", ...approvalFields, "project_id", "project", "work_on", "hours", "recognized_hours",
+  "refresh_days", "work_place", "place", "work_note", "valid_from", "valid_to", "expires_on", "updated_at"];
+
+function version(row: Record<string, unknown>) {
+  return createHash("sha256").update(JSON.stringify(guardedFields.map(key => row[key]))).digest("hex");
+}
+
+export async function PATCH(request: NextRequest) {
+  const gate = await requireLeaveCeo(request);
+  if ("error" in gate) return gate.error;
+  const { admin, user } = gate;
+  const fail = (error: string, status = 400) => NextResponse.json({ error }, { status });
+  if (!isLeaveStaffId(user.id)) return fail("대표만 수정할 수 있습니다.", 403);
+  const body = await readLeaveBody(request);
+  if (!body || typeof body.id !== "string" || Object.keys(body).some(key => !["id", "version", "values", "confirmed"].includes(key))) {
+    return fail("수정 요청을 확인해 주세요.");
+  }
+  const legacy = body.id.startsWith("legacy-");
+  const id = body.id.replace(/^legacy-/, "");
+  if (!uuid.test(id)) return fail("기록 번호를 확인해 주세요.");
+  const table = legacy ? "leave_legacy_refresh" : "leave_weekend_work";
+  const { data: row, error } = await admin.from(table).select("*").eq("id", id).maybeSingle();
+  if (error) return fail("근무 기록을 읽지 못했습니다.", 500);
+  if (!row || !isLeaveStaffId(row.user_id)) {
+    return fail("수정할 기록을 찾지 못했습니다.", 404);
+  }
+  if (!legacy && row.status !== "done") return fail(pendingMessage, 409);
+  const conflict = () => fail("다른 사람이 먼저 수정했습니다. 대장을 다시 불러와 주세요.", 409);
+  if (body.version !== version(row)) return conflict();
+  const before = weekendValues(row, legacy);
+  const values = body.values as WeekendValues;
+  const today = kstToday();
+  const invalid = validateWeekend(values, false, legacy ? before : undefined, today);
+  if (invalid) return fail(invalid);
+  if (values.date && values.date !== before.date && !isWeekend(values.date)) {
+    const year = Number(values.date.slice(0, 4));
+    const holidays = await loadLedgerHolidays(admin, year, year);
+    if (holidays.error) return fail("근무일을 확인하지 못했습니다.", 500);
+    if (!holidays.data.some(day => day.holiday_on === values.date)) return fail("공휴일, 전사 휴무일 또는 토·일만 근무일로 지정할 수 있습니다.");
+  }
+  const changes = weekendChanges(before, values);
+  if (!changes.length) return fail("바뀐 칸이 없습니다.");
+  const warning = refreshWarning(before, values);
+  if (warning && body.confirmed !== true) return fail(warning);
+  const patch: Record<string, unknown> = {};
+  const columns = {
+    projectId: "project_id", date: "work_on", reported: "hours", recognized: "recognized_hours",
+    refresh: "refresh_days", place: legacy ? "place" : "work_place", note: "work_note",
+    starts: "valid_from", ends: legacy ? "valid_to" : "expires_on"
+  };
+  for (const change of changes) patch[columns[change.key]] = change.after;
+  if ("project_id" in patch) {
+    if (!values.projectId) return fail("프로젝트를 선택해 주세요.");
+    const project = await admin.from("hub_projects").select("id, code, name").eq("id", values.projectId).maybeSingle();
+    if (project.error || !project.data) return fail("프로젝트를 다시 선택해 주세요.");
+    patch.project = projectLabel(project.data);
+  }
+  if (legacy && values.date !== before.date) patch.year = Number(values.date?.slice(0, 4));
+  // 보고 시간만 고쳐도 기존의 묵시적 인정 시간은 유지한다.
+  if (!legacy && values.recognized !== values.reported && row.recognized_hours == null) {
+    patch.recognized_hours = values.recognized;
+  }
+  if (!legacy && row.status === "done" && row.refresh_days == null && changes.some(c => c.key === "recognized" || c.key === "date")) {
+    patch.refresh_days = values.refresh;
+  }
+  if (!legacy && values.date && values.starts && values.date !== before.date) patch.valid_from = values.starts;
+  if (!legacy && values.date && values.starts === addDays(values.date, 1) && !Object.hasOwn(row, "valid_from")) delete patch.valid_from;
+  for (const [key, column] of Object.entries(columns)) {
+    if (column in patch && !Object.hasOwn(row, column)) {
+      return fail(`${changes.find(c => c.key === key)?.label ?? "해당 항목"} 저장 칸이 아직 준비되지 않았습니다.`, 422);
+    }
+  }
+  if (Object.hasOwn(row, "updated_at")) patch.updated_at = new Date().toISOString();
+  let update = admin.from(table).update(patch).eq("id", id);
+  for (const field of guardedFields) {
+    if (!Object.hasOwn(row, field)) continue;
+    if (row.updated_at && !["updated_at", "user_id", ...approvalFields].includes(field)) continue;
+    update = row[field] == null ? update.is(field, null) : update.eq(field, row[field]);
+  }
+  const saved = await update.select("id").maybeSingle();
+  if (saved.error?.code === "23505") return fail("같은 날의 근무 기록이 이미 있습니다.", 409);
+  if (saved.error) return fail("휴일근무 기록을 저장하지 못했습니다.", 500);
+  if (!saved.data) return conflict();
+  try {
+    const log = await admin.from("leave_weekend_edit_log").insert({
+      actor_id: user.id, source_table: table, record_id: id, employee_id: row.user_id, changes
+    });
+    if (log.error && !["42P01", "PGRST205"].includes(log.error.code)) console.warn("휴일근무 수정 이력 기록 실패", log.error.code);
+  } catch {
+    console.warn("휴일근무 수정 이력 기록 실패");
+  }
+  if (row.status === "done" && changes.some(c => ["refresh", "date", "starts", "ends"].includes(c.key))) {
+    const warning = await weekendCarryWarning(admin, row.user_id, [row.work_on, values.date].sort()[0], today);
+    if (warning) return NextResponse.json({ ok: true, warning });
+  }
+  return NextResponse.json({ ok: true });
 }

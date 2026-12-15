@@ -50,6 +50,19 @@ const mocks = {
   "@/lib/leave/weekend-approver": weekend, "@/lib/leave/mail": {}
 };
 
+test("퇴사한 해만 달력에 남기고 다음 해 1월의 앞달 칸에서도 숨긴다", async () => {
+  const record = { id: "가상연차", user_id: former, start_on: "2025-12-31", end_on: "2025-12-31", status: "confirmed", leave_type: "annual", days: 1 };
+  const db = fakeDb({ ...tables, leave_staff: [employee(former, "2025-12-31")], leave_requests: [record] });
+  const from = db.from;
+  db.from = table => {
+    const q = from(table);
+    q.lte = () => q;
+    return q;
+  };
+  assert.equal((await overview.buildCalendarMonth(db, "2025-11-30", "2026-01-03")).length, 1);
+  assert.deepEqual(await overview.buildCalendarMonth(db, "2025-12-28", "2026-01-31"), []);
+});
+
 test("퇴사일 전날·당일·다음 날과 연도 경계", () => {
   assert.deepEqual(["2026-12-14", today, "2026-12-16", null].map((date) => status.isActiveStaff(employee(current, date), today)), [false, true, true, true]);
   assert.equal(status.activeStaffFilter(today), "leave_date.is.null,leave_date.gte.2026-12-15");

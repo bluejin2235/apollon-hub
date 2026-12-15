@@ -26,7 +26,7 @@
 .pm-shell .pm-accent { color: var(--accent); }
 .pm-shell .pm-num { font-variant-numeric: tabular-nums; }
 .pm-shell .pm-icon { width: 20px; height: 20px; flex: none; vertical-align: middle; }
-.pm-shell .pm-content { padding: 32px 24px; }
+.pm-shell .pm-content { padding: 32px 24px; max-width: 1240px; margin-inline: auto; }
 .pm-shell .pm-title { display: flex; align-items: end; justify-content: space-between; gap: 16px; margin-bottom: 32px; }
 .pm-shell .pm-title p { margin-top: 8px; }
 .pm-shell .pm-between { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
@@ -44,7 +44,7 @@
 .pm-shell .pm-field { width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 8px 16px; min-height: 44px; font: inherit; color: inherit; background: var(--paper); }
 .pm-shell .pm-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .pm-shell .pm-details { border: 1px solid var(--line); background: var(--bg); padding: 16px; border-radius: 8px; }
-.pm-shell .pm-danger { background: var(--warning); }
+.pm-shell .pm-danger { background: #dc2626; }
 .pm-shell .pm-dialog { box-sizing: border-box; position: fixed; inset: 0; margin: auto; width: min(360px,calc(100% - 32px)); max-height: calc(100dvh - 32px); overflow: auto; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); color: var(--ink); box-shadow: var(--shadow); }
 .pm-shell .pm-dialog::backdrop { background: #0005; }
 .pm-portal { padding-top: 56px; }
@@ -93,7 +93,11 @@
 
 .pm-shell .pm-create-dialog { width: min(512px, calc(100% - 32px)); padding: 24px; }
 .pm-confirm-dialog:not([open]) { display: none; }
-.pm-confirm-dialog { overflow-wrap: anywhere; }
+.pm-shell .pm-confirm-dialog { overflow-wrap: anywhere; width: min(512px, calc(100% - 32px)); padding: 28px 24px; gap: 20px; }
+.pm-confirm-dialog .pm-actions { margin-top: 32px; }
+.pm-confirm-dialog .pm-btn { min-width: 100px; }
+.pm-confirm-dialog .pm-error { color: #dc2626; }
+.pm-dialog h2 { font-weight: 750; }
 .pm-form-grid {
   display: grid;
   grid-template-columns: 6rem minmax(0, 1fr);
