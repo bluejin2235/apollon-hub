@@ -101,7 +101,7 @@ export function toKstDateTimeString(utcMs: number = Date.now()): string {
   return `${toKstDateString(utcMs)} ${h}:${min} (KST)`;
 }
 
-type HubEmailAction = { href: string; label: string; showAddress?: boolean };
+type HubEmailAction = { href: string; label: string; showAddress?: boolean; secondary?: boolean };
 type HubEmailShellParams = {
   title: string;
   subtitle: string;
@@ -116,8 +116,8 @@ function actionTable(actions: HubEmailAction[], color: string) {
   if (!actions.length) return "";
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="table-layout:fixed;">
     <tr><td colspan="${actions.length}" height="22"></td></tr>
-    <tr>${actions.map(({ href, label }) => `<td align="center" bgcolor="${color}" style="border:3px solid #fff;border-radius:12px;mso-padding-alt:15px 8px;">
-      <a href="${escapeHtml(href)}" style="display:block;padding:15px 8px;color:#fff;font-size:16px;line-height:22px;font-weight:700;text-decoration:none;">${escapeHtml(label)}</a>
+    <tr>${actions.map(({ href, label, secondary }) => `<td align="center" bgcolor="${secondary ? "#fff" : color}" style="border:3px solid #fff;border-radius:12px;mso-padding-alt:15px 8px;">
+      <a href="${escapeHtml(href)}" style="display:block;padding:14px 5px;border:1px solid ${secondary ? "#cbd5e1" : color};border-radius:9px;color:${secondary ? "#243553" : "#fff"};font-size:15px;line-height:22px;font-weight:700;text-decoration:none;">${escapeHtml(label)}</a>
     </td>`).join("")}</tr>
     ${actions.some(a => a.showAddress) ? `<tr>${actions.map(a => `<td style="font-size:12px;word-break:break-all;">${a.showAddress ? escapeHtml(a.href) : ""}</td>`).join("")}</tr>` : ""}
   </table>`;
@@ -133,7 +133,7 @@ function leaveShell(params: HubEmailShellParams, actions: HubEmailAction[]) {
       ${params.subtitle ? `<p style="margin:6px 0 0;font-size:14px;line-height:1.6;color:#626277;word-break:keep-all;">${escapeHtml(params.subtitle)}</p>` : ""}
     </td></tr>
     <tr><td style="padding:0 20px 24px;font-size:14px;line-height:1.6;">${params.bodyHtml}${actionTable(actions, purple)}</td></tr>
-    <tr><td align="center" style="padding:16px;border-top:1px solid #ededf3;color:#717184;font-size:12px;">아폴론이머시브웍스 · 연차대장</td></tr>
+    <tr><td align="center" style="padding:16px;border-top:1px solid #ededf3;color:#717184;font-size:12px;">아폴론이머시브웍스 · ${escapeHtml(params.headerLabel ?? "연차대장")}</td></tr>
   </table><!--[if mso]></td></tr></table><![endif]-->`;
 }
 

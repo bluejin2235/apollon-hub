@@ -1,3 +1,5 @@
+import { readLeaveBody } from "@/lib/leave/json-body";
+import { isActiveStaff } from "@/lib/leave/staff-status";
 import { isLeaveStaffId } from "@/lib/leave/rules";
 import { effectiveBirthdayDates } from "@/lib/leave/birthday";
 import { after, NextRequest, NextResponse } from "next/server";
@@ -158,12 +160,8 @@ async function withEffectiveBirthdays<T extends { leave_type: string; reason: st
 export async function POST(request: NextRequest) {
   let gate = await requireLeaveUser(request);
   if ("error" in gate && gate.error.status !== 403) return gate.error;
-  let body: Record<string, unknown>;
-  try {
-    body = (await request.json()) as Record<string, unknown>;
-  } catch {
-    return NextResponse.json({ error: "요청 형식이 올바르지 않습니다." }, { status: 400 });
-  }
+  const body = await readLeaveBody(request);
+  if (!body) return NextResponse.json({ error: "요청 본문은 객체여야 합니다." }, { status: 400 });
   const sickRequest = body?.leaveType === "sick_work" || body?.leaveType === "sick_other";
   if ("error" in gate && sickRequest) gate = await requireLeaveUser(request, "ledger");
   if ("error" in gate) return gate.error;
@@ -184,8 +182,11 @@ export async function POST(request: NextRequest) {
     if (!(await (sickRequest ? canReadSickLedger : isLeaveCeo)(gate.admin, gate.user))) {
       return NextResponse.json({ error: "이 신청을 대신 등록할 권한이 없습니다." }, { status: 403 });
     }
-    const { data: t } = await gate.admin.from("leave_staff").select("user_id").eq("user_id", forUserId).maybeSingle();
-    if (!t || !isLeaveStaffId(forUserId)) return NextResponse.json({ error: "대신 신청할 직원을 찾지 못했습니다." }, { status: 400 });
+    const [staff, profile] = await Promise.all([
+      gate.admin.from("leave_staff").select("hire_date, leave_date").eq("user_id", forUserId).maybeSingle(),
+      gate.admin.from("profiles").select("status").eq("id", forUserId).maybeSingle()
+    ]);
+    if (!staff.data || profile.error || !isActiveStaff({ ...staff.data, status: profile.data?.status }, kstToday()) || !isLeaveStaffId(forUserId.toLowerCase())) return NextResponse.json({ error: "대신 신청할 직원을 찾지 못했습니다." }, { status: 400 });
     targetId = forUserId;
   }
 
@@ -345,7 +346,7 @@ export async function POST(request: NextRequest) {
 export async function PATCH(request: NextRequest) {
   const gate = await requireLeaveUser(request);
   if ("error" in gate) return gate.error;
-  const body = await request.json().catch(() => null) as Record<string, unknown> | null;
+  const body = await readLeaveBody(request);
   const id = String(body?.id ?? "");
   if (!body || !/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: "신청 번호 형식이 올바르지 않습니다." }, { status: 400 });
   return editLeave(gate.admin, gate.user, await isLeaveCeo(gate.admin, gate.user), id, body);

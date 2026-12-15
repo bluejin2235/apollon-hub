@@ -2,7 +2,7 @@
 
 import { FOUNDATION_DAY_LABEL } from "@/lib/leave/holidays";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { dateShort, fmt, type AnnualOverview, type PublicLeave } from "@/lib/leave/annual";
+import { forecastBalance, dateShort, fmt, type AnnualOverview, type PublicLeave } from "@/lib/leave/annual";
 import { AUTO_BIRTHDAY_REASON } from "@/lib/leave/birthday";
 import { activeLeaveStatus, activeWeekendStatus, canRequestChange } from "@/lib/leave/edit";
 import type { MenstrualPortion } from "@/lib/leave/menstrual";
@@ -35,7 +35,7 @@ export type TimelineItem = Omit<PublicLeave, "days"> & {
 
 const FILTERS = [
   ["annual", "연차"], ["half", "반차"], ["birthday_half", "생일 반차"], ["congrats", "경조 휴가"],
-  ["menstrual", "생리 휴가"], ["sick", "병가"], ["refresh", "리프레시"], ["weekend", "휴일 근무"]
+  ["menstrual", "보건 휴가"], ["sick", "병가"], ["refresh", "리프레시"], ["weekend", "휴일 근무"]
 ] as const;
 
 export function groupOf(kind: string) {
@@ -59,9 +59,9 @@ function BalanceEntry({ label, days, direction }: { label: string; days?: number
 function Balance({ data, year, current, legacy, items, weekend }: { data: AnnualOverview; year: number; current: number; legacy?: LegacyYear; items: TimelineItem[]; weekend: OwnWeekend[] }) {
   const balance = data.balance;
   const live = year === current;
-  const remaining = live ? balance.remaining : legacy?.remaining;
-  const forecast = year === current + 1 ? data.nextYearBalance : undefined;
-  const waitingForGrant = Boolean(forecast) || (year > current && legacy?.grant == null && remaining == null);
+  const forecast = year === current + 1 && data.nextYearBalance
+    ? forecastBalance(data.me.hireDate, year, data.nextYearBalance) : undefined;
+  const remaining = forecast ? forecast.remaining : live ? balance.remaining : legacy?.remaining;
   const carry = live ? balance.carryGiven ?? balance.carry : legacy?.carryIn;
   const holiday = live ? data.companyHolidayUsed : undefined;
   const previous = live ? balance.previousYearAdvance : undefined;
@@ -98,20 +98,18 @@ function Balance({ data, year, current, legacy, items, weekend }: { data: Annual
     <section className="card stack own-balance">
       <div className="row"><Mark name="calendar" /><h2>연차 현황</h2><span className="badge tint" aria-live="polite">{year}년</span></div>
       <div>
-        <p className="muted">남은 연차</p>
-        <div className="big num accent">{waitingForGrant ? <span className="grant-waiting">아직 부여 전</span> : remaining == null ? "—" : <>{remaining.toFixed(2)}<small>일</small></>}</div>
+        <p className="muted">{forecast ? "예상 남은 연차" : "남은 연차"}</p>
+        <div className="big num accent">{remaining == null ? "—" : <>{remaining.toFixed(2)}<small>일</small></>}</div>
       </div>
       {forecast ? (
         <table className="ledger-entries small" aria-label="부여 전 연차 명세">
           <thead><tr><th scope="col">항목</th><th scope="col">더하기 (+)</th><th scope="col">빼기 (−)</th></tr></thead>
           <tbody>
             <BalanceEntry label="전년 이월 예정" days={forecast.carry} direction="add" />
-            <BalanceEntry label={`${year}년 사용 예정 (합계)`} days={forecast.used} direction="subtract" />
-            {forecast.uses.map((use, index) => (
-              <BalanceEntry key={`${use.date}-${index}`} label={`${dateShort(use.date)} ${use.kind === "sick" ? "병가" : use.kind === "holiday" ? "전사 휴일" : "휴가"}`} days={use.days} direction="subtract" />
-            ))}
+            <BalanceEntry label={`${year}년 부여 예정`} days={forecast.grant} direction="add" />
+            <BalanceEntry label={`${year}년 사용 예정(합계)`} days={forecast.used} direction="subtract" />
           </tbody>
-          <tfoot><tr><th scope="row">판정 기준 잔여 (1월 1일 기준)</th><td className="num" colSpan={2}>{fmt(forecast.remaining)}</td></tr></tfoot>
+          <tfoot><tr><th scope="row">예상 남은 연차</th><td className="num" colSpan={2}>{displayDays(forecast.remaining)}</td></tr></tfoot>
         </table>
       ) : (
         <table className="ledger-entries small" aria-label="연차 명세">
@@ -142,13 +140,13 @@ function Balance({ data, year, current, legacy, items, weekend }: { data: Annual
               <BalanceEntry label="기타 장부 차이" days={Math.abs(adjustment)} direction={adjustment > 0 ? "add" : "subtract"} />
             </tbody>
           ) : null}
-          {waitingForGrant ? null : <tfoot><tr><th scope="row">남은 연차</th><td className="num" colSpan={2}>{displayDays(remaining)}</td></tr></tfoot>}
+          <tfoot><tr><th scope="row">남은 연차</th><td className="num" colSpan={2}>{displayDays(remaining)}</td></tr></tfoot>
         </table>
       )}
       <dl className="small extra-leave" aria-label="기타 연차 사용">
         <div><dt>경조 휴가 사용</dt><dd className="num">{fmt(sum("congrats"))}</dd></div>
         <div><dt>생일 반차 사용</dt><dd className="num">{fmt(sum("birthday_half"))}</dd></div>
-        <div><dt>생리 휴가 사용</dt><dd className="num">{fmt(sum("menstrual"))}</dd></div>
+        {data.me.showHealth && <div><dt>보건 휴가 사용</dt><dd className="num">{fmt(sum("menstrual"))}</dd></div>}
       </dl>
       <div className="small muted balance-notes">
         <p>· 전년 이월은 해당 연도 6월 30일까지 쓸 수 있고, 쓰지 않으면 소멸</p>

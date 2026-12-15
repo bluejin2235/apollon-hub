@@ -1,5 +1,7 @@
 "use client";
 
+import { DepartureBadge } from "@/components/leave-annual/departure-badge";
+
 import { sickProgress } from "@/lib/leave/sick-progress";
 import Link from "next/link";
 import { fetchWithTimeout } from "@/components/leave-annual/fetch-timeout";
@@ -24,10 +26,11 @@ type MailTestResult = {
 
 type Holiday = { holiday_on: string; label: string; days: number; kind: "public" | "company" };
 type Sick = {
+  departed?: boolean;
   id: string; user_id: string; name: string; leave_type: string; start_on: string; end_on: string; days: number;
   annual_days: number | null; sick_days: number | null; sick_pay_ratio: number | null; reason: string | null; yearSickDays: number; hasCert: boolean; sick_approved_at: string | null; id2?: string;
 };
-type Staff = { id: string; name: string; dept: string | null; position: string | null; gender: "M" | "F" | null; partLeaderId: string | null };
+type Staff = { hireDate: string | null; leaveDate: string | null; active: boolean; id: string; name: string; dept: string | null; position: string | null; gender: "M" | "F" | null; partLeaderId: string | null };
 type Settle = {
   name: string; hireDate: string; leaveDate: string | null; asOf: string; annualRemaining: number; carryoverRemaining: number;
   refreshRemaining: number; totalRemaining: number; debt: number; result: string;
@@ -109,13 +112,43 @@ export default function LeaveAdminView() {
   const [split, setSplit] = useState<Record<string, { a: string; s: string; r: string }>>({});
   const [staff, setStaff] = useState<Staff[]>([]);
   const [staffError, setStaffError] = useState("");
+  const [staffFilter, setStaffFilter] = useState("재직");
+  const [leaveDraft, setLeaveDraft] = useState<string>();
+  const [savingDate, setSavingDate] = useState(false);
+  const visibleStaff = staff.filter((s) => staffFilter === "전체" || s.active === (staffFilter === "재직"));
   const [staffId, setStaffId] = useState("");
   const [partLeaderAvailable, setPartLeaderAvailable] = useState(false);
   const [partLeaderDraft, setPartLeaderDraft] = useState<string>();
   const [savingPartLeader, setSavingPartLeader] = useState(false);
   const [genderDraft, setGenderDraft] = useState<"M" | "F" | "">("");
   const [savingGender, setSavingGender] = useState(false);
-  const selectedStaff = staff.find((person) => person.id === staffId);
+  const selectedStaff = visibleStaff.find((person) => person.id === staffId);
+  const leaveDate = leaveDraft ?? selectedStaff?.leaveDate ?? "";
+  function selectStaff(id: string) {
+    setStaffId(id);
+    setLeaveDraft(undefined);
+    setGenderDraft("");
+    setPartLeaderDraft(undefined);
+  }
+
+  async function saveDeparture(date: string | null) {
+    if (!selectedStaff || savingDate) return;
+    setSavingDate(true);
+    try {
+      const r = await send("/api/leave/admin/staff", "PATCH", { userId: selectedStaff.id, leaveDate: date });
+      if (!r.ok) return setMsg(String(r.data.error ?? "퇴사일을 저장하지 못했습니다."));
+      const active = r.data.active === true;
+      setStaff((rows) => rows.map((s) => s.id === selectedStaff.id ? { ...s, leaveDate: date, active } : s));
+      if (staffFilter !== "전체") setStaffFilter(active ? "재직" : "퇴사");
+      if (!active && manWho === selectedStaff.id) setManWho("");
+      setLeaveDraft(undefined);
+      setMsg(date ? "퇴사일을 저장했습니다." : "퇴사일을 지웠습니다.");
+    } catch {
+      setMsg("퇴사일 저장 결과를 확인하지 못했습니다.");
+    } finally {
+      setSavingDate(false);
+    }
+  }
   const partLeader = partLeaderDraft ?? selectedStaff?.partLeaderId ?? "";
   const gender = genderDraft || selectedStaff?.gender || "";
   const [who, setWho] = useState("");
@@ -338,30 +371,46 @@ export default function LeaveAdminView() {
 
       <section className="rounded-xl border border-slate-200 bg-white p-4">
         <h2 className="text-sm font-bold">직원 관리</h2>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <select aria-label="재직 상태" className={input} value={staffFilter} disabled={savingDate || savingGender || savingPartLeader}
+            onChange={(e) => { setStaffFilter(e.target.value); selectStaff(""); }}>
+            {["재직", "퇴사", "전체"].map((v) => <option key={v}>{v}</option>)}
+          </select>
+          {selectedStaff && <>
+            <span>{selectedStaff.name}{!selectedStaff.active && <DepartureBadge />} · 입사일 {selectedStaff.hireDate || "미등록"}</span>
+            <label>퇴사일 <input className={input} type="date" value={leaveDate} disabled={savingDate} onChange={(e) => setLeaveDraft(e.target.value)} /></label>
+            <button type="button" className="text-blue-700 disabled:text-slate-400" disabled={savingDate || !leaveDate || leaveDate === selectedStaff.leaveDate} onClick={() => void saveDeparture(leaveDate)}>퇴사일 저장</button>
+            <button type="button" className="text-blue-700 disabled:text-slate-400" disabled={savingDate || !selectedStaff.leaveDate} onClick={() => void saveDeparture(null)}>퇴사일 지우기</button>
+          </>}
+        </div>
+        <p className="mt-2 text-xs text-slate-500">퇴사일 당일까지 재직으로 처리합니다. 지난 기록은 보존됩니다.</p>
         {staffError ? <p role="alert">{staffError}</p> : null}
         <div className="mt-3 flex flex-wrap items-end gap-2">
           <label className="grid min-w-0 max-w-full gap-1 text-sm">직원
-            <select className={input} value={staffId} disabled={savingGender || savingPartLeader} onChange={(event) => { setStaffId(event.target.value); setGenderDraft(""); setPartLeaderDraft(undefined); }}>
+            <select className={input} value={staffId} disabled={savingDate || savingGender || savingPartLeader} onChange={(event) => selectStaff(event.target.value)}>
               <option value="">직원 선택</option>
-              {staff.map((person) => <option key={person.id} value={person.id}>{[person.name, person.dept, person.position].filter(Boolean).join(" · ")}</option>)}
+              {visibleStaff.map((person) => <option key={person.id} value={person.id}>{[person.name, !person.active && "퇴사", person.dept, person.position].filter(Boolean).join(" · ")}</option>)}
             </select>
           </label>
           <label className="grid min-w-0 max-w-full gap-1 text-sm">성별
-            <select className={input} value={gender} disabled={!selectedStaff || savingGender} onChange={(event) => setGenderDraft(event.target.value === "M" ? "M" : "F")}>
+            <select className={input} value={gender} disabled={!selectedStaff?.active || savingDate || savingGender} onChange={(event) => setGenderDraft(event.target.value === "M" ? "M" : "F")}>
               <option value="" disabled>미지정</option>
               <option value="M">남</option>
               <option value="F">여</option>
             </select>
           </label>
-          <button type="button" onClick={() => void saveGender()} disabled={!selectedStaff || !gender || gender === selectedStaff.gender || savingGender}
+          <button type="button" onClick={() => void saveGender()} disabled={!selectedStaff?.active || savingDate || !gender || gender === selectedStaff.gender || savingGender}
             className="min-h-11 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:bg-slate-300">성별 저장</button>
           <label className="grid min-w-0 max-w-full gap-1 text-sm">파트장
-            <select className={input} value={partLeader} disabled={!selectedStaff || !partLeaderAvailable || savingPartLeader} onChange={(event) => setPartLeaderDraft(event.target.value)}>
+            <select className={input} value={partLeader} disabled={!selectedStaff?.active || savingDate || !partLeaderAvailable || savingPartLeader} onChange={(event) => setPartLeaderDraft(event.target.value)}>
               <option value="">미지정</option>
-              {staff.filter((person) => person.id !== staffId && isLeaveStaffId(person.id)).map((person) => <option key={person.id} value={person.id}>{[person.name, person.dept, person.position].filter(Boolean).join(" · ")}</option>)}
+              {partLeader && staff.some((person) => person.id === partLeader && !person.active) && (
+                <option disabled value={partLeader}>{staff.find((person) => person.id === partLeader)?.name} (퇴사)</option>
+              )}
+              {staff.filter((person) => person.active && person.id !== staffId && isLeaveStaffId(person.id)).map((person) => <option key={person.id} value={person.id}>{[person.name, person.dept, person.position].filter(Boolean).join(" · ")}</option>)}
             </select>
           </label>
-          <button type="button" onClick={() => void savePartLeader()} disabled={!selectedStaff || !partLeaderAvailable || partLeader === (selectedStaff.partLeaderId ?? "") || savingPartLeader}
+          <button type="button" onClick={() => void savePartLeader()} disabled={!selectedStaff?.active || savingDate || !partLeaderAvailable || partLeader === (selectedStaff.partLeaderId ?? "") || savingPartLeader}
             className="min-h-11 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:bg-slate-300">파트장 저장</button>
         </div>
       </section>
@@ -375,7 +424,7 @@ export default function LeaveAdminView() {
             const v = split[x.id] ?? { a: String(x.annual_days ?? ""), s: String(x.sick_days ?? ""), r: "" };
             return (
               <li key={x.id} className="flex flex-wrap items-center gap-2 py-2">
-                <b className="w-16">{x.name}</b>
+                <b className="w-16">{x.name}{x.departed && <DepartureBadge />}</b>
                 <span className="text-xs">{x.leave_type === "sick_work" ? "업무 관련" : "그 외"}</span>
                 <span className="text-xs text-slate-600"><span className="whitespace-nowrap tabular-nums">{x.start_on}</span>{x.end_on !== x.start_on ? <> ~ <span className="whitespace-nowrap tabular-nums">{x.end_on}</span></> : null} <span className="whitespace-nowrap">({fmtDays(x.days)}일)</span></span>
                 <span className="min-w-0 max-w-full break-words text-xs text-slate-500">사유: {x.reason}</span>
@@ -432,7 +481,7 @@ export default function LeaveAdminView() {
         <div className="mt-3 flex flex-wrap items-end gap-2">
           <select className={input} value={who} onChange={(e) => setWho(e.target.value)}>
             <option value="">직원 선택</option>
-            {staff.filter((s) => isLeaveStaffId(s.id)).map((s) => <option key={s.id} value={s.id}>{s.name} ({s.position ?? ""})</option>)}
+            {staff.filter((s) => isLeaveStaffId(s.id)).map((s) => <option key={s.id} value={s.id}>{s.name}{!s.active && " (퇴사)"} ({s.position ?? ""})</option>)}
           </select>
           <label className="text-xs text-slate-500">기준일(비우면 퇴사일, 없으면 오늘)<input type="date" className={`${input} ml-1`} value={asOf} onChange={(e) => setAsOf(e.target.value)} /></label>
           <button onClick={() => void runSettle()} disabled={!who} className="min-h-11 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:bg-slate-300">계산</button>
@@ -471,7 +520,7 @@ export default function LeaveAdminView() {
         <div className="mt-3 flex flex-wrap items-end gap-2">
           <select className={input} value={manWho} onChange={(e) => setManWho(e.target.value)}>
             <option value="">직원 고르기</option>
-            {staff.filter((s) => isLeaveStaffId(s.id)).map((s) => <option key={s.id} value={s.id}>{s.name} {s.position}</option>)}
+            {staff.filter((s) => s.active && isLeaveStaffId(s.id)).map((s) => <option key={s.id} value={s.id}>{s.name} {s.position}</option>)}
           </select>
           <input className={`${input} w-24`} placeholder="일수" value={manDays} onChange={(e) => setManDays(e.target.value)} />
           <button onClick={() => void saveManual()} disabled={!manWho || manDays === ""} className="min-h-11 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:bg-slate-300">직접 입력 저장</button>

@@ -1,5 +1,7 @@
 "use client";
 
+import { DepartureBadge } from "./departure-badge";
+
 import { useState } from "react";
 import { fmt, type StaffBalance } from "@/lib/leave/annual";
 import type { LegacyDaily, LegacyRefreshRow, LegacyResponse, PublicLegacyResponse } from "@/lib/leave/legacy";
@@ -7,7 +9,7 @@ import { LedgerDialog, LotBalanceDetail, YearSelect, displayDays, leaveLabel, le
 import { useLegacyRecords } from "./legacy-views";
 
 export function StaffDrawer({ person, current, year, onClose }: {
-  person: Pick<StaffBalance, "userId" | "name" | "dept">;
+  person: Pick<StaffBalance, "userId" | "name" | "dept" | "departed">;
   current: number;
   year: number;
   onClose: () => void;
@@ -33,7 +35,7 @@ export function StaffDrawer({ person, current, year, onClose }: {
   return (
     <LedgerDialog title="직원 상세" onClose={onClose} drawer>
       <div className="between ledger-controls">
-        <div><h3>{person.name}</h3><p className="small muted">{person.dept || "팀 미등록"}</p></div>
+        <div><h3>{person.name}{person.departed && <DepartureBadge />}</h3><p className="small muted">{person.dept || "팀 미등록"}</p></div>
         <YearSelect year={selectedYear} current={current} onChange={setYear} />
       </div>
       {record === undefined ? <p role="status">기록을 불러오는 중입니다.</p> : record === null ? <div className="row ledger-controls"><p role="alert">기록을 불러오지 못했습니다.</p><button type="button" className="btn alt" onClick={retry}>다시 불러오기</button></div> : <>
@@ -60,7 +62,7 @@ export function StaffDrawer({ person, current, year, onClose }: {
             <li className="history-entry" key={index}>
               <TimelineDate date={item.startOn} />
               <article className="history-event stack">
-                <h3>{item.kind === "off" ? "휴무" : leaveLabel(item.kind)}</h3>
+                <h3>{item.kind === "off" ? "보건 휴가" : leaveLabel(item.kind)}</h3>
                 <div><p>{shortPeriod(item.startOn, item.endOn)}</p>{item.days != null ? <strong>{fmt(item.days)}</strong> : null}</div>
                 {"title" in item && item.title ? <p>{item.title}</p> : null}
                 {"certificateRequestId" in item && item.certificateRequestId ? <button type="button" className="text-link ledger-nowrap" onClick={() => void openCertificate(item.certificateRequestId)}>사후 진단서 보기</button> : null}

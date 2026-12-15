@@ -1,3 +1,4 @@
+import { isActiveStaff, kstToday } from "./staff-status";
 import { FOUNDATION_DAY_KIND, withFoundationDays } from "./holidays";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { projectLabel } from "@/components/leave-annual/project-codes";
@@ -42,10 +43,10 @@ function datedAnnualUses(id: string, start: string, end: string, days: number, h
   return uses;
 }
 
-export const kstToday = (): string => new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+export { kstToday };
 
 export const employedAtYearStart = (leaveDate: string | null, year: string | number): boolean =>
-  !leaveDate || leaveDate >= `${year}-01-01`;
+  isActiveStaff({ leave_date: leaveDate }, `${year}-01-01`);
 
 export function isMissingLeaveColumn(error: { code: string; message: string } | null, ...columns: string[]): boolean {
   return !!error && (error.code === "42703" || error.code === "PGRST204") &&
@@ -90,7 +91,7 @@ export const sickAnnualDays = (leaveType: string, days: Num, annualDays: Num): n
   annualDays !== null && annualDays !== undefined ? n(annualDays) : leaveType === "sick_other" ? n(days) : 0;
 
 export async function loadLedgerStaff(admin: SupabaseClient, userId: string) {
-  const columns = "user_id, hire_date, leave_date, dept, position, birthday_month, birthday_day";
+  const columns = "user_id, hire_date, leave_date, gender, dept, position, birthday_month, birthday_day";
   const table = () => admin.from("leave_staff");
   const result = await table().select(`${columns}, birth_date`).eq("user_id", userId).maybeSingle();
   if (!isMissingLeaveColumn(result.error, "birth_date")) return result;
@@ -223,7 +224,7 @@ export async function loadLedger(admin: SupabaseClient, userId: string, asOf: st
       return datedUses(split || (!!opts.approval && annual));
     }),
     // 전사연휴는 재직 기간에만 자동 차감한다.
-    ...(h.data ?? []).filter((x) => x.kind !== "public" && x.kind !== FOUNDATION_DAY_KIND && hire && x.holiday_on >= hire && (!leave || x.holiday_on <= leave))
+    ...(h.data ?? []).filter((x) => x.kind !== "public" && x.kind !== FOUNDATION_DAY_KIND && hire && x.holiday_on >= hire && isActiveStaff({ leave_date: leave }, x.holiday_on))
       .map((x) => ({ id: `h:${x.holiday_on}`, date: String(x.holiday_on), days: n(x.days) }))
   ];
   const approval = opts.approval;

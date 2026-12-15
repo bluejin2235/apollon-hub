@@ -1,3 +1,4 @@
+import { isActiveStaff, departedIds } from "./staff-status";
 import { isLeaveStaffId } from "./rules";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { NextRequest, NextResponse } from "next/server";
@@ -55,7 +56,9 @@ export async function runRefreshExpiry(admin: SupabaseClient) {
   let targets = 0;
   let sent = 0;
   const batch = cronMailBatch();
+  const departed = await departedIds(admin, [...users], today);
   for (const userId of users) {
+    if (departed.has(userId)) continue;
     const ledger = await loadLedger(admin, userId, today);
     for (const lot of ledger?.lots ?? []) {
       if (lot.kind !== "refresh" || !lot.expiresOn || lot.expiresOn < today || lot.expiresOn > through || lot.remaining <= 0) continue;
@@ -88,7 +91,8 @@ export async function runSickCert(admin: SupabaseClient) {
   const live = leaveMailLive();
   let sent = 0;
   const batch = cronMailBatch();
-  const targets = (data ?? []).filter((row) => isLeaveStaffId(row.user_id));
+  const departed = await departedIds(admin, (data ?? []).map((row) => String(row.user_id)));
+  const targets = (data ?? []).filter((row) => isLeaveStaffId(row.user_id) && !departed.has(String(row.user_id)));
   const reviewer = live && targets.length ? await ceoRecipient(admin) : null;
   for (const r of targets) {
     if (!live) continue;
@@ -126,7 +130,8 @@ export async function runWeekendReport(admin: SupabaseClient) {
   const live = leaveMailLive();
   let sent = 0;
   const batch = cronMailBatch();
-  const targets = (data ?? []).filter((row) => isLeaveStaffId(row.user_id));
+  const departed = await departedIds(admin, (data ?? []).map((row) => String(row.user_id)));
+  const targets = (data ?? []).filter((row) => isLeaveStaffId(row.user_id) && !departed.has(String(row.user_id)));
   for (const w of targets) {
     if (!live) continue;
     if (!(await claimMail(admin, `wkrep:${w.id}`))) continue;
@@ -159,16 +164,20 @@ export async function runPromotion(admin: SupabaseClient, modeParam: string | nu
   if (error) return NextResponse.json({ error: "직원을 읽지 못했습니다" }, { status: 500 });
   const oneYearAgo = `${Number(today.slice(0, 4)) - 1}${today.slice(4)}`;
   const targets: { userId: string; name: string; email: string; remaining: number; who: string }[] = [];
+  const addresses = new Set<string>();
   for (const s of staff ?? []) {
     if (!isLeaveStaffId(s.user_id)) continue;
-    if (s.leave_date && String(s.leave_date) <= today) continue;
+    if (!isActiveStaff(s, today)) continue;
     if (String(s.hire_date) > oneYearAgo) continue; // 1년 미만: 48조 2항 별도 결정 대기
-    const { data: prof } = await admin.from("profiles").select("name, email").eq("id", s.user_id as string).maybeSingle();
+    const { data: prof } = await admin.from("profiles").select("name, email, status").eq("id", s.user_id as string).maybeSingle();
+    if (!isActiveStaff({ status: prof?.status }, today)) continue;
     const email = prof?.email?.trim().toLowerCase();
     if (!email || email === EXCLUDED_TEAM_EMAIL) continue;
     const ledger = await loadLedger(admin, s.user_id as string, today).catch(() => null);
     const remaining = (ledger?.lots ?? []).filter((l) => l.kind === kind && l.status === "사용가능").reduce((a, l) => a + l.remaining, 0);
-    if (remaining > 0) targets.push({ userId: s.user_id as string, name: String(prof?.name ?? ""), email, remaining, who: [prof?.name, s.dept, s.position].map(v => v || "-").join(" · ") });
+    if (remaining <= 0 || addresses.has(email)) continue;
+    addresses.add(email);
+    targets.push({ userId: s.user_id as string, name: String(prof?.name ?? ""), email, remaining, who: [prof?.name, s.dept, s.position].filter(Boolean).join(" · ") });
   }
 
   if (testMode || !leaveMailLive() || !hasLeaveMailSender()) {

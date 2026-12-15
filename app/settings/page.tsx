@@ -14,6 +14,7 @@ import { ServiceManagementTab } from "@/components/settings/service-management-t
 import { ServicePermissionsTab } from "@/components/settings/service-permissions-tab";
 import { StatisticsTab } from "@/components/settings/statistics-tab";
 import { TeamMemberEditModal, type TeamMemberRow } from "@/components/settings/team-member-edit-modal";
+import { isActiveStaff, kstToday } from "@/lib/leave/staff-status";
 import { TeamHireFields } from "@/components/settings/team-hire-fields";
 import { signOutAndRedirectToLogin } from "@/lib/auth/logout";
 import { useRequirePortalSession } from "@/lib/auth/use-require-portal-session";
@@ -80,6 +81,7 @@ function SettingsPageInner() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [teamMembers, setTeamMembers] = useState<TeamMemberRow[]>([]);
   const [editMember, setEditMember] = useState<TeamMemberRow | null>(null);
+  const [employment, setEmployment] = useState<"재직" | "퇴사" | "전체">("재직");
   const [hires, setHires] = useState<{ user_id: string; hire_date: string | null; leave_date: string | null; birthday_month: number | null; birthday_day: number | null }[]>([]);
   const [search, setSearch] = useState("");
   const [loadingTeam, setLoadingTeam] = useState(true);
@@ -206,20 +208,20 @@ function SettingsPageInner() {
     void signOutAndRedirectToLogin();
   };
 
+  const today = kstToday();
   const filteredMembers = useMemo(() => {
     const keyword = search.trim().toLowerCase();
-    if (!keyword) {
-      return teamMembers;
-    }
-
+    const departed = new Set(hires.filter(({ leave_date }) => !isActiveStaff({ leave_date }, today)).map(h => h.user_id));
     return teamMembers.filter((member) => {
+      const former = departed.has(member.id) || member.status === "퇴사";
+      if (employment !== "전체" && former !== (employment === "퇴사")) return false;
       return (
         member.name.toLowerCase().includes(keyword) ||
         member.email.toLowerCase().includes(keyword) ||
         member.department.toLowerCase().includes(keyword)
       );
     });
-  }, [search, teamMembers]);
+  }, [search, teamMembers, hires, employment, today]);
 
   const resetInviteModalState = () => {
     setInviteName("");
@@ -593,14 +595,20 @@ function SettingsPageInner() {
         {activeTab === "team" ? (
           <section className="space-y-4">
             <div className="apollon-card p-4">
-              <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+              <div className="flex flex-col gap-3 md:flex-row md:items-center">
                 <input
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
                   placeholder="이름, 이메일, 부서로 검색..."
-                  className="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-gray-900 placeholder:text-gray-500 focus:border-apollon-400 focus:outline-none focus:ring-2 focus:ring-apollon-500/40 md:max-w-xl"
+                  className="min-w-0 w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-gray-900 placeholder:text-gray-500 focus:border-apollon-400 focus:outline-none focus:ring-2 focus:ring-apollon-500/40 md:max-w-xl"
                 />
-                <div className="flex items-center gap-2">
+                <div role="group" aria-label="재직 구분" className="flex w-fit shrink-0 rounded-xl border border-slate-200 bg-slate-100 p-1 text-sm">
+                  {(["재직", "퇴사", "전체"] as const).map(value => (
+                    <button type="button" key={value} aria-pressed={employment === value} onClick={() => setEmployment(value)}
+                      className={`rounded-lg px-3 py-1.5 ${employment === value ? "bg-white font-bold text-slate-900 shadow-sm" : "text-slate-600"}`}>{value}</button>
+                  ))}
+                </div>
+                <div className="flex shrink-0 items-center gap-2 md:ml-auto">
                   <span
                     className={`rounded-lg px-3 py-1 text-sm ${
                       canManageTeam

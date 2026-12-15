@@ -1,10 +1,11 @@
+import { isActiveStaff, employedInYear } from "@/lib/leave/staff-status";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { kstToday, loadLedger, loadLedgerHolidays, loadLedgerStaff, sampleLedger, type LeaveLedger, type LedgerReads } from "@/lib/leave/ledger-db";
 import { birthdaySearchEnd, effectiveBirthdayDates, staffBirthday } from "@/lib/leave/birthday";
 import { nameMap } from "@/lib/leave/names";
 import { addDays, summarizeLedger } from "@/lib/leave/calc";
 import { isLeaveStaffId, isWeekend, type LeaveType } from "@/lib/leave/rules";
-import { LIST_TYPES, type AnnualOverview, type AnnualTeam, type MyLeave, type PendingLeave, type StaffBalance, type StaffRecords, type TeamEvent } from "@/lib/leave/annual";
+import { showHealthLeave, LIST_TYPES, type AnnualOverview, type AnnualTeam, type MyLeave, type PendingLeave, type StaffBalance, type StaffRecords, type TeamEvent } from "@/lib/leave/annual";
 
 const isCalendarKind = (kind: string) => kind !== "refresh" && kind !== "refresh_use";
 
@@ -142,6 +143,7 @@ export async function buildAnnualPersonal(admin: SupabaseClient, userId: string,
     holidayDebits,
     companyHolidayUsed,
     me: {
+      showHealth: showHealthLeave(staffQ.data?.gender),
       userId,
       name: String(profQ.data?.name ?? fallbackName),
       dept: (staffQ.data?.dept as string | null) ?? null,
@@ -218,16 +220,21 @@ export async function buildAnnualTeam(admin: SupabaseClient, asOf = kstToday(), 
   const lastDate = addDays(asOf, 400);
   const firstRecordDate = [firstDate, year + "-01-01"].sort()[0];
   const holidayPromise = loadLedgerHolidays(admin);
-  const [teamRows, allStaffRows, usageRows, holidayRows] = await Promise.all([
+  const [teamRows, allStaffRows, usageRows, health, archivedHealth, holidayRows] = await Promise.all([
     includeCalendar ? loadCalendarRequests(admin, firstRecordDate, lastDate, holidayPromise) : [],
-    readAll((from, to) => admin.from("leave_staff").select("user_id, dept, birthday_month, birthday_day, leave_date").order("user_id").range(from, to)),
+    readAll((from, to) => admin.from("leave_staff").select("user_id, dept, gender, birthday_month, birthday_day, hire_date, leave_date").order("user_id").range(from, to)),
     readAll((from, to) => admin.from("leave_legacy_usage").select("user_id, year, carry_in, grant_days, refresh, monthly, remaining").gte("year", 2021).lt("year", year).order("id").range(from, to)),
+    readAll((from, to) => admin.from("leave_requests").select("user_id, start_on, days")
+      .eq("leave_type", "menstrual").eq("status", "confirmed").lte("start_on", asOf).order("id").range(from, to)),
+    readAll((from, to) => admin.from("leave_legacy_daily").select("user_id, start_on, days")
+      .eq("kind", "menstrual").lte("start_on", asOf).order("id").range(from, to)),
     holidayPromise
   ]);
   if (holidayRows.error) throw holidayRows.error;
   const staffRows = allStaffRows.filter((row) => isLeaveStaffId(row.user_id));
-  const activeStaff = staffRows.filter((row) => !row.leave_date);
-  const staffIds = activeStaff.map((row) => String(row.user_id));
+  const activeStaff = staffRows.filter((row) => isActiveStaff(row, asOf));
+  const former = staffRows.filter((row) => !isActiveStaff({ leave_date: row.leave_date }, asOf));
+  const staffIds = [...activeStaff, ...former.filter((row) => employedInYear(row, Number(year)))].map((row) => String(row.user_id));
   const nameIds = [...new Set([...staffRows, ...teamRows].map((row) => String(row.user_id)))];
   const ledgers = new Map<string, LeaveLedger | null>();
   let next = 0;
@@ -242,9 +249,12 @@ export async function buildAnnualTeam(admin: SupabaseClient, asOf = kstToday(), 
     }))
   ]);
 
-  const records = new Map<string, StaffRecords>(staffIds.map((id) => [id, { years: [] }]));
+  const people = new Map(staffRows.map((row) => [String(row.user_id), row]));
+  const records = new Map<string, StaffRecords>([...people.keys()].map((id) => [id, { years: [] }]));
   const nullable = (value: unknown) => value == null ? null : Number(value);
   for (const row of usageRows) {
+    const person = people.get(String(row.user_id));
+    if (!person || !employedInYear(person, Number(row.year))) continue;
     const monthly = Array.from({ length: 12 }, (_, i) => Number(row.monthly?.[i] ?? 0));
     records.get(String(row.user_id))?.years.push({
       year: Number(row.year), monthly, used: monthly.reduce((sum, days) => sum + days, 0),
@@ -283,19 +293,33 @@ export async function buildAnnualTeam(admin: SupabaseClient, asOf = kstToday(), 
     month: Number(row.birthday_month),
     day: Number(row.birthday_day)
   }));
-  const everyone: StaffBalance[] = activeStaff.map((row) => {
+  const healthByUser = new Map<string, Record<string, number>>();
+  const seen = new Set<string>();
+  for (const row of [...health, ...archivedHealth]) {
+    const key = row.user_id + ":" + row.start_on;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const totals = healthByUser.get(row.user_id) ?? {};
+    const y = row.start_on.slice(0, 4);
+    totals[y] = (totals[y] ?? 0) + Number(row.days);
+    healthByUser.set(row.user_id, totals);
+  }
+  const balances = (rows: typeof staffRows, departed: boolean): StaffBalance[] => rows.map((row) => {
     const id = String(row.user_id);
     return {
       userId: id,
       name: names.get(id) || "이름 미등록",
       dept: row.dept ?? null,
+      departed,
+      healthDays: showHealthLeave(row.gender) ? healthByUser.get(id) ?? {} : undefined,
+      firstYear: row.hire_date ? Number(row.hire_date.slice(0, 4)) : undefined,
+      lastYear: row.leave_date ? Number(row.leave_date.slice(0, 4)) : undefined,
       ...summarizeLedger(ledgers.get(id) ?? null, year)
     };
   }).sort((a, b) => a.name.localeCompare(b.name, "ko"));
 
-  const formerStaff = staffRows.filter((row) => row.leave_date).map((row) => ({
-    userId: String(row.user_id), name: names.get(String(row.user_id)) || "이름 미등록", dept: row.dept ?? null
-  })).sort((a, b) => a.name.localeCompare(b.name, "ko"));
+  const everyone = balances(activeStaff, false);
+  const formerStaff = balances(former, true);
 
   return { asOf, everyone, formerStaff, team, birthdays, records: Object.fromEntries(records) };
 }

@@ -1,5 +1,7 @@
 "use client";
 
+import { DepartureBadge } from "./departure-badge";
+
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { type StaffBalance } from "@/lib/leave/annual";
 import { YearSelect, leaveResponse } from "./ledger-ui";
@@ -8,6 +10,7 @@ export type WeekendLedgerRow = {
   id: string;
   userId: string | null;
   name: string;
+  departed?: boolean;
   project: string | null;
   date: string | null;
   reported: number | null;
@@ -23,6 +26,7 @@ export type WeekendLedgerRow = {
 export type SickLedgerRow = {
   id: string;
   name: string;
+  departed?: boolean;
   leave_type: string;
   start_on: string;
   end_on: string;
@@ -73,7 +77,7 @@ function LedgerTable({ labels, rows, variant }: {
 export function WeekendLedgerTable({ rows }: { rows: WeekendLedgerRow[] }) {
   return <LedgerTable variant="weekend" labels={weekendLabels} rows={rows.map((row) => ({
     id: row.id,
-    cells: [row.name, row.project || "—", row.date ?? "—", row.reported == null ? null : hours(row.reported),
+    cells: [<span key="name">{row.name}{row.departed && <DepartureBadge />}</span>, row.project || "—", row.date ?? "—", row.reported == null ? null : hours(row.reported),
       row.pending ? "승인 대기" : row.recognized == null ? null : hours(row.recognized), row.refresh == null ? "—" : row.refresh.toFixed(2),
       row.place || "—", row.starts && row.ends ? period(row.starts, row.ends) : row.starts ?? row.ends ?? "—"],
     note: row.note
@@ -87,7 +91,7 @@ export function SickLedgerTable({ rows, today, onCertificate }: {
 }) {
   return <LedgerTable variant="sick" labels={sickLabels} rows={rows.map((row) => ({
     id: row.id,
-    cells: [row.name || "이름 미등록", row.leave_type === "sick_work" ? "업무 관련" : "그 외",
+    cells: [<span key="name">{row.name || "이름 미등록"}{row.departed && <DepartureBadge />}</span>, row.leave_type === "sick_work" ? "업무 관련" : "그 외",
       period(row.start_on, row.end_on), days(row.days),
       row.hasCert ? <button key="certificate" className="ledger-link-button" type="button" onClick={() => onCertificate(row.id)}>진단서 보기</button> : "미제출",
       <span key="status" className={"badge " + (row.sick_approved_at ? "good" : row.hasCert ? "tint" : row.end_on < today ? "warn" : "good")}>
@@ -123,13 +127,13 @@ function LedgerMessage({ error, retry }: { error?: string; retry: () => void }) 
   </div> : <p role="status">기록을 불러오는 중입니다.</p>;
 }
 
-export function WeekendLedger({ current, staff }: { current: number; staff: Pick<StaffBalance, "userId" | "name">[] }) {
+export function WeekendLedger({ current, staff }: { current: number; staff: Pick<StaffBalance, "userId" | "name" | "departed">[] }) {
   const [year, setYear] = useState(current);
   const [employee, setEmployee] = useState("");
   const [page, setPage] = useState(0);
   const params = new URLSearchParams({ year: String(year), page: String(page), employee });
   const { result, retry } = useLedgerList<WeekendPage>("/api/leave/weekend/ledger?" + params);
-  const employees = [...new Map(staff.map(({ userId, name }) => [userId, name])).entries()]
+  const employees = [...new Map(staff.map(({ userId, name, departed }) => [userId, departed ? name + " (퇴사)" : name])).entries()]
     .sort((a, b) => a[1].localeCompare(b[1], "ko"));
   return (
     <section className="card stack company-ledger" aria-labelledby="company-weekend-title">

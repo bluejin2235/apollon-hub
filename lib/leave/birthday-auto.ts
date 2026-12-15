@@ -1,3 +1,4 @@
+import { isActiveStaff } from "./staff-status";
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { AUTO_BIRTHDAY_REASON, birthdayOn, birthdayRuleDate, staffBirthday } from "./birthday";
@@ -47,13 +48,13 @@ async function planBirthdays(admin: SupabaseClient, userId: string, asOf: string
   const { data, error } = await loadLedgerStaff(admin, userId);
   if (error) throw error;
   const birthday = staffBirthday(data);
-  if (!birthday || (data?.leave_date && data.leave_date < asOf)) return [];
+  if (!birthday || !data || !isActiveStaff(data, asOf)) return [];
   const year = Number(asOf.slice(0, 4));
   const years = asOf.slice(5, 7) === "12" ? [year, year + 1] : [year];
   const plans: BirthdayPlan[] = [];
   for (const birthdayYear of years) {
     const startOn = birthdayRuleDate(birthdayYear, birthday.month, birthday.day, holidays);
-    if (startOn < asOf || (data?.leave_date && data.leave_date < startOn) || (data?.hire_date && data.hire_date > startOn)) continue;
+    if (startOn < asOf || !isActiveStaff(data, startOn)) continue;
     const eventOn = birthdayOn(birthdayYear, birthday.month, birthday.day);
     if (!await birthdayExists(admin, userId, eventOn)) plans.push({ userId, startOn, eventOn });
   }
@@ -101,10 +102,10 @@ export async function previewAutoBirthdays(admin: SupabaseClient, asOf: string) 
   const userIds: string[] = [];
   if (allStaffEnabled()) {
     for (let offset = 0; ; offset += 500) {
-      const { data, error } = await admin.from("leave_staff").select("user_id")
+      const { data, error } = await admin.from("leave_staff").select("user_id, hire_date, leave_date")
         .order("user_id").range(offset, offset + 499);
       if (error) throw error;
-      userIds.push(...data.map((row) => String(row.user_id)));
+      userIds.push(...data.filter((row) => isActiveStaff(row, asOf)).map((row) => String(row.user_id)));
       if (data.length < 500) break;
     }
   } else {

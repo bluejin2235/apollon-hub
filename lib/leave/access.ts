@@ -1,3 +1,4 @@
+import { isActiveStaff } from "./staff-status";
 import { NextRequest, NextResponse } from "next/server";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { canAccessLeave, LEAVE_DEFAULT_PREVIEW_EMAILS } from "./preview";
@@ -5,7 +6,7 @@ import { getApiUser, getServiceSupabase } from "@/lib/auth/get-api-user";
 import { getProfileRole, isWebsiteTesterRole } from "@/lib/auth/website-tester";
 import { kstToday } from "./ledger-db";
 import { isWeekendProjectSv } from "./weekend-approver";
-import { SICK_LEDGER_READER } from "./rules";
+import { isLeaveStaffId, SICK_LEDGER_READER } from "./rules";
 
 /**
  * 오픈 전까지 연차대장은 대표(이택진)만 본다. 서버에서 로그인 메일로 검사한다 (화면 숨김만으로 끝내지 않음).
@@ -41,7 +42,21 @@ export async function requireLeaveUser(
   if (!allowed && !ledger) return { error: NextResponse.json({ error: "Forbidden" }, { status: 403 }) };
   const admin = getServiceSupabase();
   if (!admin) return { error: NextResponse.json({ error: ledger ? "조회 서비스에 연결하지 못했습니다." : "Server configuration error" }, { status: 500 }) };
-  if (scope === "projects" && !(await isProjectStaff(admin, user.id))) {
+  return checkLeaveAccess(admin, user, scope, allowed);
+}
+
+export async function checkLeaveAccess(admin: SupabaseClient, user: User, scope: "ledger" | "ceo" | "projects" | "weekend-review" | undefined, allowed: boolean) {
+  const [employee, profile] = await Promise.all([
+    admin.from("leave_staff").select("hire_date, leave_date").eq("user_id", user.id).maybeSingle(),
+    admin.from("profiles").select("status").eq("id", user.id).maybeSingle()
+  ]);
+  const employment = isLeaveStaffId(user.id)
+    ? { ...employee.data, status: profile.data?.status }
+    : { hire_date: employee.data?.hire_date };
+  if (employee.error || profile.error || !isActiveStaff(employment, kstToday())) {
+    return { error: NextResponse.json({ error: "재직 여부를 확인해 주세요." }, { status: 403 }) };
+  }
+  if (scope === "projects" && (!employee.data?.hire_date || !(await isProjectStaff(admin, user.id)))) {
     return { error: NextResponse.json({ error: "프로젝트에 접근할 권한이 없습니다." }, { status: 403 }) };
   }
   if (scope === "weekend-review" && (user.is_anonymous || !(await isLeaveCeo(admin, user)) && !(await isWeekendProjectSv(admin, user.id)))) {
@@ -62,17 +77,11 @@ export async function requireOwnLeaveHistoryUser(request: NextRequest, ledger = 
 
 async function isProjectStaff(admin: SupabaseClient, userId: string): Promise<boolean> {
   const role = await getProfileRole(admin, userId);
-  if (!role || isWebsiteTesterRole(role)) return false;
-
-  const { data: staff, error } = await admin.from("leave_staff").select("hire_date, leave_date")
-    .eq("user_id", userId).maybeSingle();
-  const today = kstToday();
-  return !error && !!staff?.hire_date && staff.hire_date <= today &&
-    (!staff.leave_date || staff.leave_date > today);
+  return !!role && !isWebsiteTesterRole(role);
 }
 
 /** 직원 기초 자료의 이름 연결과 인사 정보가 일치하는 계정만 허용한다. */
-export async function isSickLedgerReader(admin: SupabaseClient, user: User): Promise<boolean> {
+export async function isYangJinyoung(admin: SupabaseClient, user: User): Promise<boolean> {
   const reader = SICK_LEDGER_READER;
   const { data: staff, error } = await admin.from("leave_staff").select("user_id")
     .eq("dept", reader.dept).eq("position", reader.position).eq("hire_date", reader.hireDate).maybeSingle();
@@ -80,6 +89,8 @@ export async function isSickLedgerReader(admin: SupabaseClient, user: User): Pro
   const { data: profile, error: profileError } = await admin.from("profiles").select("id").eq("name", reader.name).maybeSingle();
   return !profileError && profile?.id === user.id;
 }
+
+export const isSickLedgerReader = isYangJinyoung;
 
 export async function canReadSickLedger(admin: SupabaseClient, user: User): Promise<boolean> {
   return await isLeaveCeo(admin, user) || await isSickLedgerReader(admin, user);

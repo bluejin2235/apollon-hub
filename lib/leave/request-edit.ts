@@ -47,7 +47,7 @@ export async function menstrualEligible(admin: SupabaseClient, userId: string) {
 }
 
 export function menstrualForbidden() {
-  return NextResponse.json({ error: "생리 휴가 신청 대상이 아닙니다." }, { status: 403 });
+  return NextResponse.json({ error: "보건 휴가 신청 대상이 아닙니다." }, { status: 403 });
 }
 
 /**
@@ -111,7 +111,7 @@ export async function editLeave(admin: SupabaseClient, user: Pick<User, "id" | "
     const portion = body.portion ?? cur.menstrual_portion ?? (Number(cur.days) === 1 ? "full" : "am");
     if (!isMenstrualPortion(portion) || startOn !== endOn) return NextResponse.json({ error: "날짜와 종일·오전·오후를 확인해 주세요." }, { status: 400 });
     const used = await menstrualUsed(admin, targetId, startOn, id);
-    if (used === null) return NextResponse.json({ error: "생리 휴가 사용 내역을 확인하지 못했습니다." }, { status: 500 });
+    if (used === null) return NextResponse.json({ error: "보건 휴가 사용 내역을 확인하지 못했습니다." }, { status: 500 });
     if (used) return NextResponse.json({ error: MENSTRUAL_LIMIT, code: "menstrual_limit" }, { status: 409 });
     if (cur.menstrual_portion !== undefined || body.portion !== undefined) changes.menstrual_portion = portion;
     days = portion === "full" ? 1 : 0.5;
@@ -211,7 +211,7 @@ export async function editLeave(admin: SupabaseClient, user: Pick<User, "id" | "
     .update({ ...changes, leave_type: kind, start_on: startOn, end_on: endOn, days })
     .eq("id", id).eq("status", cur.status).eq("leave_type", cur.leave_type).eq("start_on", cur.start_on).eq("end_on", cur.end_on).eq("days", cur.days)
     .select("id").maybeSingle();
-  if (isMissingLeaveColumn(error, "menstrual_portion")) return NextResponse.json({ error: "생리 휴가 시간대 저장에 필요한 데이터베이스 변경이 아직 적용되지 않았습니다." }, { status: 409 });
+  if (isMissingLeaveColumn(error, "menstrual_portion")) return NextResponse.json({ error: "보건 휴가 시간대 저장에 필요한 데이터베이스 변경이 아직 적용되지 않았습니다." }, { status: 409 });
   if (error?.code === "P4091" || error?.code === "P4092") return NextResponse.json({ error: error.message }, { status: 409 });
   if (error?.code === "23505") return NextResponse.json({
     error: error.message.includes("leave_requests_menstrual_month_uq") ? MENSTRUAL_LIMIT : "같은 날짜에 이미 신청한 휴가가 있습니다."

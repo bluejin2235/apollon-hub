@@ -1,3 +1,4 @@
+import { isActiveStaff } from "./staff-status";
 import { isLeaveStaffId } from "./rules";
 import { FOUNDATION_DAY_KIND, FOUNDATION_DAY_LABEL } from "./holidays";
 import { effectiveBirthdayDates } from "./birthday";
@@ -53,7 +54,7 @@ export type LegacyYear = Partial<LeaveLotBalances> & {
   refreshRows: LegacyRefreshRow[];
 };
 
-export type LegacyPerson = { userId: string; name: string; dept: string | null; position: string | null; hireDate: string | null };
+export type LegacyPerson = { departed?: boolean; userId: string; name: string; dept: string | null; position: string | null; hireDate: string | null };
 
 export type LegacyResponse = {
   person: LegacyPerson;
@@ -138,7 +139,7 @@ async function loadLegacyYears(admin: SupabaseClient, userId: string, refresh: R
     const personal = String(d.user_id) === userId;
     list.push({
       kind,
-      title: personal || kind === "company_holiday" ? (d.title as string | null) ?? null : null,
+      title: kind === "menstrual" ? null : personal || kind === "company_holiday" ? (d.title as string | null) ?? null : null,
       startOn: String(d.start_on),
       endOn: String(d.end_on),
       days: Number(d.days),
@@ -216,7 +217,7 @@ export async function buildLegacyResponse(admin: SupabaseClient, target: string,
       if (error) throw error;
       return { rows: data ? [data] : [], names: new Map([[target, String(profile.data?.name ?? "")]]) };
     }
-    const staff = admin.from("leave_staff").select("user_id, dept, position, hire_date");
+    const staff = admin.from("leave_staff").select("user_id, dept, position, hire_date, leave_date");
     const { data, error } = await (ceo ? staff : staff.eq("user_id", target));
     if (error) throw error;
     const rows = (data ?? []).filter((row) => row.user_id === target || isLeaveStaffId(row.user_id));
@@ -245,6 +246,7 @@ export async function buildLegacyResponse(admin: SupabaseClient, target: string,
       name: names.get(String(s.user_id)) ?? "",
       dept: (s.dept as string | null) ?? null,
       position: (s.position as string | null) ?? null,
+      departed: !isActiveStaff({ leave_date: s.leave_date }, asOf),
       hireDate: s.hire_date ? String(s.hire_date) : null
     }))
     .sort((a, b) => a.name.localeCompare(b.name, "ko"));

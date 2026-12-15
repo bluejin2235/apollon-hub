@@ -1,3 +1,4 @@
+import { readLeaveBody } from "@/lib/leave/json-body";
 import { after, NextRequest, NextResponse } from "next/server";
 import { requireLeaveUser } from "@/lib/leave/access";
 import { isMissingLeaveColumn, kstToday } from "@/lib/leave/ledger-db";
@@ -14,12 +15,8 @@ export const runtime = "nodejs";
 export async function POST(request: NextRequest) {
   const gate = await requireLeaveUser(request);
   if ("error" in gate) return gate.error;
-  let body: Record<string, unknown>;
-  try {
-    body = (await request.json()) as Record<string, unknown>;
-  } catch {
-    return NextResponse.json({ error: "요청 본문이 올바르지 않습니다." }, { status: 400 });
-  }
+  const body = await readLeaveBody(request);
+  if (!body) return NextResponse.json({ error: "요청 본문은 객체여야 합니다." }, { status: 400 });
   const id = String(body.id ?? "");
   if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: "id 형식" }, { status: 400 });
 

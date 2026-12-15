@@ -1,3 +1,6 @@
+import { readLeaveBody } from "@/lib/leave/json-body";
+import { isLeaveStaffId } from "@/lib/leave/rules";
+import { isActiveStaff } from "@/lib/leave/staff-status";
 import { NextRequest, NextResponse } from "next/server";
 import { requireLeaveCeo } from "@/lib/leave/access";
 import { annualAllocation, carryoverExpiresOn, yearEndCarry } from "@/lib/leave/calc";
@@ -14,20 +17,16 @@ export const runtime = "nodejs";
 export async function POST(request: NextRequest) {
   const gate = await requireLeaveCeo(request);
   if ("error" in gate) return gate.error;
-  let body: Record<string, unknown>;
-  try {
-    body = (await request.json()) as Record<string, unknown>;
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
-  }
+  const body = await readLeaveBody(request);
+  if (!body) return NextResponse.json({ error: "요청 본문은 객체여야 합니다." }, { status: 400 });
   const year = Number(body.year);
   if (!Number.isInteger(year) || year < 2020 || year > 2100) return NextResponse.json({ error: "연도" }, { status: 400 });
   const dryRun = body.dryRun === true;
   // recalc: 이미 만든 해의 이월·이월 마이너스를 지난해 장부 기준으로 다시 계산 (소급 입력 뒤 보정)
   if (body.recalc === true) {
-    const { data: st } = await gate.admin.from("leave_staff").select("user_id");
+    const { data: st } = await gate.admin.from("leave_staff").select("user_id, hire_date, leave_date");
     let changed = 0;
-    for (const s of st ?? []) if ((await recalcCarry(gate.admin, String(s.user_id), year)).changed) changed += 1;
+    for (const s of st ?? []) if (isLeaveStaffId(s.user_id) && isActiveStaff(s) && employedAtYearStart(s.leave_date, year) && (await recalcCarry(gate.admin, String(s.user_id), year)).changed) changed += 1;
     return NextResponse.json({ ok: true, recalc: true, changed });
   }
 
@@ -36,7 +35,7 @@ export async function POST(request: NextRequest) {
   const skipped: string[] = [];
   for (const s of staff ?? []) {
     const id = String(s.user_id);
-    if (!employedAtYearStart(s.leave_date, year)) continue;
+    if (!isLeaveStaffId(id) || !isActiveStaff(s) || !employedAtYearStart(s.leave_date, year)) continue;
     const annual = annualAllocation(String(s.hire_date), year);
     if (annual === null) skipped.push(id);
     // 지난해 말 기준 남은 「올해분(annual)」이 이월. 이월분 자체는 다시 이월하지 않는다 (법무 확인 대기 — 가정)
@@ -70,18 +69,18 @@ export async function POST(request: NextRequest) {
 export async function PUT(request: NextRequest) {
   const gate = await requireLeaveCeo(request);
   if ("error" in gate) return gate.error;
-  let body: Record<string, unknown>;
-  try {
-    body = (await request.json()) as Record<string, unknown>;
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
-  }
+  const body = await readLeaveBody(request);
+  if (!body) return NextResponse.json({ error: "요청 본문은 객체여야 합니다." }, { status: 400 });
   const userId = String(body.userId ?? "");
   const year = Number(body.year);
   const days = Number(body.days);
   if (!/^[0-9a-f-]{36}$/i.test(userId)) return NextResponse.json({ error: "직원 값" }, { status: 400 });
   if (!Number.isInteger(year) || year < 2020 || year > 2100) return NextResponse.json({ error: "연도" }, { status: 400 });
   if (!Number.isFinite(days) || days < 0 || days > 40 || Math.round(days * 4) !== days * 4) return NextResponse.json({ error: "일수(0.25 단위, 0~40)" }, { status: 400 });
+  const { data: person } = await gate.admin.from("leave_staff").select("hire_date, leave_date").eq("user_id", userId).maybeSingle();
+  if (!person || !isLeaveStaffId(userId.toLowerCase()) || !isActiveStaff(person) || !employedAtYearStart(person.leave_date, year)) {
+    return NextResponse.json({ error: "재직 중인 직원을 선택해 주세요." }, { status: 400 });
+  }
   const { error } = await gate.admin.from("leave_grants").upsert(
     { user_id: userId, kind: "annual", year, days, granted_on: `${year}-01-01`, expires_on: null, note: "대표가 직접 입력" },
     { onConflict: "user_id,kind,year" }

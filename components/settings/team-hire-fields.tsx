@@ -7,12 +7,10 @@ type Hire = { user_id: string; hire_date: string | null; leave_date: string | nu
 /** 설정 > 팀원 관리 카드 안의 입사일·퇴사일 칸 (슈퍼관리자만). 저장하면 연차대장 계산이 이 입사일을 쓴다. */
 export function TeamHireFields({ userId, hire, onSaved }: { userId: string; hire: Hire | undefined; onSaved: () => void }) {
   const [hireDate, setHireDate] = useState(hire?.hire_date ?? "");
-  const [leaveDate, setLeaveDate] = useState(hire?.leave_date ?? "");
   const [msg, setMsg] = useState("");
   useEffect(() => {
     setHireDate(hire?.hire_date ?? "");
-    setLeaveDate(hire?.leave_date ?? "");
-  }, [hire?.hire_date, hire?.leave_date]);
+  }, [hire?.hire_date]);
 
   const [birth, setBirth] = useState(hire?.birth_date ?? "");
   const [empNo, setEmpNo] = useState(hire?.employee_no ?? "");
@@ -38,7 +36,7 @@ export function TeamHireFields({ userId, hire, onSaved }: { userId: string; hire
       setMsg(data.error ?? "저장하지 못했습니다.");
     }
   }
-  const dirty = hireDate !== (hire?.hire_date ?? "") || leaveDate !== (hire?.leave_date ?? "");
+  const dirty = hireDate !== (hire?.hire_date ?? "");
 
   async function save() {
     setMsg("");
@@ -46,7 +44,7 @@ export function TeamHireFields({ userId, hire, onSaved }: { userId: string; hire
       method: "PUT",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ userId, hireDate, leaveDate: leaveDate || null })
+      body: JSON.stringify({ userId, hireDate })
     });
     const data = (await res.json().catch(() => ({}))) as { error?: string };
     if (res.ok) {
@@ -63,10 +61,7 @@ export function TeamHireFields({ userId, hire, onSaved }: { userId: string; hire
         입사일
         <input type="date" value={hireDate} onChange={(e) => setHireDate(e.target.value)} className="rounded-lg border border-slate-300 px-2 py-1.5 text-sm text-slate-900" />
       </label>
-      <label className="flex flex-col gap-1 text-slate-600">
-        퇴사일 (재직 중이면 비움)
-        <input type="date" value={leaveDate} onChange={(e) => setLeaveDate(e.target.value)} className="rounded-lg border border-slate-300 px-2 py-1.5 text-sm text-slate-900" />
-      </label>
+      <span>퇴사일 {hire?.leave_date || "미등록"} · 대표 관리에서 변경</span>
       <button
         type="button"
         disabled={!hireDate || !dirty}

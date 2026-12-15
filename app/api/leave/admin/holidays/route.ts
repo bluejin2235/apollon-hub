@@ -1,3 +1,4 @@
+import { readLeaveBody } from "@/lib/leave/json-body";
 import { NextRequest, NextResponse } from "next/server";
 import { requireLeaveCeo } from "@/lib/leave/access";
 
@@ -16,12 +17,8 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const gate = await requireLeaveCeo(request);
   if ("error" in gate) return gate.error;
-  let body: Record<string, unknown>;
-  try {
-    body = (await request.json()) as Record<string, unknown>;
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
-  }
+  const body = await readLeaveBody(request);
+  if (!body) return NextResponse.json({ error: "요청 본문은 객체여야 합니다." }, { status: 400 });
   const on = String(body.holidayOn ?? "");
   const label = String(body.label ?? "").trim().slice(0, 60);
   const days = body.days === undefined ? 1 : Number(body.days);

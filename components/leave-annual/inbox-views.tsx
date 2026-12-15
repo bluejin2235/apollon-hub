@@ -1,5 +1,7 @@
 "use client";
 
+import { DepartureBadge } from "./departure-badge";
+
 import { sickProgress } from "@/lib/leave/sick-progress";
 import Link from "next/link";
 import { isWeekend } from "@/lib/leave/rules";
@@ -13,9 +15,9 @@ import { dateFull, fmt, type AnnualOverview } from "@/lib/leave/annual";
 
 const md = (d: string) => `${+d.slice(5, 7)}월 ${+d.slice(8, 10)}일`;
 const mdw = (d: string) => dateFull(d).replace(/^\d+년 /, "");
-const KIND: Record<string, string> = { annual: "연차", half_am: "오전 반차", half_pm: "오후 반차", sick_work: "업무상 병가", sick_other: "그 외 병가", menstrual: "생리 휴가", birthday_half: "생일 반차", congrats: "경조 휴가", weekend: "휴일 근무" };
+const KIND: Record<string, string> = { annual: "연차", half_am: "오전 반차", half_pm: "오후 반차", sick_work: "업무상 병가", sick_other: "그 외 병가", menstrual: "보건 휴가", birthday_half: "생일 반차", congrats: "경조 휴가", weekend: "휴일 근무" };
 
-export type Person = { name: string; title: string };
+export type Person = { departed?: boolean; name: string; title: string };
 export type BirthdayItem = Person & { id: string; startOn: string; days: number; reason: string };
 export type CongratsItem = Person & { id: string; startOn: string; endOn: string; days: number; reason: string };
 export type NegativeItem = CongratsItem & { leaveType: string; balance: import("@/lib/leave/ledger-db").AnnualRequestApproval | null };
@@ -53,7 +55,7 @@ const Row = ({ k, v }: { k: string; v: ReactNode }) => (
     <dd className={k.includes("사유") ? "private-reason" : undefined}>{v}</dd>
   </div>
 );
-const who = (p: Person) => `${p.name}${p.title ? ` · ${p.title}` : ""}`;
+const who = (p: Person) => <>{p.name}{p.departed && <DepartureBadge />}{p.title && " · " + p.title}</>;
 
 /* ===== 01 목록 ===== */
 export function InboxListView({ data, today, weekendOnly = false, loadFailed, onRetry, tab, onTab, onOpen }: { data: InboxData; today: string; weekendOnly?: boolean; loadFailed: boolean; onRetry: () => void; tab: InboxTab; onTab: (t: InboxTab) => void; onOpen: (id: string) => void }) {
@@ -116,7 +118,7 @@ export function InboxListView({ data, today, weekendOnly = false, loadFailed, on
             {rows.map((r) => (
               <li key={r.id} className="history-event queue-row">
                 <div>
-                  <strong>{r.p.name}</strong>
+                  <strong>{r.p.name}{r.p.departed && <DepartureBadge />}</strong>
                   <p className="small muted">{r.p.title}</p>
                 </div>
                 <span>{r.date}</span>

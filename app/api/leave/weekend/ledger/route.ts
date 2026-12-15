@@ -1,3 +1,4 @@
+import { departedIds } from "@/lib/leave/staff-status";
 import { isLeaveStaffId } from "@/lib/leave/rules";
 import { NextRequest, NextResponse } from "next/server";
 import { projectLabel } from "@/components/leave-annual/project-codes";
@@ -69,7 +70,8 @@ export async function GET(request: NextRequest) {
     const oldNames = [...new Set<string>(rows.flatMap((row) => (
       !row.project_id && row.project && !/^A\d{2}[BDRME]\d{2}_/.test(row.project) ? [row.project] : []
     )))];
-    const [projectFor, names, oldProjects] = await Promise.all([
+    const [departed, projectFor, names, oldProjects] = await Promise.all([
+      departedIds(gate.admin, rows.map((row) => row.user_id)),
       loadLeaveProjectLabels(gate.admin, rows),
       nameMap(gate.admin, rows.map((row) => row.user_id)),
       oldNames.length ? gate.admin.from("hub_projects").select("code, name").in("name", oldNames) : null
@@ -86,7 +88,7 @@ export async function GET(request: NextRequest) {
         if (legacy) {
           const entry = legacyRefreshRow(row, project);
           return {
-            id: "legacy-" + row.id, userId: row.user_id ?? null, name: names.get(row.user_id) || row.person_name || "이름 미등록",
+            id: "legacy-" + row.id, userId: row.user_id ?? null, departed: departed.has(row.user_id), name: names.get(row.user_id) || row.person_name || "이름 미등록",
             project: entry.project, date: entry.workOn, reported: entry.hours, recognized: null, refresh: entry.days,
             place: entry.place, note: entry.workNote, starts: entry.validFrom, ends: entry.validTo
           };
@@ -96,7 +98,7 @@ export async function GET(request: NextRequest) {
           ? Number(row.refresh_days)
           : recognized == null ? null : refreshDaysForHours(Number(recognized), row.work_on);
         return {
-          id: row.id, userId: row.user_id, name: names.get(row.user_id) || "이름 미등록",
+          id: row.id, userId: row.user_id, departed: departed.has(row.user_id), name: names.get(row.user_id) || "이름 미등록",
           project,
           date: row.work_on, reported: row.hours, recognized, refresh, pending: row.status === "reported",
           place: row.work_place ?? null, note: row.work_note,

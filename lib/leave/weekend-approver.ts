@@ -1,21 +1,21 @@
+import { departedIds } from "./staff-status";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { nameMap } from "./names";
 
 type WeekendRecord = Record<string, unknown>;
 type Project = { id: string; code: string; name: string; sv_user_id?: string | null; cd_user_id?: string | null };
 
-export function weekendProjectSv(project: Project | undefined): string | null {
-  return project?.sv_user_id ?? null;
+export function weekendProjectSv(project: Project | undefined, departed: ReadonlySet<string>): string | null {
+  if (!project?.sv_user_id || departed.has(project.sv_user_id) || (project.cd_user_id && departed.has(project.cd_user_id))) return null;
+  return project.sv_user_id;
 }
 
 export function weekendApproval(row: WeekendRecord, projectSvId: string | null, names: ReadonlyMap<string, string>, preApprovedByCeo = false) {
   const preApprover = projectSvId !== row.user_id ? projectSvId : null;
-  // 컬럼이 없는 데이터베이스에서는 대표이사가 기존 방식으로 보고를 처리한다.
   const hasFirstReview = Object.hasOwn(row, "report_first_approved_at");
-  // 사전 승인 당시 기록된 담당자가 보고의 1차 승인자다.
-  const firstApprover = !preApprovedByCeo && typeof row.leader_approved_by === "string" && row.leader_approved_by !== row.user_id
-    ? row.leader_approved_by : null;
-  const combinedReview = row.status === "reported" && preApprovedByCeo && !row.report_first_approved_at;
+  // 사전 승인 기록은 보존하고 보고 권한은 현재 프로젝트 담당자로 계산한다.
+  const firstApprover = preApprovedByCeo ? null : preApprover;
+  const combinedReview = row.status === "reported" && !firstApprover && !row.report_first_approved_at;
   const stage = row.status === "requested" ? "pre" : row.status === "reported"
     ? hasFirstReview && firstApprover && !row.report_first_approved_at ? "first" : "final"
     : null;
@@ -48,10 +48,14 @@ export async function loadWeekendApprovals(admin: SupabaseClient, rows: WeekendR
     const matches = [...coded, ...named].filter((project) => `${project.code}_${project.name}` === row.project || project.name === row.project);
     return matches.length === 1 ? matches[0] : undefined;
   });
-  const projectSvIds = projects.map(weekendProjectSv);
+  const assigned = projects.flatMap((p) => [p?.sv_user_id, p?.cd_user_id]).filter((id): id is string => !!id);
   const approvers = rows.flatMap((row) => typeof row.leader_approved_by === "string" ? [row.leader_approved_by] : []);
-  const staff = approvers.length ? await admin.from("leave_staff").select("user_id, position").in("user_id", [...new Set(approvers)]) : null;
+  const [staff, departed] = await Promise.all([
+    approvers.length ? admin.from("leave_staff").select("user_id, position").in("user_id", [...new Set(approvers)]) : null,
+    departedIds(admin, assigned)
+  ]);
   if (staff?.error) throw new Error("사전 승인자를 확인하지 못했습니다.");
+  const projectSvIds = projects.map((project) => weekendProjectSv(project, departed));
   const ceoIds = new Set(staff?.data?.filter((row) => row.position === "대표").map((row) => String(row.user_id)));
   if (verifiedCeoId) ceoIds.add(verifiedCeoId);
   const names = await nameMap(admin, [...projectSvIds.filter((id): id is string => !!id), ...approvers]);

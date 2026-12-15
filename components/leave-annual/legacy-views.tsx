@@ -83,7 +83,7 @@ function RefreshRecords({ rows }: { rows: LegacyRefreshRow[] }) {
   );
 }
 
-const dailyKinds: Record<string, string> = { annual: "연차", half_am: "오전 반차", half_pm: "오후 반차", half: "반차", birthday_half: "생일 반차", congrats: "경조", sick: "병가", sick_work: "업무상 병가", sick_other: "그 외 병가", menstrual: "생리휴가", refresh_use: "리프레시 사용", health_check: "건강검진", company_holiday: "전사 휴일", carried_debt: "이월 차감", other: "기타" };
+const dailyKinds: Record<string, string> = { annual: "연차", half_am: "오전 반차", half_pm: "오후 반차", half: "반차", birthday_half: "생일 반차", congrats: "경조", sick: "병가", sick_work: "업무상 병가", sick_other: "그 외 병가", menstrual: "보건 휴가", refresh_use: "리프레시 사용", health_check: "건강검진", company_holiday: "전사 휴일", carried_debt: "이월 차감", other: "기타" };
 
 function DailyRecords({ rows, current }: { rows: LegacyDaily[]; current: boolean }) {
   const dailyLabels = current ? ["종류", "날짜", "일수", "사유"] : ["종류", "날짜", "일수", "제목(플로우 원문)", "확인 필요"];

@@ -1,3 +1,5 @@
+import { readLeaveBody } from "@/lib/leave/json-body";
+import { departedIds } from "@/lib/leave/staff-status";
 import { isLeaveStaffId } from "@/lib/leave/rules";
 import { NextRequest, NextResponse } from "next/server";
 import { canReadSickLedger, requireLeaveCeo, requireLeaveUser } from "@/lib/leave/access";
@@ -38,14 +40,15 @@ export async function GET(request: NextRequest) {
   const { data, error } = await gate.admin.from("leave_requests").select(COLS).in("leave_type", ["sick_work", "sick_other"]).eq("status", "confirmed").order("start_on", { ascending: false }).limit(200);
   if (error) return NextResponse.json({ error: "병가 기록을 불러오지 못했습니다." }, { status: 500 });
   const rows = (data ?? []).filter((row) => isLeaveStaffId(row.user_id));
-  const [names, sum] = await Promise.all([
+  const [names, sum, departed] = await Promise.all([
     nameMap(gate.admin, rows.map((r) => String(r.user_id))),
-    sumSickYear(gate.admin, kstToday().slice(0, 4)).catch(() => null)
+    sumSickYear(gate.admin, kstToday().slice(0, 4)).catch(() => null),
+    departedIds(gate.admin, rows.map((row) => String(row.user_id)))
   ]);
   if (!sum) return NextResponse.json({ error: "올해 병가 합계를 불러오지 못했습니다." }, { status: 500 });
   return NextResponse.json({
     limit: SICK_YEAR_LIMIT,
-    sick: rows.map(({ cert_path, ...r }) => ({ ...r, hasCert: !!cert_path, name: names.get(String(r.user_id)) ?? "", yearSickDays: sum.get(String(r.user_id)) ?? 0 }))
+    sick: rows.map(({ cert_path, ...r }) => ({ ...r, departed: departed.has(String(r.user_id)), hasCert: !!cert_path, name: names.get(String(r.user_id)) ?? "", yearSickDays: sum.get(String(r.user_id)) ?? 0 }))
   }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
@@ -56,12 +59,8 @@ export async function GET(request: NextRequest) {
 export async function PATCH(request: NextRequest) {
   const gate = await requireLeaveCeo(request);
   if ("error" in gate) return gate.error;
-  let body: Record<string, unknown>;
-  try {
-    body = (await request.json()) as Record<string, unknown>;
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
-  }
+  const body = await readLeaveBody(request);
+  if (!body) return NextResponse.json({ error: "요청 본문은 객체여야 합니다." }, { status: 400 });
   const id = String(body.id ?? "");
   if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: "id 형식" }, { status: 400 });
   const { data: r } = await gate.admin.from("leave_requests").select(COLS).eq("id", id).eq("status", "confirmed").in("leave_type", ["sick_work", "sick_other"]).maybeSingle();

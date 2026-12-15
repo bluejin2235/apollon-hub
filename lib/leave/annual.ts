@@ -1,5 +1,5 @@
 // 연차·반차 화면에서 사용하는 공통 타입과 계산.
-import { addDays, type LeaveLotBalances, type UngrantedYearBalance } from "./calc";
+import { annualAllocation, addDays, type LeaveLotBalances, type UngrantedYearBalance } from "./calc";
 import { isWeekend, requestDays, type LeaveType } from "./rules";
 
 export const LEAVE_PAGE_SIZE = 100;
@@ -37,6 +37,10 @@ export type TeamBirthday = { userId: string; name: string; month: number; day: n
 export type HolidayRow = { date: string; label: string | null; kind: string };
 
 export type StaffBalance = LeaveLotBalances & {
+  healthDays?: Record<string, number>;
+  departed?: boolean;
+  firstYear?: number;
+  lastYear?: number;
   userId: string;
   name: string;
   dept: string | null;
@@ -55,7 +59,7 @@ export type AnnualOverview = {
   requestDebits?: Record<string, { refresh: number; carry: number; grant: number }>;
   holidayDebits?: AnnualOverview["requestDebits"];
   companyHolidayUsed?: { days: number; refresh: number; carry: number; grant: number };
-  me: { userId?: string; name: string; dept: string | null; position: string | null; hireDate: string | null; birthday: string | null };
+  me: { showHealth?: boolean; userId?: string; name: string; dept: string | null; position: string | null; hireDate: string | null; birthday: string | null };
   pending: PendingLeave[];
   balance: LeaveLotBalances & {
     remaining: number;
@@ -85,7 +89,7 @@ export type AnnualTeam = {
   everyone: StaffBalance[];
   team: TeamEvent[];
   records?: Record<string, StaffRecords>;
-  formerStaff?: Pick<StaffBalance, "userId" | "name" | "dept">[];
+  formerStaff?: StaffBalance[];
   birthdays?: TeamBirthday[]; // 재직자 생일(월·일). 달력에 해마다 표시
 };
 
@@ -173,3 +177,11 @@ export function publicLeaveKind(kind: string): string {
     default: return "other";
   }
 }
+
+/** 화면 전용 예상치. 승인 판정용 잔액에는 예정 부여분을 더하지 않는다. */
+export function forecastBalance(hireDate: string | null, year: number, balance: UngrantedYearBalance) {
+  const grant = hireDate ? annualAllocation(hireDate, year) : null;
+  return { ...balance, grant, remaining: grant == null ? null : balance.carry + grant - balance.used };
+}
+
+export const showHealthLeave = (gender: unknown) => gender === "F";

@@ -1,3 +1,5 @@
+import { readLeaveBody } from "@/lib/leave/json-body";
+import { isActiveStaff, departedIds } from "@/lib/leave/staff-status";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { NextRequest, NextResponse } from "next/server";
 import { loadWeekendApprovals, weekendApproval, weekendProjectSv } from "@/lib/leave/weekend-approver";
@@ -54,12 +56,12 @@ export async function GET(request: NextRequest) {
     if (error) return NextResponse.json({ error: "근무 기록을 불러오지 못했습니다." }, { status: 500 });
     return NextResponse.json({ mine: await withProject(gate.admin, data.slice(0, LEAVE_PAGE_SIZE), true), hasMore: data.length > LEAVE_PAGE_SIZE }, { headers: { "Cache-Control": "private, no-store" } });
   }
-  const cand = await gate.admin.from("leave_staff").select("user_id, position, dept").in("position", SV_POSITIONS);
-  const candidates = (cand.data ?? []).filter((row) => isLeaveStaffId(row.user_id));
+  const cand = await gate.admin.from("leave_staff").select("user_id, position, dept, hire_date, leave_date").in("position", SV_POSITIONS);
+  const candidates = (cand.data ?? []).filter((row) => isActiveStaff(row) && isLeaveStaffId(row.user_id));
   const ids = candidates.map((c) => c.user_id as string);
-  const names = ids.length ? await gate.admin.from("profiles").select("id, name").in("id", ids) : { data: [] as { id: string; name: string }[] };
-  const nameOf = new Map((names.data ?? []).map((p) => [p.id, p.name]));
-  const svCandidates = candidates.map((c) => ({ id: c.user_id as string, name: nameOf.get(c.user_id as string) ?? "", position: c.position as string }));
+  const names = ids.length ? await gate.admin.from("profiles").select("id, name, status").in("id", ids) : { data: [] };
+  const nameOf = new Map((names.data ?? []).filter((p) => isActiveStaff({ status: p.status })).map((p) => [p.id, p.name]));
+  const svCandidates = candidates.filter((c) => nameOf.has(c.user_id)).map((c) => ({ id: c.user_id as string, name: nameOf.get(c.user_id as string) ?? "", position: c.position as string }));
   const mine = await gate.admin.from("leave_weekend_work").select("*")
     .eq("user_id", gate.user.id).order("work_on", { ascending: false }).limit(100);
   const forApproval = (await canManageLeaveProjects(gate.admin, gate.user))
@@ -81,12 +83,8 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const gate = await requireLeaveUser(request);
   if ("error" in gate) return gate.error;
-  let body: Record<string, unknown>;
-  try {
-    body = (await request.json()) as Record<string, unknown>;
-  } catch {
-    return NextResponse.json({ error: "요청 형식이 올바르지 않습니다." }, { status: 400 });
-  }
+  const body = await readLeaveBody(request);
+  if (!body) return NextResponse.json({ error: "요청 본문은 객체여야 합니다." }, { status: 400 });
   const workOn = String(body.workOn ?? "");
   const reason = String(body.reason ?? "").trim().slice(0, 300);
   if (!DATE_RE.test(workOn)) return NextResponse.json({ error: "날짜 형식" }, { status: 400 });
@@ -106,10 +104,11 @@ export async function POST(request: NextRequest) {
   if (projectError) return NextResponse.json({ error: "프로젝트를 확인하지 못했습니다." }, { status: 500 });
   if (projectId && !selected) return NextResponse.json({ error: "신청할 수 있는 프로젝트를 다시 골라 주세요." }, { status: 400 });
 
-  const svId = weekendProjectSv(selected ?? undefined);
+  const departed = await departedIds(gate.admin, [selected?.sv_user_id, selected?.cd_user_id].filter(Boolean));
+  const svId = weekendProjectSv(selected ?? undefined, departed);
   const pre = weekendApproval({ user_id: gate.user.id, status: "requested" }, svId, new Map());
   const autoApproved = ceo && !pre.approverId;
-  const cdId = selected?.cd_user_id ?? null;
+  const cdId = departed.has(selected?.cd_user_id) ? null : selected?.cd_user_id ?? null;
   const { data: dup } = await gate.admin
     .from("leave_weekend_work")
     .select("id")

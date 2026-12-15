@@ -26,13 +26,6 @@
 .pm-shell .pm-accent { color: var(--accent); }
 .pm-shell .pm-num { font-variant-numeric: tabular-nums; }
 .pm-shell .pm-icon { width: 20px; height: 20px; flex: none; vertical-align: middle; }
-.pm-shell .pm-side { padding: 32px 16px 24px; background: var(--paper); border-right: 1px solid var(--line); display: flex; flex-direction: column; }
-.pm-shell .pm-brand { display: flex; align-items: center; gap: 8px; padding: 0 8px; }
-.pm-shell .pm-brand .pm-icon { color: var(--accent); }
-.pm-shell .pm-brand h2 { font-size: 18px; font-weight: 700; }
-.pm-shell .pm-nav { display: grid; gap: 8px; margin: 24px 0; }
-.pm-shell .pm-nav a { display: flex; align-items: center; gap: 8px; padding: 12px; border-radius: 8px; color: var(--muted); font-weight: 650; }
-.pm-shell .pm-nav a[aria-current] { background: var(--tint); color: var(--accent); }
 .pm-shell .pm-content { padding: 32px 24px; }
 .pm-shell .pm-title { display: flex; align-items: end; justify-content: space-between; gap: 16px; margin-bottom: 32px; }
 .pm-shell .pm-title p { margin-top: 8px; }
@@ -55,7 +48,7 @@
 .pm-shell .pm-dialog { box-sizing: border-box; position: fixed; inset: 0; margin: auto; width: min(360px,calc(100% - 32px)); max-height: calc(100dvh - 32px); overflow: auto; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); color: var(--ink); box-shadow: var(--shadow); }
 .pm-shell .pm-dialog::backdrop { background: #0005; }
 .pm-portal { padding-top: 56px; }
-.pm-shell { display: grid; grid-template-columns: 240px minmax(0, 1fr); min-height: calc(100dvh - 56px); }
+.pm-shell { min-height: calc(100dvh - 56px); }
 .pm-shell :is(main, .pm-card, .pm-stack > *, .pm-title > *) { min-width: 0; }
 .pm-shell :is(.pm-title, .pm-actions) { flex-wrap: wrap; }
 .pm-shell :is(.pm-actions, .pm-filters) { align-items: center; }
@@ -89,38 +82,14 @@
 .pm-table tbody :is(th, td) { vertical-align: middle; }
 .pm-table .pm-code { font-weight: 750; }
 .pm-table .pm-note { white-space: pre-wrap; overflow-wrap: anywhere; }
-.pm-table .pm-remove { width: 60px; }
-
-.pm-value { position: relative; min-width: 0; }
-.pm-edit {
-  display: inline-flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px;
-  min-width: 44px;
-  min-height: 44px;
-  max-width: 100%;
-  padding: 4px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--ink);
-  text-align: left;
-  overflow-wrap: anywhere;
-}
-.pm-edit .pm-icon { color: var(--muted); width: 14px; height: 14px; }
-.pm-edit:hover { background: var(--tint); }
-.pm-edit[aria-disabled="true"] { cursor: default; opacity: .65; }
-.pm-remove .pm-edit { justify-content: center; }
-.pm-remove .pm-edit:hover { background: var(--amber); }
-.pm-remove .pm-edit:hover .pm-icon { color: var(--warning); }
-.pm-shell .pm-edit-field {
-  position: absolute;
-  z-index: 1;
-  inset: 0 auto auto 0;
-  width: max(100%, 8rem);
-  padding-inline: 8px;
-}
+.pm-table .pm-management, .pm-table .pm-management-heading { width: 1%; white-space: nowrap; text-align: center; }
+.pm-table .pm-management button { min-height: 28px; padding: 3px 8px; border: 1px solid #cbd1df; border-radius: 6px; color: #46546a; background: white; font-weight: 650; }
+.pm-table .pm-management .pm-delete { color: #c52d3a; border-color: #ffc2c8; margin-left: 6px; }
+.pm-table .pm-management button:hover { background: var(--bg); }
+.pm-shell .pm-form-grid .pm-field:disabled { background: #f3f4f6; color: var(--muted); opacity: 1; }
+.pm-people { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.pm-form-grid .pm-between small { min-width: 0; text-align: right; overflow-wrap: anywhere; font-weight: 400; white-space: pre-wrap; }
+.pm-form-grid textarea { resize: vertical; }
 
 .pm-shell .pm-create-dialog { width: min(512px, calc(100% - 32px)); padding: 24px; }
 .pm-confirm-dialog:not([open]) { display: none; }
@@ -139,6 +108,8 @@
 .pm-form-wide { grid-column: 1 / -1; }
 
 @media (min-width: 1101px) {
+  .pm-table tbody tr { height: 46px; }
+  .pm-table tbody :is(th, td) { padding-block: 6px; }
   .pm-count,
   .pm-table :is(thead th, .pm-type, .pm-assignee) { white-space: nowrap; }
   .pm-table .pm-assignee { width: 11%; min-width: 6rem; }
@@ -171,37 +142,29 @@
   .pm-table tbody:last-child { margin-bottom: 0; }
   .pm-table .pm-code { align-self: center; }
   .pm-table .pm-type { grid-column: 1 / -1; }
-  .pm-table .pm-assignee,
-  .pm-table .pm-edit > span { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
-  .pm-table .pm-edit .pm-icon { flex-shrink: 0; }
+  .pm-table .pm-assignee { min-width: 0; overflow-wrap: anywhere; }
   .pm-table .pm-note { grid-column: 1 / -1; }
   .pm-table .pm-note[data-empty="true"] { display: none; }
   .pm-table tbody tr { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 4px; }
   .pm-table tbody th { grid-area: 2 / 1 / 3 / -1; }
-  .pm-table .pm-remove { grid-area: 1 / -2 / 2 / -1; justify-self: end; width: auto; }
-  .pm-shell .pm-edit-field { width: 100%; }
+  .pm-table .pm-management { grid-area: 1 / 2 / 2 / -1; justify-self: end; width: auto; }
+  .pm-table .pm-management button { min-height: 44px; }
   .pm-table, .pm-table thead, .pm-table tbody { display: block; }
   .pm-table thead { margin-bottom: 12px; border-radius: 8px; }
   .pm-table thead tr { display: flex; flex-wrap: wrap; }
   .pm-table thead th { flex: 1 0 auto; padding: 0; }
   .pm-sort { text-align: center; padding-inline: 6px; }
-  .pm-delete-heading { display: none; }
+  .pm-management-heading { display: none; }
   .pm-table tbody { margin-bottom: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
   .pm-table tbody tr { display: grid; column-gap: 10px; }
   .pm-table tbody :is(th, td) { padding: 0; }
   .pm-table tbody th { font-size: 16px; }
   .pm-mobile-label { display: block; color: var(--muted); }
 }
-@media (min-width: 768px) and (max-width: 1023px) {
-  .pm-shell { grid-template-columns: 164px minmax(0, 1fr); }
-  .pm-shell .pm-side, .pm-shell .pm-nav a { padding-inline: 8px; }
-  .pm-shell .pm-content { padding-inline: 16px; }
-}
 @media (max-width: 767px) {
-  .pm-shell { display: block; }
-  .pm-shell .pm-side { display: none; }
   .pm-shell .pm-content { padding: 20px 16px calc(76px + env(safe-area-inset-bottom, 0px)); }
   .pm-shell h1 { font-size: 28px; }
+  .pm-shell .pm-title > div { flex: 1 1 140px; }
   .pm-shell h2 { font-size: 20px; }
   .pm-shell .pm-title { align-items: flex-start; margin-bottom: 20px; }
   .pm-shell .pm-card { padding: 16px; }

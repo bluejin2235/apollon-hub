@@ -1,3 +1,4 @@
+import { readLeaveBody } from "@/lib/leave/json-body";
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { canReadSickLedger, requireLeaveUser } from "@/lib/leave/access";
@@ -50,12 +51,8 @@ const PATH_RE = /^[0-9a-f-]{36}\/[0-9a-f-]{36}\.(pdf|jpg|png)$/i;
 export async function PATCH(request: NextRequest) {
   const gate = await requireLeaveUser(request);
   if ("error" in gate) return gate.error;
-  let body: Record<string, unknown>;
-  try {
-    body = (await request.json()) as Record<string, unknown>;
-  } catch {
-    return NextResponse.json({ error: "요청 형식이 올바르지 않습니다." }, { status: 400 });
-  }
+  const body = await readLeaveBody(request);
+  if (!body) return NextResponse.json({ error: "요청 본문은 객체여야 합니다." }, { status: 400 });
   const id = String(body.id ?? "");
   const path = String(body.path ?? "");
   if (!/^[0-9a-f-]{36}$/i.test(id) || !PATH_RE.test(path) || !path.startsWith(`${gate.user.id}/`)) return NextResponse.json({ error: "요청 형식이 맞지 않습니다." }, { status: 400 });
