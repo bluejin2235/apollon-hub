@@ -205,6 +205,7 @@ function DetailDialog({
   const [role, setRole] = useState<OrgRole>(member.role);
   const [leader, setLeader] = useState(member.is_unit_leader);
   const [status, setStatus] = useState(member.status);
+  const [leaveDate, setLeaveDate] = useState(hire?.leave_date ?? "");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ tone: "ok" | "error" | "warn"; text: string } | null>(null);
   const [tempPassword, setTempPassword] = useState("");
@@ -230,6 +231,7 @@ function DetailDialog({
   const save = () => {
     const body: Record<string, unknown> = { name, job_title: jobTitle, phone, role, status, is_unit_leader: leader };
     if (directory.orgReady) body.org_unit_id = unitId || null;
+    if (status === "퇴사") body.leave_date = leaveDate;
     void patch(body, "저장했습니다.");
   };
 
@@ -293,6 +295,9 @@ function DetailDialog({
               <option value="퇴사">퇴사</option>
             </select>
           </Field>
+          {status === "퇴사" && <Field label="퇴사일 (필수)">
+            <input type="date" required value={leaveDate} onChange={(e) => setLeaveDate(e.target.value)} className={inputCls} />
+          </Field>}
         </div>
 
         {message ? (
@@ -307,7 +312,7 @@ function DetailDialog({
         ) : null}
 
         <div className="mt-4 flex flex-wrap gap-2">
-          <button type="button" className={primaryBtn} onClick={save} disabled={busy}>
+          <button type="button" className={primaryBtn} onClick={save} disabled={busy || (status === "퇴사" && !leaveDate)}>
             저장
           </button>
           <button type="button" className={ghostBtn} onClick={() => void issue("reset-password")} disabled={busy}>
@@ -321,8 +326,9 @@ function DetailDialog({
             className={dangerBtn}
             disabled={busy || member.status === "퇴사" || member.id === selfId}
             onClick={() => {
-              if (window.confirm(`${member.name} 님을 퇴사 처리할까요? 퇴사일이 비어 있으면 오늘로 저장됩니다. 더 이상 로그인할 수 없습니다.`)) {
-                void patch({ status: "퇴사" }, "퇴사 처리했습니다.").then((ok) => {
+              setStatus("퇴사");
+              if (status === "퇴사" && leaveDate && window.confirm(`${member.name} 님을 ${leaveDate}자로 퇴사 처리할까요? 더 이상 로그인할 수 없습니다.`)) {
+                void patch({ status: "퇴사", leave_date: leaveDate }, "퇴사 처리했습니다.").then((ok) => {
                   if (ok) onClose();
                 });
               }
@@ -335,9 +341,9 @@ function DetailDialog({
           </button>
         </div>
         {/* 입사일·퇴사일·생년월일 (연차대장 13번과 같은 칸 leave_staff 를 씀) */}
-        <div className="mt-4 border-t border-slate-100 pt-3">
+        {status !== "퇴사" && <div className="mt-4 border-t border-slate-100 pt-3">
           <TeamHireFields userId={member.id} hire={hire} onSaved={onSaved} />
-        </div>
+        </div>}
       </div>
     </div>
   );

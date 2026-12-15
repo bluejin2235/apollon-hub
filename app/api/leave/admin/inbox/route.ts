@@ -1,6 +1,6 @@
 import { NEGATIVE_TYPES } from "@/lib/leave/mail-action";
 import { decideNegative, approvalBalance } from "@/lib/leave/decideNegative";
-import { departedIds, isActiveStaff } from "@/lib/leave/staff-status";
+import { departedIds, departedProfileIds, isActiveStaff } from "@/lib/leave/staff-status";
 import { NextRequest, NextResponse } from "next/server";
 import { canReviewWeekend, loadWeekendApprovals } from "@/lib/leave/weekend-approver";
 import { isLeaveCeo, requireLeaveCeo, requireLeaveUser } from "@/lib/leave/access";
@@ -195,7 +195,9 @@ export async function GET(request: NextRequest) {
   const uids = [...(negative.data ?? []), ...(bd.data ?? []), ...(sick.data ?? []), ...weekend, ...(ch.data ?? []), ...(congrats.data ?? [])].map((r) => String(r.user_id));
   const names = await nameMap(a, uids);
   const staff = uids.length ? await a.from("leave_staff").select("user_id, dept, position, leave_date").in("user_id", Array.from(new Set(uids))) : { data: [] as { user_id: string; dept: string | null; position: string | null; leave_date: string | null }[] };
-  const departed = new Set((staff.data ?? []).filter((s) => !isActiveStaff(s)).map((s) => String(s.user_id)));
+  if ("error" in staff && staff.error) return NextResponse.json({ error: "직원 정보를 확인하지 못했습니다." }, { status: 500 });
+  const departed = await departedProfileIds(a, uids);
+  for (const row of staff.data ?? []) if (!isActiveStaff(row, today)) departed.add(String(row.user_id));
   const who = new Map((staff.data ?? []).map((s) => [String(s.user_id), [s.dept, s.position].filter(Boolean).join(" ")]));
   const person = (id: unknown) => ({ departed: departed.has(String(id)), name: names.get(String(id)) ?? "", title: who.get(String(id)) ?? "" });
   return NextResponse.json({

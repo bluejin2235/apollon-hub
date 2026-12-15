@@ -33,6 +33,7 @@ export function TeamMemberEditModal({ member, onClose, onSaved }: Props) {
   const [status, setStatus] = useState<Status>("근무");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [leaveDate, setLeaveDate] = useState("");
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -45,6 +46,7 @@ export function TeamMemberEditModal({ member, onClose, onSaved }: Props) {
     setDepartment(member.department);
     setRole(member.role);
     setStatus(member.status);
+    setLeaveDate("");
     setNewPassword("");
     setConfirmPassword("");
     setMessage("");
@@ -74,30 +76,21 @@ export function TeamMemberEditModal({ member, onClose, onSaved }: Props) {
         }
       }
 
+      const profile = { name: name.trim(), department: department.trim(), role, status };
       if (status === "퇴사") {
         const result = await authedFetch("/api/admin/members/" + member.id, {
-          method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status })
+          method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...profile, leave_date: leaveDate })
         });
         if (!result.ok) {
           setError(await readApiError(result, "퇴사 처리에 실패했습니다."));
           return;
         }
-      }
-
-      const { error: upErr } = await supabase
-        .from("profiles")
-        .update({
-          name: name.trim(),
-          department: department.trim(),
-          role,
-          ...(status === "퇴사" ? {} : { status })
-        })
-        .eq("id", member.id);
-
-      if (upErr) {
-        console.error(upErr);
-        setError(`프로필 저장 실패: ${upErr.message}`);
-        return;
+      } else {
+        const { error: upErr } = await supabase.from("profiles").update(profile).eq("id", member.id);
+        if (upErr) {
+          setError(`프로필 저장 실패: ${upErr.message}`);
+          return;
+        }
       }
 
       if (wantsPw) {
@@ -218,6 +211,11 @@ export function TeamMemberEditModal({ member, onClose, onSaved }: Props) {
             </select>
           </div>
 
+          {status === "퇴사" && <label className="block text-sm font-medium">
+            퇴사일 (필수)
+            <input type="date" required value={leaveDate} onChange={(e) => setLeaveDate(e.target.value)}
+              className="mt-2 block w-full rounded-xl border border-slate-300 px-4 py-3" />
+          </label>}
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
             <p className="mb-3 text-sm font-medium text-slate-800">비밀번호 재설정 (선택)</p>
             <p className="mb-3 text-xs text-slate-500">입력 시 Supabase Auth 비밀번호가 즉시 변경됩니다.</p>

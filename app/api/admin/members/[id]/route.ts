@@ -1,4 +1,5 @@
-import { kstToday, validDepartureOrder } from "@/lib/leave/staff-status";
+import { validDepartureOrder } from "@/lib/leave/staff-status";
+import { validLeaveDate } from "@/lib/leave/edit";
 import { NextRequest, NextResponse } from "next/server";
 import {
   ROLE_VALUES,
@@ -25,6 +26,16 @@ export async function PATCH(request: NextRequest, ctx: Ctx) {
 
   const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
   const profileUpdate: Record<string, unknown> = {};
+  const leaveDate = typeof body.leave_date === "string" ? body.leave_date.trim() : "";
+  if (body.status === "퇴사") {
+    if (!leaveDate) return jsonError("퇴사 처리에는 퇴사일이 필요합니다", 400);
+    if (!validLeaveDate(leaveDate)) return jsonError("퇴사일을 확인해 주세요.", 400);
+    if ("department" in body) {
+      const department = cleanText(body.department, 40);
+      if (!department || department === "invalid") return jsonError("부서를 확인해 주세요.", 400);
+      profileUpdate.department = department;
+    }
+  }
   const changed: string[] = [];
 
   if ("name" in body) {
@@ -80,27 +91,30 @@ export async function PATCH(request: NextRequest, ctx: Ctx) {
   }
 
   if (profileUpdate.status === "퇴사") {
-    const staff = await svc.from("leave_staff").select("hire_date, leave_date").eq("user_id", id).maybeSingle();
+    const staff = await svc.from("leave_staff").select("hire_date").eq("user_id", id).maybeSingle();
     if (staff.error || !staff.data) return jsonError("퇴사일을 저장할 직원 정보를 확인해 주세요.", 409);
-    if (!staff.data.leave_date) {
-      const today = kstToday();
-      if (!validDepartureOrder(staff.data.hire_date, today)) return jsonError("퇴사일은 입사일 이후여야 합니다.", 400);
-      const saved = await svc.from("leave_staff").update({ leave_date: today, updated_at: new Date().toISOString() })
-        .eq("user_id", id).eq("hire_date", staff.data.hire_date).is("leave_date", null).select("user_id").maybeSingle();
-      if (saved.error || !saved.data) return jsonError("퇴사일을 저장하지 못했습니다.", 409);
+    if (!validDepartureOrder(staff.data.hire_date, leaveDate)) return jsonError("퇴사일은 입사일 이후여야 합니다.", 400);
+    if ("phone" in body || "phone_public" in body) {
+      const phone = cleanPhone(body.phone);
+      if (phone === "invalid") return jsonError("휴대폰 번호를 확인해 주세요.", 400);
+      profileUpdate.phone = phone;
+      changed.push("휴대폰");
     }
-  }
-
-  if (Object.keys(profileUpdate).length > 0) {
+    const saved = await svc.rpc("leave_member_departure_apply", {
+      p_id: id, p_leave_date: leaveDate, p_profile: { ...profileUpdate, ...extUpdate }
+    });
+    if (saved.error || !saved.data) return jsonError("퇴사일과 프로필을 저장하지 못했습니다.", 409);
+    changed.push("퇴사일");
+  } else if (Object.keys(profileUpdate).length > 0) {
     const res = await svc.from("profiles").update(profileUpdate).eq("id", id);
     if (res.error) return jsonError("저장에 실패했습니다.", 500);
   }
-  if (Object.keys(extUpdate).length > 0) {
+  if (profileUpdate.status !== "퇴사" && Object.keys(extUpdate).length > 0) {
     const res = await svc.from("profiles").update(extUpdate).eq("id", id);
     if (res.error) return jsonError("새 칸(직책·소속·팀 리더)이 아직 준비되지 않았습니다.", 409);
   }
 
-  if ("phone" in body || "phone_public" in body) {
+  if (profileUpdate.status !== "퇴사" && ("phone" in body || "phone_public" in body)) {
     const phone = cleanPhone(body.phone);
     if (phone === "invalid") return jsonError("휴대폰 번호는 숫자와 하이픈만, 20자 이하로 입력해 주세요.", 400);
     // 공개 여부는 본인 설정이다. 관리자가 번호만 고칠 때는 그대로 두고, 번호를 비우면 공개도 끈다.

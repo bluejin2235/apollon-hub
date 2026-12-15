@@ -258,7 +258,7 @@ export async function POST(request: NextRequest) {
     firstYear = !!hire && accruedMonthly(hire, startOn) !== null;
     firstYearHire = firstYear ? hire : null;
     if (hire && firstYear) {
-      const bad = await accrualViolation(gate.admin, targetId, hire, { kind: type, date: startOn, endOn, days });
+      const bad = await accrualViolation(gate.admin, targetId, hire, { kind: type, date: startOn, endOn, days }, undefined, undefined, holidays);
       if (bad) return NextResponse.json({ error: `입사 1년 미만은 입사일 기준 매달 1일씩 생긴 연차만 쓸 수 있습니다 (${bad.date} 기준 생긴 ${bad.accrued.toFixed(2)}일, 그날까지 사용 ${bad.used.toFixed(2)}일). 아직 안 생긴 연차는 미리 쓸 수 없습니다.`, code: "not_accrued" }, { status: 400 });
     }
   }
@@ -328,7 +328,7 @@ export async function POST(request: NextRequest) {
     }
   }
   // 같은 사람이 동시에 신청했을 때를 막는다: 저장한 뒤 다시 한 번 합계를 보고, 넘으면 방금 건을 거둔다
-  if (firstYearHire && (await accrualViolation(gate.admin, targetId, firstYearHire, null, { createdAt: String(row.created_at), id: String(row.id) }))) {
+  if (firstYearHire && (await accrualViolation(gate.admin, targetId, firstYearHire, null, { createdAt: String(row.created_at), id: String(row.id) }, undefined, holidays))) {
     const { error: undoErr } = await gate.admin.from("leave_requests").update({ status: "cancelled" }).eq("id", row.id);
     if (undoErr) return NextResponse.json({ error: "신청을 확인하지 못했습니다. 내 내역에서 확인해 주세요." }, { status: 500 });
     return NextResponse.json({ error: "같은 때에 다른 신청이 먼저 들어와 생긴 연차를 넘게 되어 신청을 거두었습니다. 다시 확인해 주세요.", code: "not_accrued" }, { status: 409 });

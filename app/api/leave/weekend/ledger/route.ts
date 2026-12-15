@@ -180,28 +180,20 @@ export async function PATCH(request: NextRequest) {
     }
   }
   if (Object.hasOwn(row, "updated_at")) patch.updated_at = new Date().toISOString();
-  try {
-    const log = await admin.from("leave_weekend_edit_log").insert({
-      actor_id: user.id, source_table: table, record_id: id, employee_id: row.user_id, changes
-    });
-    if (log.error) {
-      if (["42P01", "PGRST205"].includes(log.error.code)) {
-        return fail("수정 기록 표가 아직 없어 저장할 수 없습니다. 관리자에게 문의하세요", 409);
-      }
-      return fail("수정 기록을 저장하지 못했습니다.", 500);
+  const expected = Object.fromEntries(guardedFields.filter(key => Object.hasOwn(row, key)).map(key => [key, row[key]]));
+  const saved = await admin.rpc("leave_weekend_edit_apply", {
+    p_actor: user.id, p_table: table, p_id: id, p_expected: expected, p_patch: patch, p_changes: changes
+  });
+  if (saved.error) {
+    if (["42883", "PGRST202"].includes(saved.error.code)) {
+      return fail("수정 기록 함수가 아직 없어 저장할 수 없습니다. 관리자에게 문의하세요", 409);
     }
-  } catch {
-    return fail("수정 기록을 저장하지 못했습니다.", 500);
+    if (["42P01", "PGRST205"].includes(saved.error.code)) {
+      return fail("수정 기록 표가 아직 없어 저장할 수 없습니다. 관리자에게 문의하세요", 409);
+    }
+    if (saved.error.code === "23505") return fail("같은 날의 근무 기록이 이미 있습니다.", 409);
+    return fail("휴일근무 기록을 저장하지 못했습니다.", 500);
   }
-  let update = admin.from(table).update(patch).eq("id", id);
-  for (const field of guardedFields) {
-    if (!Object.hasOwn(row, field)) continue;
-    if (row.updated_at && !["updated_at", "user_id", ...approvalFields].includes(field)) continue;
-    update = row[field] == null ? update.is(field, null) : update.eq(field, row[field]);
-  }
-  const saved = await update.select("id").maybeSingle();
-  if (saved.error?.code === "23505") return fail("같은 날의 근무 기록이 이미 있습니다.", 409);
-  if (saved.error) return fail("휴일근무 기록을 저장하지 못했습니다.", 500);
   if (!saved.data) return conflict();
   if (row.status === "done" && changes.some(c => ["refresh", "date", "starts", "ends"].includes(c.key))) {
     const warning = await weekendCarryWarning(admin, row.user_id, [row.work_on, values.date].sort()[0], today);

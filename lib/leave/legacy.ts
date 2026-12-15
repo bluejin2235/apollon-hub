@@ -1,4 +1,4 @@
-import { isActiveStaff } from "./staff-status";
+import { departedProfileIds, isActiveStaff } from "./staff-status";
 import { isLeaveStaffId } from "./rules";
 import { FOUNDATION_DAY_KIND, FOUNDATION_DAY_LABEL } from "./holidays";
 import { effectiveBirthdayDates } from "./birthday";
@@ -239,13 +239,14 @@ export async function buildLegacyResponse(admin: SupabaseClient, target: string,
     projects,
     holidayRows
   ]);
+  const departed = await departedProfileIds(admin, rows.map(row => String(row.user_id)));
   const all: LegacyPerson[] = rows
     .map((s) => ({
       userId: String(s.user_id),
       name: names.get(String(s.user_id)) ?? "",
       dept: (s.dept as string | null) ?? null,
       position: (s.position as string | null) ?? null,
-      departed: !isActiveStaff({ leave_date: s.leave_date }, asOf),
+      departed: departed.has(String(s.user_id)) || !isActiveStaff({ leave_date: s.leave_date }, asOf),
       hireDate: s.hire_date ? String(s.hire_date) : null
     }))
     .sort((a, b) => a.name.localeCompare(b.name, "ko"));
@@ -267,11 +268,21 @@ export async function buildLegacyResponse(admin: SupabaseClient, target: string,
     });
     refreshByYear.set(year, entries);
   }
+  // 휴일 변경으로 차감일이 하나도 남지 않은 신청도 저장 당시 일수로 되돌리지 않는다.
+  if (ledger?.requestsById) {
+    const charged = new Set(ledger.uses.map(use => use.id));
+    for (const [id, request] of ledger.requestsById) {
+      if (!["annual", "half_am", "half_pm"].includes(request.kind) || charged.has("r:" + id)) continue;
+      const row = requestDaysByYear.get(Number(request.startOn.slice(0, 4)))?.get(id);
+      if (row) row.days = 0;
+    }
+  }
   const consumedRequestIds = new Set<string>();
   const requestUsesByYear = new Map<number, LegacyDaily[]>();
   if (ledger) {
     const monthly = Array.from({ length: 12 }, () => 0);
     const daily: LegacyDaily[] = [];
+    const displayed = new Map<string, LegacyDaily>();
     for (const use of ledger.uses) {
       const year = Number(use.date.slice(0, 4));
       const source = use.id.slice(0, 2);
@@ -282,8 +293,17 @@ export async function buildLegacyResponse(admin: SupabaseClient, target: string,
       if (year !== thisYear && !split) continue;
       if (year === thisYear) monthly[+use.date.slice(5, 7) - 1] += use.days;
       if (requestDay) consumedRequestIds.add(requestId);
+      const key = year + ":" + use.id;
+      const previousRow = displayed.get(key);
+      if (previousRow) {
+        if (split || !requestDay || source === "r:") previousRow.days += use.days;
+        if (split && previousRow.endOn < use.date) previousRow.endOn = use.date;
+        continue;
+      }
       if (requestDay && !split) {
-        daily.push(requestDay);
+        const row = { ...requestDay, days: source === "r:" ? use.days : requestDay.days };
+        displayed.set(key, row);
+        daily.push(row);
         continue;
       }
       const entry: LegacyDaily = {
@@ -299,6 +319,7 @@ export async function buildLegacyResponse(admin: SupabaseClient, target: string,
         ...(split ? { splitUse: true } : {}),
         ...(requestDay?.certificateRequestId ? { certificateRequestId: requestDay.certificateRequestId } : {})
       };
+      if (request) displayed.set(key, entry);
       if (year === thisYear) daily.push(entry);
       else {
         const entries = requestUsesByYear.get(year) ?? [];

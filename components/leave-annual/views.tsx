@@ -93,9 +93,10 @@ function buildCalItems(team: AnnualTeam, ym: [number, number], hol: Map<string, 
   for (const [key, events] of groups) {
     const { days, kind, name, startOn, endOn } = events[0];
     if (startOn && endOn) {
-      const range = kind === "whole" ? workdayRange(startOn, endOn, holidays) : { first: startOn, last: endOn };
+      const range = kind === "whole" ? workdayRange(startOn, endOn, holidays) : { first: startOn, last: endOn, days };
       if (!range) continue;
-      raw.push({ requestId: events[0].requestId, departed: departed.has(events[0].userId), fullName: name, days: days ?? null, key, start: range.first, end: range.last, cls: kind, name: givenName(name), title: name + " " + EVENT_LABEL[kind] });
+      const calendarDays = kind === "whole" && days != null && days % 1 === 0 ? range.days : days;
+      raw.push({ requestId: events[0].requestId, departed: departed.has(events[0].userId), fullName: name, days: calendarDays ?? null, key, start: range.first, end: range.last, cls: kind, name: givenName(name), title: name + " " + EVENT_LABEL[kind] });
       continue;
     }
     const dates = [...new Set(events.map((event) => event.date))].sort();

@@ -1,4 +1,4 @@
-import { annualPhase, annualRecord, firstDayAmount, lockedEnd, ongoingEdit, usedNotice } from "./in-progress-edit";
+import { annualUses, annualPhase, annualRecord, firstDayAmount, lockedEnd, ongoingEdit, usedNotice } from "./in-progress-edit";
 import { changeDays, readChangeTarget } from "./change-request";
 import { findLeaveOverlap } from "./request-overlap";
 import { loadLedgerHolidays } from "./ledger-db";
@@ -54,23 +54,32 @@ export function menstrualForbidden() {
 
 /**
  * 입사 1년 미만: 「그때까지 쓴 합 ≤ 그때까지 생긴 월차」를 날짜순으로 검사한다 (이미 잡힌 미래 예약까지). 넘는 첫 날을 돌려준다.
- * 여러 날 신청은 첫날에는 1일(반차 0.5)만, 마지막 날에는 전체를 썼다고 본다 (기간 중 월차가 생기는 경우를 허용).
+ * 여러 날 신청과 기존 예약을 근무일별로 합쳐 발생 전 사용을 막는다.
  * upTo: 동시 신청을 가릴 때 쓴다 — 이 신청보다 먼저 저장된 건(created_at, id 순)만 합한다.
  */
-export async function accrualViolation(admin: SupabaseClient, userId: string, hire: string, extra: { kind: string; date: string; endOn: string; days: number } | null, upTo?: { createdAt: string; id: string }, exceptId?: string): Promise<{ date: string; accrued: number; used: number } | null> {
+export async function accrualViolation(admin: SupabaseClient, userId: string, hire: string, extra: { kind: string; date: string; endOn: string; days: number } | null, upTo?: { createdAt: string; id: string }, exceptId?: string, calendar?: ReadonlySet<string>): Promise<{ date: string; accrued: number; used: number } | null> {
   const { data, error } = await admin.from("leave_requests").select("id, leave_type, start_on, end_on, days, created_at").eq("user_id", userId).eq("status", "confirmed").in("leave_type", ["annual", "half_am", "half_pm"]);
-  if (error && exceptId) throw error;
+  if (error) throw error;
+  if (!calendar) {
+    const result = await loadLedgerHolidays(admin);
+    if (result.error) throw result.error;
+    calendar = new Set(result.data.map(row => String(row.holiday_on)));
+  }
+  const today = kstToday();
   let rows = (data ?? []).filter((row) => row.id !== exceptId);
   if (upTo) rows = rows.filter((x) => String(x.created_at) < upTo.createdAt || (String(x.created_at) === upTo.createdAt && String(x.id) <= upTo.id));
-  const list = [...rows.map((x) => ({ kind: String(x.leave_type), date: String(x.start_on), endOn: String(x.end_on ?? x.start_on), days: Number(x.days ?? 0) })), ...(extra ? [extra] : [])].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
-  let used = 0;
+  const list = [...rows.map((x) => ({ kind: String(x.leave_type), date: String(x.start_on), endOn: String(x.end_on ?? x.start_on), days: Number(x.days ?? 0) })), ...(extra ? [extra] : [])];
+  const daily = new Map<string, number>();
   for (const u of list) {
-    const first = Math.min(u.days, firstDayAmount(u.kind, u.days));
-    const a1 = accruedMonthly(hire, u.date);
-    if (a1 !== null && used + first > a1 + 1e-9) return { date: u.date, accrued: a1, used: used + first };
-    used += u.days;
-    const a2 = accruedMonthly(hire, u.endOn);
-    if (a2 !== null && used > a2 + 1e-9) return { date: u.endOn, accrued: a2, used };
+    for (const day of annualUses(u.date, u.endOn, u.days, firstDayAmount(u.kind, u.days), calendar, today)) {
+      daily.set(day.date, (daily.get(day.date) ?? 0) + day.days);
+    }
+  }
+  let used = 0;
+  for (const date of [...daily.keys()].sort()) {
+    used += daily.get(date)!;
+    const accrued = accruedMonthly(hire, date);
+    if (accrued !== null && used > accrued + 1e-9) return { date, accrued, used };
   }
   return null;
 }
@@ -113,7 +122,7 @@ export async function editLeave(admin: SupabaseClient, user: Pick<User, "id" | "
   const targetId = String(cur.user_id);
   const type = body.leaveType ?? cur.leave_type;
   const annualKinds = ["annual", "half_am", "half_pm"];
-  const deducts = phase !== null;
+  const deducts = annualKinds.includes(cur.leave_type);
   if (type !== cur.leave_type && !(deducts && typeof type === "string" && annualKinds.includes(type))) {
     return NextResponse.json({ error: "이 휴가의 종류는 바꿀 수 없습니다." }, { status: 400 });
   }
@@ -206,7 +215,7 @@ export async function editLeave(admin: SupabaseClient, user: Pick<User, "id" | "
         const { data: staff, error } = await admin.from("leave_staff").select("hire_date").eq("user_id", targetId).maybeSingle();
         if (error) throw error;
         hire = staff?.hire_date;
-        const bad = staff?.hire_date && await accrualViolation(admin, targetId, staff.hire_date, { kind, date: startOn, endOn, days }, undefined, id);
+        const bad = staff?.hire_date && await accrualViolation(admin, targetId, staff.hire_date, { kind, date: startOn, endOn, days }, undefined, id, holidays);
         if (bad) return NextResponse.json({ error: `입사 1년 미만은 발생한 연차만 쓸 수 있습니다 (${bad.date} 기준 ${bad.accrued}일, 사용 ${bad.used}일).`, code: "not_accrued" }, { status: 400 });
       }
       const firstYear = (date: string) => !!hire && accruedMonthly(hire, date) !== null;

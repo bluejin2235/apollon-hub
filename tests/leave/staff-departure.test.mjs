@@ -201,30 +201,36 @@ test("퇴사일 없는 퇴사자는 재직 목록과 연차 부여·이월 재�
   assert.deepEqual((await overview.buildAnnualTeam(db, today, false)).everyone, []);
 });
 
-test("구성원 퇴사 처리 전에 한국 날짜를 채우고 기존 날짜 보존 및 저장 실패를 검사한다", async () => {
-  for (const mode of ["빈 날짜", "기존 날짜", "저장 실패", "직원 없음"]) {
-    const db = fakeDb({ leave_staff: mode === "직원 없음" ? [] : [employee(current, mode === "기존 날짜" ? "2026-11-01" : null)] });
+test("퇴사일을 직접 입력해야 하고 프로필과 퇴사일은 한 번에 저장한다", async () => {
+  for (const [date, expected] of [[undefined, 400], [" ", 400], ["2026-02-30", 400], ["2024-05-01", 400], [today, 200], ["2026-12-01", 409]]) {
+    const db = fakeDb({ leave_staff: [employee(current, "2026-11-01")] });
     const writes = [];
-    const from = db.from;
-    db.from = table => {
-      const query = from(table);
-      query.update = patch => {
-        writes.push([table, patch.leave_date ?? patch.status]);
-        if (mode === "저장 실패") query.eq("user_id", "없는 직원");
-        return query;
-      };
-      return query;
+    db.rpc = async (name, args) => {
+      assert.equal(name, "leave_member_departure_apply");
+      writes.push(args);
+      return date === today ? { data: true } : { error: { code: "23514" } };
     };
     const route = loadTs("app/api/admin/members/[id]/route.ts", {
       "next/server": { NextResponse: Response },
-      "@/lib/leave/staff-status": { ...status, kstToday: () => today },
+      "@/lib/leave/staff-status": status,
       "@/lib/org/server": { requireActor: async () => ({ actor: { id: former }, svc: db }),
         STATUS_VALUES: ["퇴사"], logAdminChange: async () => {}, jsonError: (error, status) => Response.json({ error }, { status }) }
     });
-    const response = await route.PATCH({ json: async () => ({ status: "퇴사" }) }, { params: { id: current } });
-    const ok = mode === "빈 날짜" || mode === "기존 날짜";
-    assert.equal(response.status, ok ? 200 : 409);
-    assert.deepEqual(writes, [...(["빈 날짜", "저장 실패"].includes(mode) ? [["leave_staff", today]] : []),
-      ...(ok ? [["profiles", "퇴사"]] : [])]);
+    const response = await route.PATCH({ json: async () => ({ status: "퇴사", leave_date: date, is_unit_leader: false }) }, { params: { id: current } });
+    assert.equal(response.status, expected);
+    if (!date?.trim()) assert.equal((await response.json()).error, "퇴사 처리에는 퇴사일이 필요합니다");
+    assert.deepEqual(writes, expected === 400 ? [] : [{ p_id: current, p_leave_date: date, p_profile: { status: "퇴사", is_unit_leader: false } }]);
   }
+});
+
+test("관리자 메시지함에서 퇴사일 없는 퇴사자도 표시한다", async () => {
+  const db = fakeDb({ leave_staff: [employee(current, null)], profiles: [{ id: current, status: "퇴사" }],
+    leave_requests: [{ id: "신청", user_id: current, leave_type: "birthday_half", status: "requested", start_on: today }] });
+  const route = loadTs("app/api/leave/admin/inbox/route.ts", {
+    ...mocks, "@/lib/leave/access": { requireLeaveUser: async () => ({ admin: db, user: { id: former } }), isLeaveCeo: () => true },
+    "@/lib/leave/mail-action": { NEGATIVE_TYPES: ["annual"] }, "@/lib/leave/decideNegative": {},
+    "@/lib/leave/change-request": {}, "@/lib/leave/congrats": {}, "@/lib/leave/sick-limit": {}
+  });
+  const response = await route.GET({ nextUrl: new URL("https://example.invalid/") });
+  assert.equal((await response.json()).birthday[0].departed, true);
 });

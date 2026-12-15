@@ -60,6 +60,17 @@ function setup(actor, logMissing = false, options = {}) {
     profiles: [{ id: "직원", name: "가상" }, { id: actor, role: ["일반", "대표직책"].includes(actor) ? "직원" : "슈퍼관리자" }], leave_staff: [{ user_id: actor, position: actor === "대표직책" ? "대표" : "직원" }]
   };
   const admin = fakeDb(tables, logMissing ? { leave_weekend_edit_log: { code: "42P01" } } : options.errors ?? {});
+  admin.rpc = async (name, args) => {
+    assert.equal(name, "leave_weekend_edit_apply");
+    const { p_expected, p_patch, p_actor, p_changes } = args;
+    options.beforeUpdate?.(row);
+    if (Object.entries(p_expected).some(([key, value]) => row[key] !== value)) return { data: false };
+    const error = options.rpcError ?? options.errors?.leave_weekend_edit_log ?? (logMissing && { code: "42P01" });
+    if (error) return { error };
+    admin.calls.push({ table: "leave_weekend_edit_log", mutation: { actor_id: p_actor, changes: p_changes } });
+    Object.assign(row, p_patch);
+    return { data: true };
+  };
   const from = admin.from;
   admin.from = table => {
     const q = from(table);
@@ -231,4 +242,34 @@ test("이력용 문서에는 표 생성과 행 수준 보안 활성화만 실행
   assert.equal(statements.length, 2);
   assert.match(statements[0], /^create table if not exists public\.leave_weekend_edit_log/i);
   assert.match(statements[1], /^alter table public\.leave_weekend_edit_log enable row level security$/i);
+});
+
+test("저장 함수 누락과 원본 저장 실패 때 원본과 수정 기록을 모두 남기지 않는다", async () => {
+  for (const code of ["42883", "PGRST202", "23505", "23514"]) {
+    const { get, save, row, admin } = setup("관리자", false, { rpcError: { code } });
+    const response = await save((await get()).rows[0].version, { place: "현장" });
+    assert.equal(response.status, code === "23514" ? 500 : 409);
+    if (["42883", "PGRST202"].includes(code)) {
+      assert.equal((await response.json()).error, "수정 기록 함수가 아직 없어 저장할 수 없습니다. 관리자에게 문의하세요");
+    }
+    assert.deepEqual(row, original);
+    assert.equal(admin.calls.some(call => call.mutation), false);
+  }
+});
+
+test("저장 함수 제안은 서버 역할만 실행하고 원본 저장 실패 시 예외를 낸다", () => {
+  for (const name of ["leave_weekend_edit_apply", "leave_member_departure_apply"]) {
+    const sql = readFileSync(new URL("../../supabase/pending/" + name + ".sql", import.meta.url), "utf8");
+    assert.match(sql, /security invoker/i);
+    assert.doesNotMatch(sql, /security definer|exception when/i);
+    assert.match(sql, /revoke execute .* from public, anon, authenticated/i);
+    assert.match(sql, /grant execute .* to service_role/i);
+    assert.match(sql, /for update/i);
+    assert.match(sql, /raise exception/i);
+    if (name === "leave_weekend_edit_apply") {
+      assert.match(sql, /insert into public.leave_weekend_edit_log.+update public..+if saved is null then raise exception/is);
+    } else {
+      assert.match(sql, /update public.leave_staff.+update public.profiles.+if not found then raise exception/is);
+    }
+  }
 });

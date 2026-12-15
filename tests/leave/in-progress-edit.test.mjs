@@ -15,6 +15,8 @@ const change = await import("../../lib/leave/change-request.ts");
 const rules = await import("../../lib/leave/rules.ts");
 const edit = await import("../../lib/leave/edit.ts");
 const calc = await import("../../lib/leave/calc.ts");
+const legacy = await import("../../lib/leave/legacy.ts");
+const overview = await import("../../lib/leave/overview.ts");
 const ledger = await import("../../lib/leave/ledger-db.ts");
 hooks.deregister();
 
@@ -82,7 +84,7 @@ const user = { id: "본인" };
 const body = { id, requestKind: "change", newStartOn: item.startOn, newEndOn: "2026-12-17", reason: "일정 변경" };
 function server(asOf = today, grant = 17, pending = [], original = item) {
   const admin = fakeDb({
-    leave_requests: [{ id, status: "confirmed", user_id: user.id, leave_type: original.kind, start_on: original.startOn, end_on: original.endOn, days: original.days }],
+    leave_requests: [{ id, status: original.status ?? "confirmed", user_id: user.id, leave_type: original.kind, start_on: original.startOn, end_on: original.endOn, days: original.days }],
     leave_change_requests: pending,
     leave_staff: [{ user_id: user.id, hire_date: "2020-06-11" }],
     leave_grants: [{ id: "부여", user_id: user.id, kind: "annual", year: 2026, granted_on: "2026-01-01", expires_on: "2026-12-31", days: grant }]
@@ -208,4 +210,95 @@ test("종료된 연장 반차는 기간을 옮겨도 첫날 반차와 이후 종
 
 test("시작일이 오늘이고 하루 연장을 선택해도 같은 날짜 버튼은 한 번만 표시한다", () => {
   assert.deepEqual(progress.editDates(item, item.startOn, body.newEndOn), [item.startOn, item.endOn, body.newEndOn]);
+});
+
+test("오늘 시작하는 승인 대기 연차는 직접 수정과 철회가 가능하다", async () => {
+  const pending = { ...item, status: "requested" };
+  assert.equal(progress.annualPhase(pending, item.startOn), null);
+  const { admin, editLeave, cancelLeave } = server(item.startOn, 17, [], pending);
+  assert.equal((await editLeave(admin, user, false, id, { startOn: today, endOn: today })).status, 200);
+  assert.equal((await cancelLeave(admin, user, false, id)).status, 200);
+  assert.equal(admin.calls.filter(c => c.mutation).at(-1).mutation.status, "cancelled");
+});
+
+test("입사 1주년 전날 부족한 월차를 중간 근무일에서 잡고 휴일은 건너뛴다", async () => {
+  const { accrualViolation } = server("2026-12-13");
+  const db = fakeDb({ leave_requests: [{ id: "이전", user_id: user.id, status: "confirmed",
+    leave_type: "annual", start_on: "2026-11-02", end_on: "2026-11-13", days: 10 }] });
+  const extra = { ...item, date: item.startOn };
+  const check = holidays => accrualViolation(db, user.id, "2025-12-16", extra, undefined, undefined, new Set(holidays));
+  assert.deepEqual(await check([]), { date: today, accrued: 11, used: 12 });
+  assert.equal(await check([today]), null);
+});
+
+function calendarDb(kind, days, holidays = [], status = "근무", range = item) {
+  const db = fakeDb({
+    profiles: [{ id: user.id, name: "가상", status }],
+    leave_staff: [{ user_id: user.id, hire_date: "2020-06-11", leave_date: null }],
+    leave_holidays: holidays.map(holiday_on => ({ holiday_on, kind: "public" })),
+    leave_requests: [{ id, user_id: user.id, status: "confirmed", leave_type: kind,
+      start_on: range.startOn, end_on: range.endOn, days }]
+  });
+  const from = db.from;
+  db.from = table => {
+    const query = from(table);
+    query.or = query.lte = query.lt = () => query;
+    return query;
+  };
+  return db;
+}
+
+test("개인 대장은 사흘 신청을 한 줄로 표시하고 퇴사일이 비어도 퇴사 상태를 반영한다", async () => {
+  const db = calendarDb("annual", 3, [], "퇴사");
+  for (const privateView of [true, false]) {
+    const result = await legacy.buildLegacyResponse(db, user.id, true, privateView, today);
+    if (privateView) assert.equal(result.person.departed, true);
+    const year = result.years.find(row => row.year === 2026);
+    assert.equal(year.monthly[11], 3);
+    assert.deepEqual(year.daily.filter(row => row.startOn === item.startOn).map(row => [row.endOn, row.days]), [[item.endOn, 3]]);
+  }
+});
+
+test("오전과 오후 반차를 연장하면 두 달력에서 첫날만 반차이고 이후 근무일은 종일이다", async () => {
+  for (const [kind, label] of [["half_am", "morning"], ["half_pm", "afternoon"]]) {
+    const db = calendarDb(kind, 2.5, [today]);
+    const month = await overview.buildCalendarMonth(db, item.startOn, item.endOn);
+    const annual = await overview.buildAnnualTeam(db, today);
+    for (const events of [month, annual.team]) {
+      assert.deepEqual(events.map(row => [row.kind, row.startOn, row.endOn, row.days]),
+        [[label, item.startOn, item.startOn, 0.5], ["whole", item.endOn, item.endOn, 1]]);
+    }
+  }
+});
+
+test("새 공휴일로 사라진 내일 사용분은 오늘로 옮기지 않고 연장할 때도 제외한다", async () => {
+  const holidays = new Set([item.endOn]);
+  assert.deepEqual(plan(item.endOn, item, holidays), { used: 2, days: 2, delta: -1 });
+  assert.deepEqual(plan("2026-12-17", item, holidays), { used: 2, days: 3, delta: 0 });
+  const db = calendarDb("annual", 3, [...holidays]);
+  const result = await ledger.loadLedger(db, user.id, today);
+  assert.deepEqual(result.uses.map(day => [day.date, day.days]), [[item.startOn, 1], [today, 1]]);
+  assert.deepEqual(progress.annualUses(item.startOn, item.endOn, 2, 1, new Set([today, item.endOn]), today),
+    [{ date: item.startOn, days: 1 }]);
+  assert.deepEqual(progress.annualUses(today, today, 0.5, 0.5, new Set([today]), today), [{ date: today, days: 0.5 }]);
+  assert.deepEqual(progress.annualUses(item.endOn, item.endOn, 1, 1, holidays, today), []);
+});
+
+test("월을 넘긴 신청은 한 줄로 남기고 월별 사용량만 나눈다", async () => {
+  const range = { startOn: "2026-11-30", endOn: "2026-12-02" };
+  const db = calendarDb("annual", 3, [], "근무", range);
+  const result = await legacy.buildLegacyResponse(db, user.id, false, true, today);
+  const year = result.years.find(row => row.year === 2026);
+  assert.deepEqual(year.monthly.slice(10), [1, 2]);
+  assert.deepEqual(year.daily.filter(row => row.requestId === id).map(row => row.days), [3]);
+});
+
+test("미래 하루가 휴일이 되면 개인 대장과 요약에 저장 당시 일수가 되살아나지 않는다", async () => {
+  const db = calendarDb("annual", 1, [item.endOn], "근무", { ...item, startOn: item.endOn });
+  const result = await legacy.buildLegacyResponse(db, user.id, false, true, today);
+  const year = result.years.find(row => row.year === 2026);
+  assert.equal(year.daily.find(row => row.requestId === id).days, 0);
+  assert.equal(year.monthly[11], 0);
+  const personal = await overview.buildAnnualPersonal(db, user.id, "가상", today);
+  assert.equal(personal.mine[0].days, 0);
 });

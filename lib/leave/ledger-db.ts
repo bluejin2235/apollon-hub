@@ -2,7 +2,7 @@ import { isActiveStaff, kstToday } from "./staff-status";
 import { FOUNDATION_DAY_KIND, withFoundationDays } from "./holidays";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { projectLabel } from "@/components/leave-annual/project-codes";
-import { firstDayAmount } from "./in-progress-edit";
+import { annualUses, firstDayAmount } from "./in-progress-edit";
 import { isLeaveOffDay } from "./rules";
 import { accruedMonthly, addDays, annualAllocation, buildLedger, carryoverExpiresOn, firstYearMonths, monthlyAccrualDates, summarizeLedger, weekendGrant, yearEndCarry, type LedgerResult, type LotInput, type UngrantedYearBalance, type UseInput } from "./calc";
 
@@ -42,7 +42,7 @@ function datedAnnualUses(id: string, start: string, end: string, days: number, h
     uses.push({ id, date, days: used });
     remaining -= used;
   }
-  // 확정 후 휴일이 추가되어도 저장된 일수는 보존한다.
+  // 병가 배분 등 총량이 정해진 경우에만 남은 일수를 보존한다.
   if (remaining > 0) {
     if (uses[0]?.date === start) uses[0].days += remaining;
     else uses.unshift({ id, date: start, days: remaining });
@@ -215,15 +215,18 @@ export async function loadLedger(admin: SupabaseClient, userId: string, asOf: st
       const end = x.end_on ?? x.start_on;
       const firstDay = firstDayAmount(x.leave_type, days);
       const single = sick ? !crossesYear(x.start_on, end) : x.leave_type !== "annual" && firstDay === 1;
+      if (!sick && !single) return annualUses(x.start_on, end, days, firstDay, holidays, asOf).map(day => ({ id, ...day }));
       return datedAnnualUses(id, x.start_on, end, days, holidays, single, firstDay);
     }),
     // 전사연휴는 재직 기간에만 자동 차감한다.
     ...(h.data ?? []).filter((x) => x.kind !== "public" && x.kind !== FOUNDATION_DAY_KIND && hire && x.holiday_on >= hire && isActiveStaff({ leave_date: leave }, x.holiday_on))
       .map((x) => ({ id: `h:${x.holiday_on}`, date: String(x.holiday_on), days: n(x.days) }))
   ];
-  const approvalUses = (use: ApprovalUse) => datedAnnualUses(
-    "new", use.date, use.endOn, use.days, holidays, use.singleUse && !crossesYear(use.date, use.endOn), use.firstDay
-  );
+  const approvalUses = (use: ApprovalUse) => {
+    if (use.singleUse) return datedAnnualUses("new", use.date, use.endOn, use.days, holidays, !crossesYear(use.date, use.endOn));
+    const first = use.firstDay ?? firstDayAmount("annual", use.days);
+    return annualUses(use.date, use.endOn, use.days, first, holidays, asOf).map(day => ({ id: "new", ...day }));
+  };
   const extra = approval ? approvalUses(approval) : opts.extraUses ?? [];
   const original = approval?.original ? approvalUses(approval.original) : [];
   const annualGrants = grants.filter((grant) => grant.kind === "annual");
@@ -339,7 +342,7 @@ export async function loadLedger(admin: SupabaseClient, userId: string, asOf: st
       ? buildUngrantedYear(lots, [...projectionInputs, ...priorProposalUses], nextStart)
       : projection;
     const nextDebt = nextDate && nextBalance ? nextBalance.addedDebt(nextDate, nextUses) : 0;
-    const forced = proposal.days - nextDays - otherUses.reduce((sum, use) => sum + use.days, 0);
+    const forced = confirmed ? 0 : proposal.days - nextDays - otherUses.reduce((sum, use) => sum + use.days, 0);
     const uses = [...projectedUses, ...otherUses];
     return { uses, negative: forced + nextDebt + Math.max(0, buildLedger(lotsUsed, uses, asOf).debt - comparisonDebt) };
   }

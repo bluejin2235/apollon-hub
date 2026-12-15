@@ -225,7 +225,7 @@ export function MyLeaveView({ data, reload, initialKind, initialItem }: { data: 
       continue;
     }
     items.push({
-      id: row.id, kind: row.leave_type, startOn: row.start_on, endOn: row.end_on, days: Number(row.days),
+      id: row.id, kind: row.leave_type, startOn: row.start_on, endOn: row.end_on, days: mine.get(row.id)?.days ?? Number(row.days),
       status: row.status, reason: row.leave_type === "congrats" ? congratsReason(row.congrats_kind, row.reason) : row.reason,
       note: row.decision_note ?? pending.get(row.id)?.note,
       changeRejectNote: row.change_reject_note,
@@ -239,7 +239,7 @@ export function MyLeaveView({ data, reload, initialKind, initialItem }: { data: 
     pending.delete(row.id);
   }
   for (const row of mine.values()) items.push({ ...row, kind: row.type, status: "confirmed", reason: row.requestReason, editable: true, changeRequested: row.changeRequested });
-  for (const row of pending.values()) items.push({ ...row, kind: row.type, reason: row.requestReason });
+  for (const row of pending.values()) items.push({ ...row, kind: row.type, editable: activeLeaveStatus(row.status), reason: row.requestReason });
   for (const row of source?.weekend ?? []) {
     if (row.status !== "cancelled" || row.id === initialItem) items.push({ id: row.id, kind: "weekend", startOn: row.work_on, endOn: row.work_on, days: row.refresh_days, status: row.status, weekend: row, editable: activeWeekendStatus(row.status), changeRequested: row.change_requested, changeRejectNote: row.change_reject_note });
   }
