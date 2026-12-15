@@ -137,6 +137,7 @@ function Metrics({ detail, screen, query }: { detail: Detail; screen: Screen; qu
   const likesNote = `수집된 날의 일별 좋아요 합계 · ${totals.likes.count}일 집계`;
   const likesSnapshot = latest("youtube", "yt_likes");
   const instagramPosts = latest("instagram", "ig_posts_merged");
+  const instagramComments = latest("instagram", "ig_comments_merged");
   const instagram = latest("instagram", "daily_sample_index");
   const weekly = (["facebook", "tiktok"] as const).map((id) => ({ id, ...latestEntry(id, "weekly_top_posts") }));
   const tracked = [
@@ -279,7 +280,7 @@ function Metrics({ detail, screen, query }: { detail: Detail; screen: Screen; qu
               <strong><Value value={provisional} unit="개" /></strong><span className="muted">합계 제외</span>
             </div>}{(gap || !hasValues || missingWeekly.length > 0) && <GapNotice />}</div>
             <div className="stack"><MetricCard title="유튜브 좋아요" value={likesTotal} unit="개" kind={1}><p>{likesNote}</p>{likesSnapshot !== undefined && <p>최근 영상 표본 좋아요 <Value value={likesSnapshot} unit="개" /></p>}</MetricCard>
-              <section className="card stack"><div className="between"><Channel id="instagram" /><Kind index={1} /></div><h2>표본 지수 <Value value={instagram} unit="점" /></h2><p>게시물 표본 <Value value={instagramPosts} unit="건" /></p><p className="muted">인스타그램 표본 지수는 대표 배수 계산에서 제외합니다.</p></section>
+              <section className="card stack"><div className="between"><Channel id="instagram" /><Kind index={1} /></div><h2>표본 지수 <Value value={instagram} unit="점" /></h2><p>게시물 표본 <Value value={instagramPosts} unit="건" /></p><p>댓글 합계 <Value value={instagramComments} unit="개" /> <span className="muted small">(개수만, 글 내용은 저장하지 않음)</span></p><p className="muted">인스타그램 표본 지수는 대표 배수 계산에서 제외합니다.</p></section>
             </div>
           </div>}
           {show(2) && <section className="card stack"><h2>주간 상위 게시물 표본</h2><p className="muted">주 1회 사람이 확인합니다.</p>{weekly.map(({ id, date, value }) => (
