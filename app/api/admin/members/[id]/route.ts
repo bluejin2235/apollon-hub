@@ -98,6 +98,12 @@ export async function PATCH(request: NextRequest, ctx: Ctx) {
     changed.push("휴대폰");
   }
 
+  // 퇴사 처리: 연차대장 퇴사일(leave_staff.leave_date)도 오늘로 맞춘다 (이미 있으면 그대로, 입사 기록이 없으면 건너뜀).
+  if (profileUpdate.status === "퇴사") {
+    const kst = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+    await svc.from("leave_staff").update({ leave_date: kst, updated_at: new Date().toISOString() }).eq("user_id", id).is("leave_date", null);
+  }
+
   const target = await svc.from("profiles").select("name").eq("id", id).maybeSingle();
   await logAdminChange(svc, actor, "구성원 수정", String(target.data?.name ?? id), { 바뀐_항목: changed });
   return NextResponse.json({ ok: true });

@@ -22,6 +22,8 @@ export type OrgMember = {
   photo_url: string | null;
   org_unit_id: string | null;
   is_unit_leader: boolean;
+  /** 연차대장 퇴사일(leave_staff.leave_date)이 지난 사람 — 조직도에서 뺀다 */
+  departed?: boolean;
   /** 서버가 공개 여부를 따져 넣는다. 비공개이면 null. */
   phone: string | null;
   phone_public: boolean;

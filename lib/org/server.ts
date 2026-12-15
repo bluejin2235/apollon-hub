@@ -3,6 +3,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { NextRequest, NextResponse } from "next/server";
 import { getApiUser, getServiceSupabase } from "@/lib/auth/get-api-user";
+import { isActiveStaff, kstToday } from "@/lib/leave/staff-status";
 import type { OrgDirectory, OrgMember, OrgRole, OrgStatus, OrgUnit } from "@/lib/org/types";
 
 export type OrgActor = { id: string; name: string; email: string; role: OrgRole };
@@ -130,7 +131,16 @@ export async function loadDirectory(svc: SupabaseClient, viewer: OrgActor): Prom
     };
   }
 
-  const members = profiles.map((row) => toMember(row, contacts.get(String(row.id)), viewer));
+  // 연차대장 13번과 같은 칸: 퇴사일이 지난 사람은 조직도에서 뺀다.
+  const gone = new Set<string>();
+  const staffRes = await svc.from("leave_staff").select("user_id, leave_date");
+  if (!staffRes.error) {
+    const today = kstToday();
+    for (const row of staffRes.data ?? []) {
+      if (!isActiveStaff({ leave_date: (row.leave_date as string | null) ?? null }, today)) gone.add(String(row.user_id));
+    }
+  }
+  const members = profiles.map((row) => ({ ...toMember(row, contacts.get(String(row.id)), viewer), departed: gone.has(String(row.id)) }));
   return { units, members, orgReady, company };
 }
 

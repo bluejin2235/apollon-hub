@@ -16,7 +16,7 @@ function sortMembers(list: OrgMember[]): OrgMember[] {
  * - 퇴사자는 뺀다.
  */
 export function buildOrgTree(directory: Pick<OrgDirectory, "units" | "members" | "orgReady">): OrgPartNode[] {
-  const active = directory.members.filter((member) => member.status !== "퇴사");
+  const active = directory.members.filter((member) => member.status !== "퇴사" && !member.departed);
 
   if (!directory.orgReady || directory.units.length === 0) {
     const byDepartment = new Map<string, OrgMember[]>();
