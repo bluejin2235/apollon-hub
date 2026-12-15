@@ -20,9 +20,16 @@ const PERIOD_OPTIONS: Array<{ value: StatsPeriodPreset; label: string }> = [
   { value: "custom", label: "직접 선택" }
 ];
 
-export function StatisticsTab({ canManage }: { canManage: boolean }) {
+export function StatisticsTab({
+  canManage,
+  initialSub = "access"
+}: {
+  canManage: boolean;
+  /** 설정 왼쪽 메뉴의 「접속 통계」 · 「사용 통계」가 처음 보여 줄 칸 */
+  initialSub?: SubTab;
+}) {
   const today = useMemo(() => toKstDateString(), []);
-  const [subTab, setSubTab] = useState<SubTab>("access");
+  const [subTab, setSubTab] = useState<SubTab>(initialSub);
   const [period, setPeriod] = useState<StatsPeriodPreset>("today");
   const [customStart, setCustomStart] = useState(() => {
     const end = toKstDateString();

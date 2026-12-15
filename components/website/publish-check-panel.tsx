@@ -4,9 +4,10 @@ import type { CheckWorks } from "@/lib/website/types";
 import { PROBLEM_FLAGS, WARN_FLAGS } from "@/lib/website/checks";
 import { PUBLISH_MSG_ALT, PUBLISH_MSG_SUMMARY } from "@/lib/website/api-fail-message";
 import {
+  isMissingAlt,
   isNumericOnlyAlt,
-  isPlaceholderAlt,
   isShortAlt,
+  isTemporaryAlt,
   isWeakEnglishAlt
 } from "@/lib/website/placeholder-alt";
 import { formatSmallBodyImageTitle, formatSmallBodyImageWhere } from "@/lib/website/spec";
@@ -35,6 +36,7 @@ export type WorkCheckItem = {
     | "missing_location_en"
     | "weak_english_alt"
     | "short_alt"
+    | "temp_alt"
     | "numeric_alt"
     | "key_alt_review"
     | "key_alt_review_en";
@@ -72,7 +74,7 @@ export function findMissingWorkImageAlts(work: WorkDetail): { count: number; blo
     const blocks = [...(section.content_blocks ?? [])].sort((a, b) => a.sort - b.sort);
     for (const block of blocks) {
       for (const image of block.block_images ?? []) {
-        if (!isPlaceholderAlt(asLoc(image.alt).ko)) continue;
+        if (!isMissingAlt(asLoc(image.alt).ko)) continue;
         count += 1;
         if (!blockId) blockId = block.id;
       }
@@ -125,6 +127,11 @@ export function countShortWorkAlts(work: WorkDetail, keyAltKo?: string | null): 
   return countWorkKoAlts(work, keyAltKo, isShortAlt);
 }
 
+/** 국문 대체 텍스트가 「임시」 같은 임시값인 칸 수 (대표 + 본문). 공개는 막지 않는다 — 나중에 채울 목록 */
+export function countTemporaryWorkAlts(work: WorkDetail, keyAltKo?: string | null): number {
+  return countWorkKoAlts(work, keyAltKo, isTemporaryAlt);
+}
+
 /** 국문 대체 텍스트가 숫자만인 칸 수 (「1987」 등, 대표 + 본문). 공개는 막지 않는다 */
 export function countNumericWorkAlts(work: WorkDetail, keyAltKo?: string | null): number {
   return countWorkKoAlts(work, keyAltKo, isNumericOnlyAlt);
@@ -158,6 +165,7 @@ export function buildWorkCheckItems(
   const missingBodyAlts = findMissingWorkImageAlts(work);
   const weakEnCount = countWeakWorkEnglishAlts(work, opts?.keyAltEn);
   const shortAltCount = countShortWorkAlts(work, opts?.keyAltKo);
+  const tempAltCount = countTemporaryWorkAlts(work, opts?.keyAltKo);
   const numericAltCount = countNumericWorkAlts(work, opts?.keyAltKo);
 
   const all: WorkCheckItem[] = [
@@ -248,6 +256,14 @@ export function buildWorkCheckItems(
         "basic",
         "영문을 채우거나, 영문 칸에 한글이 들어가지 않게 고쳐 주세요. 비어 있어도 공개할 수 있습니다"
       ),
+      focusId: "work-field-key-alt"
+    },
+    {
+      flag: "temp_alt",
+      kind: "warn",
+      tab: "basic",
+      title: `대체 텍스트가 임시값입니다 ${tempAltCount}건`,
+      where: whereLine("basic", "「임시」처럼 나중에 채울 값입니다. 무엇이 어디에 있는지 한 문장으로 바꿔 주세요. 그대로 공개할 수 있습니다"),
       focusId: "work-field-key-alt"
     },
     {
@@ -379,7 +395,7 @@ export function buildWorkCheckItems(
       return !summaryKo.trim();
     }
     if (item.flag === "missing_key_alt") {
-      return isPlaceholderAlt(keyAltKo);
+      return isMissingAlt(keyAltKo);
     }
     if (item.flag === "missing_image_alt") {
       return missingBodyAlts.count > 0 || Boolean(check.missing_image_alt);
@@ -387,6 +403,7 @@ export function buildWorkCheckItems(
     if (item.flag === "weak_english_alt") {
       return weakEnCount > 0;
     }
+    if (item.flag === "temp_alt") return tempAltCount > 0;
     if (item.flag === "short_alt") {
       return shortAltCount > 0;
     }

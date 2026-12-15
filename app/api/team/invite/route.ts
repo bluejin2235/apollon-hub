@@ -1,5 +1,7 @@
 import { randomInt } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
+import { getServiceSupabase } from "@/lib/auth/get-api-user";
+import { logAdminChange } from "@/lib/org/server";
 
 type Role = "슈퍼관리자" | "중간관리자" | "멤버";
 
@@ -64,7 +66,7 @@ export async function POST(request: NextRequest) {
     }
   );
 
-  const adminProfiles = (await adminProfileRes.json()) as Array<{ role?: Role }>;
+  const adminProfiles = (await adminProfileRes.json()) as Array<{ id?: string; role?: Role }>;
   const isSuperAdmin = adminProfileRes.ok && adminProfiles?.[0]?.role === "슈퍼관리자";
 
   if (!isSuperAdmin) {
@@ -76,6 +78,8 @@ export async function POST(request: NextRequest) {
     email?: string;
     department?: string;
     role?: Role;
+    job_title?: string;
+    org_unit_id?: string;
   };
 
   const name = body.name?.trim();
@@ -165,6 +169,19 @@ export async function POST(request: NextRequest) {
     status: "근무" | "휴직" | "퇴사";
     created_at?: string;
   }>;
+
+  // 새 설정 화면: 직책 · 소속 팀 (새 칸이 아직 없으면 조용히 넘어간다)
+  const svc = getServiceSupabase();
+  if (svc && profile?.id) {
+    const ext: Record<string, unknown> = {};
+    if (body.job_title?.trim()) ext.job_title = body.job_title.trim().slice(0, 40);
+    if (body.org_unit_id) ext.org_unit_id = body.org_unit_id;
+    if (Object.keys(ext).length > 0) {
+      const extRes = await svc.from("profiles").update(ext).eq("id", profile.id);
+      if (extRes.error) console.warn("[team/invite] ext columns skipped", extRes.error.message);
+    }
+    await logAdminChange(svc, { id: adminProfiles[0]?.id ?? "", name: user.email, email: user.email, role: "슈퍼관리자" }, "구성원 초대", name);
+  }
 
   return NextResponse.json({
     temporaryPassword,

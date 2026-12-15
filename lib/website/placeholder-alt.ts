@@ -1,4 +1,8 @@
-/** 의미 없는 대체 텍스트인지. 공개 점검에서 빈칸과 같이 막는다. */
+/**
+ * 대체 텍스트 판정.
+ * 공개를 막는 것은 빈칸뿐이다(isMissingAlt). 「임시」 같은 임시값은 공개를 막지 않고 「권장」 알림만(isTemporaryAlt).
+ * (12-01 블루진: 「글씨가 있으면 무조건 있는 걸로 생각을 해서 올려」)
+ */
 
 const BANNED_EXACT = new Set([
   "임시",
@@ -59,7 +63,8 @@ function looksLikeFilename(value: string): boolean {
 }
 
 /**
- * 공개를 막는 임시값: 빈칸 · 기호만 · 0 만 · 임시 낱말 · 파일 이름 꼴.
+ * 의미 없는 값: 빈칸 · 기호만 · 0 만 · 임시 낱말 · 파일 이름 꼴.
+ * 공개를 막는 데는 쓰지 않는다(그건 isMissingAlt). AI 제안이 채울 칸인지, 「권장」 알림 대상인지 가릴 때 쓴다.
  * 「1987」「2024」처럼 0 이 아닌 숫자만인 값은 작품명·사진 속 숫자일 수 있어
  * 막지 않고 isNumericOnlyAlt 로 경고만 한다.
  * 한 글자는 「꽃」「숲」처럼 정상 설명일 수 있어 막지 않고 isShortAlt 로 경고만 한다.
@@ -73,6 +78,16 @@ export function isPlaceholderAlt(text: string | null | undefined): boolean {
   if (TEMP_WORD_ONLY.test(value)) return true;
   if (looksLikeFilename(value)) return true;
   return false;
+}
+
+/** 공개를 막는 「대체 텍스트 없음」 — 앞뒤 공백을 뗀 뒤 빈칸일 때만. 글자가 하나라도 있으면 있음 */
+export function isMissingAlt(text: string | null | undefined): boolean {
+  return !(text ?? "").trim();
+}
+
+/** 글자는 있지만 임시값 꼴(「임시」·기호만·0만·파일 이름 등). 공개는 막지 않고 나중에 채울 「권장」 알림 */
+export function isTemporaryAlt(text: string | null | undefined): boolean {
+  return !isMissingAlt(text) && isPlaceholderAlt(text);
 }
 
 /** 숫자(와 기호)만인 대체 텍스트 — 「1987」「2024」. 공개는 막지 않고 경고만 */

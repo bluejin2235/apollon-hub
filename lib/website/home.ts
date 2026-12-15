@@ -1,3 +1,5 @@
+import { workTitleText } from "@/lib/website/work-title";
+
 export type HomeCardLayout = "big" | "small";
 export type HomeTargetType = "work" | "insight";
 
@@ -38,8 +40,16 @@ export type HomeWrite = {
   home_hidden?: boolean;
 };
 
-export function homeTitle(item: { title?: { ko?: string; en?: string } | null; slug?: string | null }) {
-  return item.title?.ko?.trim() || item.title?.en?.trim() || item.slug || "";
+/**
+ * 홈 편성 카드 이름. 자동 피드(HomeContent)는 홈페이지가 워크 국문 제목을 골라서 준다.
+ * 후보(HomeCandidate)에 국문 제목 칸이 오면 그 값을 먼저 쓴다(인사이트에는 그 칸이 없다).
+ */
+export function homeTitle(item: {
+  title?: { ko?: string; en?: string } | null;
+  search_title_ko?: string | null;
+  slug?: string | null;
+}) {
+  return workTitleText(item.title, item.search_title_ko, item.slug || "");
 }
 
 export type HomeRow<T extends { layout: HomeCardLayout } = HomeItem> =
@@ -81,6 +91,8 @@ export type HomeCandidate = {
   work_id: string | null;
   insight_id: string | null;
   title: { ko?: string; en?: string } | null;
+  /** 워크 국문 제목 칸. 후보 API 가 아직 안 주면 undefined */
+  search_title_ko?: string | null;
   slug: string;
   thumbnail: string | null;
   published_at: string | null;
