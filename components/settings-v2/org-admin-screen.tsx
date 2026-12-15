@@ -13,7 +13,7 @@ type EditorMode = "add-part" | "add-team" | "rename" | null;
 
 /** 조직도 관리 — 왼쪽 나무(파트 → 팀), 오른쪽 선택한 팀의 사람. 추가 · 수정 · 삭제 · 사람 배정을 한 화면에서. */
 export function OrgAdminScreen() {
-  const { directory, loading, error, reload } = useOrgDirectory(true);
+  const { directory, loading, error, reload } = useOrgDirectory(true, { admin: true });
   const [selected, setSelected] = useState<string | null>(null);
   const [mode, setMode] = useState<EditorMode>(null);
   const [draft, setDraft] = useState("");
@@ -25,8 +25,8 @@ export function OrgAdminScreen() {
   const unit = directory?.units.find((candidate) => candidate.id === selected) ?? null;
   const parentOfSelected = unit?.parent_id ? directory?.units.find((candidate) => candidate.id === unit.parent_id) ?? null : null;
   const isPart = Boolean(unit && unit.parent_id === null);
-  const members = (directory?.members ?? []).filter((member) => member.status !== "퇴사" && member.org_unit_id === selected);
-  const others = (directory?.members ?? []).filter((member) => member.status !== "퇴사" && member.org_unit_id !== selected);
+  const members = (directory?.members ?? []).filter((member) => member.status !== "퇴사" && !member.departed && member.org_unit_id === selected);
+  const others = (directory?.members ?? []).filter((member) => member.status !== "퇴사" && !member.departed && member.org_unit_id !== selected);
 
   const call = async (input: RequestInfo, init: RequestInit, okText: string) => {
     setBusy(true);

@@ -47,7 +47,7 @@ function SettingsPageInner() {
   const userInfoLine = formatPortalHeaderUserInfo(profile);
 
   // LUNA 관리자 화면(옛 주소 ?menu=…)은 그대로 둔다.
-  if (isSuper && searchParams.get("menu")) {
+  if (isSuper && searchParams.get("menu") && searchParams.get("tab") !== "luna") {
     return <LunaAdminApp userInfoLine={userInfoLine} onLogout={handleLogout} role={profile.role} />;
   }
 

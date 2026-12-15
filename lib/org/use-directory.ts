@@ -31,7 +31,8 @@ type DirectoryState = {
 };
 
 /** 조직도 · 구성원 자료. enabled 가 true 가 될 때 한 번 불러오고, reload 로 다시 부른다. */
-export function useOrgDirectory(enabled: boolean): DirectoryState {
+export function useOrgDirectory(enabled: boolean, options: { admin?: boolean } = {}): DirectoryState {
+  const admin = Boolean(options.admin);
   const [directory, setDirectory] = useState<OrgDirectory | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -40,7 +41,7 @@ export function useOrgDirectory(enabled: boolean): DirectoryState {
     setLoading(true);
     setError("");
     try {
-      const res = await authedFetch("/api/org/directory");
+      const res = await authedFetch(admin ? "/api/org/directory?admin=1" : "/api/org/directory");
       if (!res.ok) {
         setError(await readApiError(res, "조직도를 불러오지 못했습니다."));
         return;
@@ -51,10 +52,11 @@ export function useOrgDirectory(enabled: boolean): DirectoryState {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [admin]);
 
   useEffect(() => {
-    if (enabled && !directory && !loading) {
+    // 열 때마다 다시 불러온다 (숨긴 번호 · 퇴사자가 남아 보이지 않게)
+    if (enabled && !loading) {
       void reload();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

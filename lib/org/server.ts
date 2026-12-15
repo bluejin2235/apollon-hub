@@ -70,9 +70,9 @@ const EXT_COLUMNS = `${BASE_COLUMNS}, job_title, photo_url, org_unit_id, is_unit
 
 type RawProfile = Record<string, unknown>;
 
-function toMember(row: RawProfile, contact: { phone: string | null; phone_public: boolean } | undefined, viewer: OrgActor): OrgMember {
+function toMember(row: RawProfile, contact: { phone: string | null; phone_public: boolean } | undefined, viewer: OrgActor, adminView: boolean): OrgMember {
   const id = String(row.id);
-  const canSeePhone = Boolean(contact?.phone) && (contact?.phone_public || id === viewer.id || viewer.role === "슈퍼관리자");
+  const canSeePhone = Boolean(contact?.phone) && (contact?.phone_public || id === viewer.id || (adminView && viewer.role === "슈퍼관리자"));
   return {
     id,
     name: String(row.name ?? ""),
@@ -90,7 +90,7 @@ function toMember(row: RawProfile, contact: { phone: string | null; phone_public
 }
 
 /** 조직도 · 구성원 목록. 새 칸·표가 아직 없으면 있는 것만으로 돌려준다. */
-export async function loadDirectory(svc: SupabaseClient, viewer: OrgActor): Promise<OrgDirectory> {
+export async function loadDirectory(svc: SupabaseClient, viewer: OrgActor, adminView = false): Promise<OrgDirectory> {
   let orgReady = true;
 
   let profiles: RawProfile[] = [];
@@ -140,7 +140,7 @@ export async function loadDirectory(svc: SupabaseClient, viewer: OrgActor): Prom
       if (!isActiveStaff({ leave_date: (row.leave_date as string | null) ?? null }, today)) gone.add(String(row.user_id));
     }
   }
-  const members = profiles.map((row) => ({ ...toMember(row, contacts.get(String(row.id)), viewer), departed: gone.has(String(row.id)) }));
+  const members = profiles.map((row) => ({ ...toMember(row, contacts.get(String(row.id)), viewer, adminView), departed: gone.has(String(row.id)) }));
   return { units, members, orgReady, company };
 }
 

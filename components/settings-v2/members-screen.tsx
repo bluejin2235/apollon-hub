@@ -345,7 +345,7 @@ function DetailDialog({
 
 /** 구성원 관리 — 슈퍼관리자 첫 화면: 목록 · 초대 · 역할 */
 export function MembersScreen({ selfId }: { selfId: string | null }) {
-  const { directory, loading, error, reload } = useOrgDirectory(true);
+  const { directory, loading, error, reload } = useOrgDirectory(true, { admin: true });
   const [keyword, setKeyword] = useState("");
   const [invite, setInvite] = useState(false);
   const [detail, setDetail] = useState<OrgMember | null>(null);
