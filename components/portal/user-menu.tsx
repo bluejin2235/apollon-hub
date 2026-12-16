@@ -56,7 +56,7 @@ export function UserMenu({ name, photoUrl, isSuper, onLogout }: Props) {
       {open ? (
         <div
           role="menu"
-          className="absolute right-0 top-[calc(100%+8px)] z-[80] w-[min(300px,calc(100vw-24px))] rounded-2xl border border-slate-200 bg-white p-2 shadow-xl"
+          className="absolute right-0 top-[calc(100%+8px)] z-[80] max-h-[calc(100vh-88px)] w-[min(300px,calc(100vw-24px))] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-2 shadow-xl"
         >
           <p className="px-3 pb-1 pt-2 text-[11px] font-semibold text-slate-400">내 설정</p>
           {MY_SETTINGS.map((item) => (

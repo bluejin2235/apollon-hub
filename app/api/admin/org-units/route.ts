@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isActiveStaff, kstToday } from "@/lib/leave/staff-status";
 import { cleanText, jsonError, logAdminChange, requireActor } from "@/lib/org/server";
 
 export const dynamic = "force-dynamic";
@@ -69,8 +70,16 @@ export async function DELETE(request: NextRequest) {
 
   const children = await svc.from("org_units").select("id", { count: "exact", head: true }).eq("parent_id", id);
   if (children.count) return jsonError("아래 팀이 있는 파트는 지울 수 없습니다. 팀을 먼저 지우거나 옮겨 주세요.", 400);
-  const people = await svc.from("profiles").select("id", { count: "exact", head: true }).eq("org_unit_id", id).neq("status", "퇴사");
-  if (people.count) return jsonError("구성원이 있는 곳은 지울 수 없습니다. 구성원을 먼저 다른 팀으로 옮겨 주세요.", 400);
+  const people = await svc.from("profiles").select("id").eq("org_unit_id", id).neq("status", "퇴사");
+  const peopleIds = (people.data ?? []).map((row) => String(row.id));
+  const gone = new Set<string>();
+  if (peopleIds.length) {
+    const staff = await svc.from("leave_staff").select("user_id, leave_date").in("user_id", peopleIds);
+    for (const row of staff.data ?? []) {
+      if (!isActiveStaff({ leave_date: row.leave_date as string | null }, kstToday())) gone.add(String(row.user_id));
+    }
+  }
+  if (peopleIds.some((personId) => !gone.has(personId))) return jsonError("구성원이 있는 곳은 지울 수 없습니다. 구성원을 먼저 다른 팀으로 옮겨 주세요.", 400);
 
   const before = await svc.from("org_units").select("name").eq("id", id).maybeSingle();
   const res = await svc.from("org_units").delete().eq("id", id);

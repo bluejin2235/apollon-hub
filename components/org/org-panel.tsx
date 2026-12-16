@@ -193,7 +193,7 @@ export function OrgPanel({ open, onClose, directory, loading, error, viewerId }:
           ) : null}
         </div>
       </aside>
-      {directory ? <ProfileCard member={picked} directory={directory} onClose={() => setPicked(null)} /> : null}
+      {directory ? <ProfileCard member={picked ? directory.members.find((m) => m.id === picked.id) ?? null : null} directory={directory} onClose={() => setPicked(null)} /> : null}
     </>
   );
 }

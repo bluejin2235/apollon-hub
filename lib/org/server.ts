@@ -31,6 +31,11 @@ export async function requireActor(
     .eq("id", user.id)
     .maybeSingle();
   if (error || !data || data.status === "퇴사") return jsonError("프로필을 찾을 수 없습니다.", 403);
+  // 퇴사일이 지난 사람도 막는다 (화면 접근은 미들웨어가, 토큰으로 오는 접근은 여기서)
+  const staff = await svc.from("leave_staff").select("leave_date").eq("user_id", user.id).maybeSingle();
+  if (staff.data && !isActiveStaff({ leave_date: staff.data.leave_date as string | null }, kstToday())) {
+    return jsonError("프로필을 찾을 수 없습니다.", 403);
+  }
 
   const actor: OrgActor = {
     id: data.id as string,

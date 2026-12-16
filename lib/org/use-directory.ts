@@ -40,6 +40,7 @@ export function useOrgDirectory(enabled: boolean, options: { admin?: boolean } =
   const reload = useCallback(async () => {
     setLoading(true);
     setError("");
+    setDirectory(null); // 이전 결과(숨긴 번호 · 퇴사자)가 남아 보이지 않게
     try {
       const res = await authedFetch(admin ? "/api/org/directory?admin=1" : "/api/org/directory");
       if (!res.ok) {
