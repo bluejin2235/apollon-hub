@@ -57,9 +57,11 @@ export async function GET(request: NextRequest) {
     } else {
       data.baselineWords = undefined;
     }
+    const canExtend = ({ readOnly, status }: { readOnly?: boolean; status: string }) => source === "live" && !readOnly && status !== "참고";
     const editableProjectIds = gate.role === "admin"
-      ? data.projects.map(({ id }) => id)
-      : [...(access?.entries() ?? [])].filter(([, role]) => role === "editor").map(([id]) => id);
+      ? data.projects.filter(canExtend).map(({ id }) => id)
+      : [...(access?.entries() ?? [])].filter(([, role]) => role === "editor").map(([id]) => id)
+        .filter((id) => data.projects.some((project) => project.id === id && canExtend(project)));
     return NextResponse.json({ ...data, editableProjectIds, reportAccessReady: gate.role === "admin" || access !== null, role: gate.role, source, uploadedAt });
   } catch (err) {
     console.error("[online-pulse/projects]", err);

@@ -6,6 +6,7 @@ import { projectHref } from "@/components/online-pulse-ui/cards";
 import { CollectionChannel, collectionChannels, weeklyChannel } from "@/components/online-pulse-ui/collection-status";
 import { usePulse } from "@/lib/online-pulse/client";
 import type { PulseProjectSummary } from "@/lib/online-pulse/types";
+import { isIsoDate } from "@/lib/online-pulse/validate";
 
 const ratioValue = (project: PulseProjectSummary) => project.interestCalculation?.value ?? project.ratioToBaseline.value;
 const ratioText = (value: number | null | undefined) => (value == null ? undefined : value.toLocaleString("ko-KR", { maximumFractionDigits: 2 }));
@@ -25,8 +26,8 @@ export default function OnlinePulseHome() {
   // 남은 일수는 종료일과 한국 기준 오늘로 다시 계산한다 (수집 당시 값을 믿지 않음). 종료일이 없거나 이미 지났으면 제외.
   const kstToday = Date.parse(new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10) + "T00:00:00Z");
   const leftDays = (project: PulseProjectSummary) => {
-    const end = project.collectEnd ? Date.parse(project.collectEnd.slice(0, 10) + "T00:00:00Z") : NaN;
-    return Number.isNaN(end) ? null : Math.round((end - kstToday) / 86400000);
+    const day = project.collectEnd?.slice(0, 10);
+    return isIsoDate(day) ? Math.round((Date.parse(day + "T00:00:00Z") - kstToday) / 86400000) : null;
   };
   const ending = projects
     .filter((project) => project.status !== "종료" && project.status !== "참고")

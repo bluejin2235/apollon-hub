@@ -85,6 +85,9 @@ export async function POST(request: NextRequest) {
     if (collectEnd <= todayKst || (project.collectEnd && collectEnd <= project.collectEnd.slice(0, 10))) {
       return NextResponse.json({ error: "끝 날짜는 지금 종료일과 오늘보다 뒤여야 합니다." }, { status: 400 });
     }
+    // 아직 반영 전인 같은 프로젝트의 종료일 요청이 있으면 새로 받지 않는다 (순서가 꼬여 종료일이 줄어드는 것 방지)
+    const pend = await gate.admin.from("online_pulse_requests").select("id").eq("project_id", projectId).eq("kind", "change_end").eq("status", "pending").limit(1);
+    if (pend.data && pend.data.length > 0) return NextResponse.json({ error: "이미 반영 대기 중인 종료일 변경 요청이 있습니다. 반영된 뒤에 다시 요청해 주세요." }, { status: 409 });
     const { data, error } = await gate.admin
       .from("online_pulse_requests")
       .insert({

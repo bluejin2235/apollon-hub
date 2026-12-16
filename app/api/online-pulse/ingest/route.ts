@@ -4,6 +4,7 @@ import { Resend } from "resend";
 import { requireIngestToken } from "@/lib/online-pulse/auth";
 import { cleanDetail, cleanProjectsFile, maskEmail, tableMissing } from "@/lib/online-pulse/store";
 import { escapeHtml } from "@/lib/mail/hub-email";
+import { isIsoDate } from "@/lib/online-pulse/validate";
 
 export const runtime = "nodejs";
 
@@ -23,9 +24,9 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 
 /** 메일 제목·본문은 서버 양식으로만 만든다 (PC 가 보낸 글은 쓰지 않음) */
 function daysUntilKst(collectEnd: string | null): number | null {
-  if (!collectEnd || !/^\d{4}-\d{2}-\d{2}/.test(collectEnd)) return null;
-  const end = Date.parse(collectEnd.slice(0, 10) + "T00:00:00Z");
-  if (Number.isNaN(end)) return null;
+  const day = collectEnd?.slice(0, 10);
+  if (!isIsoDate(day)) return null; // 2027-02-30 같은 없는 날짜는 거부
+  const end = Date.parse(day + "T00:00:00Z");
   const today = Date.parse(new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10) + "T00:00:00Z");
   return Math.round((end - today) / 86400000);
 }
@@ -103,7 +104,8 @@ async function sendOutbox(admin: SupabaseClient, raw: Record<string, unknown>): 
 }
 
 async function saveSnapshot(admin: SupabaseClient, id: string, kind: "projects" | "project", payload: unknown, generatedAt: string): Promise<Res> {
-  const { data: cur } = await admin.from("online_pulse_snapshots").select("generated_at").eq("id", id).maybeSingle();
+  const { data: cur, error: curError } = await admin.from("online_pulse_snapshots").select("generated_at").eq("id", id).maybeSingle();
+  if (curError) return { ok: false, error: "기존 자료 확인 실패 (저장하지 않음)" }; // 조회 실패 시 덮어쓰지 않는다
   const newTime = generatedAt ? new Date(generatedAt).getTime() : NaN;
   const curTime = cur?.generated_at ? new Date(cur.generated_at as string).getTime() : NaN;
   // 이미 시각이 있는 최신 자료를 시각 없는(또는 틀린) 자료로 덮어쓰지 않는다
@@ -165,8 +167,10 @@ export async function POST(request: NextRequest) {
   if (items.length === 0 || items.length > MAX_ITEMS || items.some((i) => !isObj(i))) {
     return NextResponse.json({ error: "items 형식 (1~100개, 객체)" }, { status: 400 });
   }
-  const results: Res[] = [];
-  for (const it of items as Item[]) results.push(await handleItem(gate.admin, it));
+  // 같은 묶음에서는 자료(projects·project)를 먼저 저장하고 메일(outbox)은 마지막에 처리한다 (옛 종료일로 메일 오발송 방지)
+  const ordered = (items as Item[]).map((it, index) => ({ it, index })).sort((a, b) => Number(a.it.kind === "outbox") - Number(b.it.kind === "outbox") || a.index - b.index);
+  const results: Res[] = new Array(items.length);
+  for (const { it, index } of ordered) results[index] = await handleItem(gate.admin, it);
   const failed = results.filter((r) => !r.ok).length;
   return NextResponse.json({ ok: failed === 0, count: results.length, failed, results }, { status: failed ? 422 : 200 });
 }
