@@ -320,7 +320,12 @@ function Metrics({ detail, screen, query }: { detail: Detail; screen: Screen; qu
                 <span>{formatDate(today)} 오전 <Badge tone="tint">임시</Badge></span>
                 <strong><Value value={provisional} unit="개" /></strong><span className="muted">합계 제외</span>
               </div>}</div>
-              <section className="card stack"><h2>가장 뜨거운 게시물</h2><EmptyBox title="아직 없습니다">유튜브 자료가 들어오면 여기 나옵니다.</EmptyBox></section>
+              <section className="card stack"><h2>가장 뜨거운 게시물</h2>{(() => {
+                const top = [...(project.hotPosts ?? [])].filter(({ views }) => typeof views === "number").sort((a, b) => (b.views ?? 0) - (a.views ?? 0))[0];
+                return top
+                  ? <div className="details"><strong>{top.url ? <a className="text-link" href={top.url} target="_blank" rel="noreferrer">유튜브 영상 {top.videoId}</a> : "유튜브 영상 " + top.videoId}</strong><p className="muted small">조회 {number(top.views ?? 0)}회{top.publishedAt ? " · 올린 날 " + formatDate(top.publishedAt) : ""}</p></div>
+                  : <EmptyBox title="판정 자료 없음">이 프로젝트의 게시물 자료가 아직 들어오지 않았습니다.</EmptyBox>;
+              })()}</section>
             </div>
           </>}
           {show(2) && <section className="card stack"><h2>주간 상위 게시물</h2><p className="muted small">주 1회 사람이 확인합니다 · 주간 표본</p>

@@ -9,6 +9,7 @@ import { pulseJson } from "@/lib/online-pulse/client";
 import { decodePathSegment, projectPath, projectTags, tagPath, type TagRequest } from "@/lib/online-pulse/tags";
 import { addDays, periodOptions } from "@/lib/online-pulse/period";
 import type { PulseProjectDetail } from "@/lib/online-pulse/types";
+import { isIsoDate } from "@/lib/online-pulse/validate";
 
 type Kind = "" | (typeof VALUE_KINDS)[number];
 type Query = Record<string, string | string[] | undefined>;
@@ -110,7 +111,12 @@ function ProjectView({ data, query }: { data: Detail; query: Query }) {
         <section className="card stack">
           <h2>수집 기간</h2>
           <div className="between"><span className="muted">종료 예정</span><strong>{project.collectEnd ? formatDate(project.collectEnd) : <Missing />}</strong></div>
-          <div className="between"><span className="muted">종료까지</span><strong>{project.daysLeft != null && project.daysLeft >= 0 ? project.daysLeft + "일 남음" : "-"}</strong></div>
+          <div className="between"><span className="muted">종료까지</span><strong>{(() => {
+            const day = project.collectEnd?.slice(0, 10);
+            if (!isIsoDate(day)) return "-";
+            const left = Math.round((Date.parse(day + "T00:00:00Z") - Date.parse(new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10) + "T00:00:00Z")) / 86400000);
+            return left < 0 ? "종료됨" : left === 0 ? "오늘 종료" : left + "일 남음";
+          })()}</strong></div>
           <p className="muted small">종료 14일 전에 관리자에게 회사 메일로 알립니다.</p>
           {editable ? <div><button type="button" className="btn" onClick={() => { setSettings(true); window.setTimeout(() => document.getElementById("project-settings")?.scrollIntoView({ behavior: "smooth" }), 50); }}>연장하기</button></div> : null}
         </section>

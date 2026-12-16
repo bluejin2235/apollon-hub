@@ -60,11 +60,11 @@ async function sendOutbox(admin: SupabaseClient, raw: Record<string, unknown>): 
   const proj = await lookupProject(admin, projectId);
   if (!proj) return { ok: false, error: "허브에 없는 프로젝트" };
   if (kind === "closed") return { ok: true, mail: "disabled" };
-  // 종료 알림은 실제 종료일이 1~14일 뒤(한국 기준)일 때만 보낸다 (연장됐거나 지났거나 종료일 없으면 보내지 않음)
+  // 종료 알림은 실제 종료일이 정확히 14일 뒤(한국 기준)일 때만 보낸다 (연장됐거나 지났거나 종료일 없으면 보내지 않음)
   let daysLeft: number | null = null;
   if (kind === "end-warn") {
     daysLeft = daysUntilKst(proj.collectEnd);
-    if (daysLeft === null || daysLeft < 1 || daysLeft > 14) return { ok: true, mail: "skipped-date" };
+    if (daysLeft !== 14) return { ok: true, mail: "skipped-date" };
   }
   const settings = await admin.from("online_pulse_alert_settings")
     .select("end_warning,surge").eq("project_id", projectId).maybeSingle();
@@ -170,7 +170,12 @@ export async function POST(request: NextRequest) {
   // 같은 묶음에서는 자료(projects·project)를 먼저 저장하고 메일(outbox)은 마지막에 처리한다 (옛 종료일로 메일 오발송 방지)
   const ordered = (items as Item[]).map((it, index) => ({ it, index })).sort((a, b) => Number(a.it.kind === "outbox") - Number(b.it.kind === "outbox") || a.index - b.index);
   const results: Res[] = new Array(items.length);
-  for (const { it, index } of ordered) results[index] = await handleItem(gate.admin, it);
+  let dataFailed = false;
+  for (const { it, index } of ordered) {
+    // 같은 묶음에서 자료 저장이 실패했으면 옛 종료일로 메일이 나가지 않게 메일은 보내지 않는다
+    results[index] = it.kind === "outbox" && dataFailed ? { ok: false, error: "같은 묶음의 자료 저장 실패로 메일을 보내지 않음" } : await handleItem(gate.admin, it);
+    if (it.kind !== "outbox" && !results[index].ok) dataFailed = true;
+  }
   const failed = results.filter((r) => !r.ok).length;
   return NextResponse.json({ ok: failed === 0, count: results.length, failed, results }, { status: failed ? 422 : 200 });
 }
