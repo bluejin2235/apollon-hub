@@ -15,7 +15,9 @@ test("팀 소속은 직책이 팀장일 때만 팀 리더", () => {
   assert.equal(leaderLabel(who("대리", "t1"), units), null);
 });
 
-test("파트 소속은 직책이 이사 또는 팀장일 때 파트 리더", () => {
+test("파트 소속은 직책이 대표 · 이사 · 팀장일 때 파트 리더(팀 소속 대표는 아님)", () => {
+  assert.equal(leaderLabel(who("대표", "p1"), units), "파트 리더");
+  assert.equal(leaderLabel(who("대표", "t1"), units), null);
   assert.equal(leaderLabel(who("이사", "p1"), units), "파트 리더");
   assert.equal(leaderLabel(who("팀장", "p1"), units), "파트 리더");
   assert.equal(leaderLabel(who("사원", "p1"), units), null);
