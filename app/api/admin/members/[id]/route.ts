@@ -1,4 +1,4 @@
-import { validDepartureOrder } from "@/lib/leave/staff-status";
+import { isActiveStaff, kstToday, validDepartureOrder } from "@/lib/leave/staff-status";
 import { validLeaveDate } from "@/lib/leave/edit";
 import { NextRequest, NextResponse } from "next/server";
 import {
@@ -57,13 +57,22 @@ export async function PATCH(request: NextRequest, ctx: Ctx) {
 
   // 자기 자신을 슈퍼관리자에서 내리거나 퇴사시켜 관리자가 0명이 되는 것을 막는다.
   if (id === actor.id && (profileUpdate.role && profileUpdate.role !== "슈퍼관리자" || profileUpdate.status === "퇴사")) {
-    const { count } = await svc
+    const others = await svc
       .from("profiles")
-      .select("id", { count: "exact", head: true })
+      .select("id")
       .eq("role", "슈퍼관리자")
       .neq("status", "퇴사")
       .neq("id", actor.id);
-    if (!count) return jsonError("슈퍼관리자가 한 명도 남지 않게 바꿀 수 없습니다.", 400);
+    const otherIds = (others.data ?? []).map((row) => String(row.id));
+    let remaining = otherIds.length;
+    if (otherIds.length) {
+      // 퇴사일이 지난 관리자는 남은 관리자로 세지 않는다
+      const staff = await svc.from("leave_staff").select("user_id, leave_date").in("user_id", otherIds);
+      for (const row of staff.data ?? []) {
+        if (!isActiveStaff({ leave_date: row.leave_date as string | null }, kstToday())) remaining -= 1;
+      }
+    }
+    if (remaining <= 0) return jsonError("슈퍼관리자가 한 명도 남지 않게 바꿀 수 없습니다.", 400);
   }
 
   let teamName: string | null = null;
@@ -105,24 +114,33 @@ export async function PATCH(request: NextRequest, ctx: Ctx) {
     });
     if (saved.error || !saved.data) return jsonError("퇴사일과 프로필을 저장하지 못했습니다.", 409);
     changed.push("퇴사일");
-  } else if (Object.keys(profileUpdate).length > 0) {
-    const res = await svc.from("profiles").update(profileUpdate).eq("id", id);
-    if (res.error) return jsonError("저장에 실패했습니다.", 500);
-  }
-  if (profileUpdate.status !== "퇴사" && Object.keys(extUpdate).length > 0) {
-    const res = await svc.from("profiles").update(extUpdate).eq("id", id);
-    if (res.error) return jsonError("새 칸(직책·소속·팀 리더)이 아직 준비되지 않았습니다.", 409);
-  }
-
-  if (profileUpdate.status !== "퇴사" && ("phone" in body || "phone_public" in body)) {
-    const phone = cleanPhone(body.phone);
-    if (phone === "invalid") return jsonError("휴대폰 번호는 숫자와 하이픈만, 20자 이하로 입력해 주세요.", 400);
-    // 공개 여부는 본인 설정이다. 관리자가 번호만 고칠 때는 그대로 두고, 번호를 비우면 공개도 끈다.
-    const contact: Record<string, unknown> = { user_id: id, phone, updated_at: new Date().toISOString() };
-    if (!phone) contact.phone_public = false;
-    const res = await svc.from("profile_contacts").upsert(contact);
-    if (res.error) return jsonError("휴대폰 칸이 아직 준비되지 않았습니다.", 409);
-    changed.push("휴대폰");
+  } else {
+    // 부분 저장 금지: 쓰기 전에 휴대폰 값과 휴대폰 칸 준비 여부를 먼저 확인하고,
+    // 프로필 칸은 한 번에(이름·역할·상태 + 직책·소속·팀 리더) 저장한다. 새 칸이 없으면 아무것도 저장하지 않는다.
+    const wantsPhone = "phone" in body || "phone_public" in body;
+    const phone = wantsPhone ? cleanPhone(body.phone) : null;
+    if (wantsPhone) {
+      if (phone === "invalid") return jsonError("휴대폰 번호는 숫자와 하이픈만, 20자 이하로 입력해 주세요.", 400);
+      const probe = await svc.from("profile_contacts").select("user_id").limit(1);
+      if (probe.error) return jsonError("휴대폰 칸이 아직 준비되지 않았습니다. 아무것도 저장하지 않았습니다.", 409);
+    }
+    const merged = { ...profileUpdate, ...extUpdate };
+    if (Object.keys(merged).length > 0) {
+      const res = await svc.from("profiles").update(merged).eq("id", id);
+      if (res.error) {
+        return Object.keys(extUpdate).length > 0
+          ? jsonError("새 칸(직책·소속·팀 리더)이 아직 준비되지 않았습니다. 아무것도 저장하지 않았습니다.", 409)
+          : jsonError("저장에 실패했습니다.", 500);
+      }
+    }
+    if (wantsPhone) {
+      // 공개 여부는 본인 설정이다. 관리자가 번호만 고칠 때는 그대로 두고, 번호를 비우면 공개도 끈다.
+      const contact: Record<string, unknown> = { user_id: id, phone, updated_at: new Date().toISOString() };
+      if (!phone) contact.phone_public = false;
+      const saved = await svc.from("profile_contacts").upsert(contact);
+      if (saved.error) return jsonError("휴대폰을 저장하지 못했습니다. 다른 항목은 저장되었습니다.", 500);
+      changed.push("휴대폰");
+    }
   }
 
   const target = await svc.from("profiles").select("name").eq("id", id).maybeSingle();
@@ -144,6 +162,10 @@ export async function POST(request: NextRequest, ctx: Ctx) {
   const target = await svc.from("profiles").select("name, status").eq("id", id).maybeSingle();
   if (target.error || !target.data) return jsonError("구성원을 찾을 수 없습니다.", 404);
   if (target.data.status === "퇴사") return jsonError("퇴사 처리된 구성원입니다.", 400);
+  const staffRow = await svc.from("leave_staff").select("leave_date").eq("user_id", id).maybeSingle();
+  if (staffRow.data && !isActiveStaff({ leave_date: staffRow.data.leave_date as string | null }, kstToday())) {
+    return jsonError("퇴사 처리된 구성원입니다.", 400);
+  }
 
   const temporaryPassword = makeTemporaryPassword();
   const res = await svc.auth.admin.updateUserById(id, { password: temporaryPassword });

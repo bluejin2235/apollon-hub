@@ -373,11 +373,16 @@ export function MembersScreen({ selfId }: { selfId: string | null }) {
     [hires, today]
   );
 
+  // 퇴사 판정: 상태 퇴사 · 서버가 알려 준 퇴사일 지남(departed) · 입사 정보 조회로 찾은 퇴사일 지남. 어느 하나라도 맞으면 퇴사.
+  const isFormer = useCallback(
+    (member: OrgMember) => departed.has(member.id) || member.status === "퇴사" || Boolean(member.departed),
+    [departed]
+  );
   const rows = useMemo(() => {
     const list = directory?.members ?? [];
     const q = keyword.trim().toLowerCase();
     return list.filter((member) => {
-      const former = departed.has(member.id) || member.status === "퇴사";
+      const former = isFormer(member);
       if (employment !== "전체" && former !== (employment === "퇴사")) return false;
       if (!q) return true;
       return (
@@ -387,8 +392,8 @@ export function MembersScreen({ selfId }: { selfId: string | null }) {
         member.email.toLowerCase().includes(q)
       );
     });
-  }, [directory, keyword, employment, departed]);
-  const active = (directory?.members ?? []).filter((member) => member.status === "근무" && !departed.has(member.id)).length;
+  }, [directory, keyword, employment, isFormer]);
+  const active = (directory?.members ?? []).filter((member) => member.status === "근무" && !isFormer(member)).length;
 
   return (
     <>
@@ -457,7 +462,11 @@ export function MembersScreen({ selfId }: { selfId: string | null }) {
                       </span>
                     </td>
                     <td className="px-4 py-2.5">
-                      <span className="rounded bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800">{member.status === "근무" ? "정상" : member.status}</span>
+                      {isFormer(member) ? (
+                        <span className="rounded bg-slate-200 px-2 py-0.5 text-xs font-semibold text-slate-700">퇴사</span>
+                      ) : (
+                        <span className="rounded bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800">{member.status === "근무" ? "정상" : member.status}</span>
+                      )}
                     </td>
                     <td className="px-4 py-2.5 text-right text-slate-400">…</td>
                   </tr>
@@ -477,9 +486,9 @@ export function MembersScreen({ selfId }: { selfId: string | null }) {
               >
                 <Avatar name={member.name} photoUrl={member.photo_url} sizeClass="h-10 w-10" />
                 <span className="min-w-0 flex-1">
-                  <span className="flex items-center gap-2">
-                    <span className="font-bold text-slate-900">{member.name}</span>
-                    <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${member.role === "슈퍼관리자" ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-700"}`}>
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span className="min-w-0 truncate font-bold text-slate-900">{member.name}</span>
+                    <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold ${member.role === "슈퍼관리자" ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-700"}`}>
                       {roleLabel(member.role)}
                     </span>
                   </span>
