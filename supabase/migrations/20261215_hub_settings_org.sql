@@ -18,13 +18,16 @@ alter table public.profiles add column if not exists photo_url text;
 alter table public.profiles add column if not exists org_unit_id uuid references public.org_units(id) on delete set null;
 alter table public.profiles add column if not exists is_unit_leader boolean not null default false;
 
--- 3) 휴대폰은 profiles(로그인한 누구나 읽음)에 두지 않고 따로 둔다. 기본 비공개.
+-- 3) 휴대폰은 profiles(로그인한 누구나 읽음)에 두지 않고 따로 둔다. 기본 공개 (2026-12-16 블루진: 모든 직원의 휴대폰 번호는 공개).
 create table if not exists public.profile_contacts (
   user_id uuid primary key references public.profiles(id) on delete cascade,
   phone text,
-  phone_public boolean not null default false,
+  phone_public boolean not null default true,
   updated_at timestamptz not null default now()
 );
+-- 이미 만들어진 표가 있어도 기본값을 공개로 맞추고, 지금 있는 직원은 모두 공개로 맞춘다
+alter table public.profile_contacts alter column phone_public set default true;
+update public.profile_contacts set phone_public = true where phone is not null and phone_public is distinct from true;
 
 -- 4) 회사 정보 (회사명 · 로고) — 한 줄만
 create table if not exists public.company_info (
