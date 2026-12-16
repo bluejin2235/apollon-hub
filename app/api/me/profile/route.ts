@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { acceptableJobTitle } from "@/lib/org/job-titles";
 import { cleanPhone, cleanText, jsonError, loadDirectory, requireActor } from "@/lib/org/server";
 
 export const dynamic = "force-dynamic";
@@ -28,6 +29,9 @@ export async function PUT(request: NextRequest) {
   if (name === null || name === "invalid") return jsonError("이름을 1~40자로 입력해 주세요.", 400);
   const jobTitle = cleanText(body.job_title, 40);
   if (jobTitle === "invalid") return jsonError("직책은 40자 이하로 입력해 주세요.", 400);
+  const storedTitle = await svc.from("profiles").select("job_title").eq("id", actor.id).maybeSingle();
+  const stored = storedTitle.error ? null : ((storedTitle.data?.job_title as string | null | undefined) ?? null);
+  if (!acceptableJobTitle(jobTitle, stored)) return jsonError("직책은 대표 · 이사 · 팀장 · 매니져 중에서 골라 주세요.", 400);
   const phone = cleanPhone(body.phone);
   if (phone === "invalid") return jsonError("휴대폰 번호는 숫자와 하이픈만, 20자 이하로 입력해 주세요.", 400);
 
