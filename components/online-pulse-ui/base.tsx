@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Fragment } from "react";
 import { MobileSubNav, type SubNavItem } from "@/components/portal/MobileSubNav";
+import { AdminMobileSelect } from "@/components/online-pulse-ui/admin-mobile-select";
 import type { ReactNode } from "react";
 import type { PulseDataSource, PulseRole } from "@/lib/online-pulse/types";
 
@@ -177,7 +178,13 @@ export function Shell({ pathname, role, today, children }: { pathname: string; r
               <div className="row"><span className="row muted small"><Icon name="calendar" />{today ? "자료 기준 " + formatDate(today, "calendar") : "자료 기준일 없음"}</span></div>
             </header>
             <main className="content">
-              {adminLinks && <nav className="pulse-mobile-admin history-tabs" aria-label={active?.label}>{adminLinks}</nav>}
+              {adminLinks && active ? (
+                <AdminMobileSelect
+                  label={active.label}
+                  current={ADMIN_NAV.map(([id]) => active.href + "/" + id).find((href) => href === pathname) ?? active.href + "/status"}
+                  items={ADMIN_NAV.map(([id, text]) => [active.href + "/" + id, text] as [string, string])}
+                />
+              ) : null}
               {children}
             </main>
           </div>

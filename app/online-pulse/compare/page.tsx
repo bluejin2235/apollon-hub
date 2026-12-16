@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, use, useState, useSyncExternalStore } from "react";
+import { Fragment, use, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Badge, Channel, formatDate, Missing, SampleBadge, Title, ValueLegend, VALUE_KINDS } from "@/components/online-pulse-ui/base";
 import { ChartValues } from "@/components/online-pulse-ui/chart-values";
 import { ProjectData, type Detail } from "@/components/online-pulse-ui/project-data";
@@ -26,7 +26,7 @@ function Value({ value, unit }: { value?: number; unit: string }) {
 
 function Chart({ labels, series, title }: { labels: string[]; series: (number | undefined)[][]; title: string }) {
   const values = series.flat().filter((value) => value !== undefined);
-  if (!values.length) return <div><Missing /></div>;
+  if (!values.length) return <p className="upcoming" role="status"><Missing /> 선택한 7일에 들어온 자료가 없습니다. 자료가 들어오면 두 줄 그래프가 여기 나옵니다.</p>;
   const top = Math.max(2, Math.ceil(Math.max(...values) / 2) * 2);
   const x = (index: number) => 60 + 624 * index / Math.max(1, labels.length - 1);
   const y = (value: number) => 164 - 144 * value / top;
@@ -50,7 +50,7 @@ function Chart({ labels, series, title }: { labels: string[]; series: (number | 
   </svg></div>;
 }
 
-function Comparison({ detail, curve, words, initialWord }: { detail: Detail; curve: boolean; words: string[]; initialWord: string }) {
+function Comparison({ detail, curve, words, initialWord, picker, tabs }: { detail: Detail; curve: boolean; words: string[]; initialWord: string; picker: ReactNode; tabs: ReactNode }) {
   const { project, source } = detail;
   const [selectedWord, setSelectedWord] = useState(initialWord);
   const baselineWord = selectedWord || project.monthlyReport?.baselineWord || words[0] || "";
@@ -78,18 +78,25 @@ function Comparison({ detail, curve, words, initialWord }: { detail: Detail; cur
     const point = curveByWeek.get(week);
     return { week, date, value: anchor && date && date < today && point !== undefined ? point / anchor * 100 : undefined };
   });
-  const missing = projectValues.some((value) => value === undefined) || baselineValues.some((value) => value === undefined);
+  const allMissing = [...projectValues, ...baselineValues].every((value) => value === undefined);
+  const missing = !allMissing && (projectValues.some((value) => value === undefined) || baselineValues.some((value) => value === undefined));
   const options = [...new Set([project.monthlyReport?.baselineWord, ...words].filter((word): word is string => Boolean(word)))];
 
   return <>
     <div className="pulse-wrap"><span>{project.name} · 기준어 {baselineWord || <Missing />}</span><SampleBadge source={source} /></div>
-    {options.length > 1 && <label className="row">기준어 <select className="field" value={baselineWord} onChange={(event) => setSelectedWord(event.target.value)}>
-      {options.map((word) => <option key={word}>{word}</option>)}
-    </select></label>}
+    <section className="card">
+      <div className="row" style={{ flexWrap: "wrap", alignItems: "flex-end", gap: 16 }}>
+        {picker}
+        {options.length > 1 && <label className="stack"><strong>기준어</strong><select className="field" value={baselineWord} onChange={(event) => setSelectedWord(event.target.value)}>
+          {options.map((word) => <option key={word}>{word}</option>)}
+        </select></label>}
+        <label className="stack" hidden={curve}><strong>기간 · 끝 날짜까지 7일</strong><select className="field" value={end ?? ""} disabled={!end} onChange={(event) => setSelectedEnd(event.target.value)}>
+          {optionsForPeriod.map((date) => <option key={date} value={date}>{formatDate(addDays(date, -6))} ~ {formatDate(date)}</option>)}
+        </select></label>
+      </div>
+    </section>
+    {tabs}
     <div id="interest" className="stack compare-panel" hidden={curve}>
-      <label className="stack">기간 · 끝 날짜까지 7일 <select className="field" value={end ?? ""} disabled={!end} onChange={(event) => setSelectedEnd(event.target.value)}>
-        {optionsForPeriod.map((date) => <option key={date} value={date}>{formatDate(addDays(date, -6))} ~ {formatDate(date)}</option>)}
-      </select></label>
       <p className="muted">선택 7일 · {end ? `${formatDate(dates[0])} ~ ${formatDate(end)}` : <Missing />}</p>
       <div className="grid pulse-two">
         <section className="card stack"><div className="row"><Channel id="naver" /><Badge tone="tint">{VALUE_KINDS[0]}</Badge></div>
@@ -103,14 +110,14 @@ function Comparison({ detail, curve, words, initialWord }: { detail: Detail; cur
       </div>
       <section className="card stack"><h2>네이버 일별 검색 관심</h2>
         <Chart labels={dates.map((date) => shortDate.format(new Date(date)))} series={[projectValues, baselineValues]} title="프로젝트와 기준어의 일별 검색 관심" />
-        {!!dates.length && <ChartValues labels={dates.map((date) => formatDate(date))} series={[
+        {!!dates.length && !allMissing && <ChartValues labels={dates.map((date) => formatDate(date))} series={[
           { name: project.name, unit: "점", values: projectValues },
           { name: baselineWord || "기준어", unit: "점", values: baselineValues }
         ]} />}
-        <div className="pulse-wrap"><span className="row"><i className="pulse-key" />{project.name}</span><span className="row"><i className="pulse-key secondary" />{baselineWord || "기준어"}</span>{missing && <Missing />}</div>
+        {!allMissing && <div className="pulse-wrap"><span className="row"><i className="pulse-key" />{project.name}</span><span className="row"><i className="pulse-key secondary" />{baselineWord || "기준어"}</span>{missing && <Missing />}</div>}
         {missing && <div className="pulse-days">{dates.map((date, index) => projectValues[index] === undefined || baselineValues[index] === undefined ? (
-          <div key={date}><span>{shortDate.format(new Date(date))}</span>{projectValues[index] === undefined && <span>{project.name} {interestGaps.has(date) ? "자료일 추정으로 빈칸" : <Missing />}</span>}
-            {baselineValues[index] === undefined && <span>{baselineWord || "기준어"} {baselineGaps?.has(date) ? "자료일 추정으로 빈칸" : <Missing />}</span>}</div>
+          <div key={date}><span>{shortDate.format(new Date(date))}</span>{projectValues[index] === undefined && <span>{project.name} {interestGaps.has(date) ? "자료일 추정으로 빈 값" : <Missing />}</span>}
+            {baselineValues[index] === undefined && <span>{baselineWord || "기준어"} {baselineGaps?.has(date) ? "자료일 추정으로 빈 값" : <Missing />}</span>}</div>
         ) : null)}</div>}
       </section>
     </div>
@@ -132,17 +139,17 @@ export default function ComparePage({ searchParams }: { searchParams: Promise<Re
   const curve = useSyncExternalStore(subscribeToHash, isCurveHash, getServerCurve);
   const projects = file?.projects ?? [];
   const id = projects.find((project) => project.id === selected)?.id || projects.find(({ name }) => name === "노원달빛산책")?.id || projects[0]?.id;
+  const picker = projects.length > 1 ? <label className="stack"><strong>프로젝트</strong><select className="field" value={id} onChange={(event) => setSelected(event.target.value)}>
+    {projects.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+  </select></label> : null;
+  const tabs = <nav className="history-tabs" aria-label="비교 기준">
+    <a href="#interest" aria-current={!curve ? "page" : undefined}>검색 관심 비교</a>
+    <a href="#curve" aria-current={curve ? "page" : undefined}>사랑 곡선</a>
+  </nav>;
   return <>
     <ValueLegend />
     <Title title="비교" action={<Link className="btn alt" href="/online-pulse/projects">프로젝트 목록</Link>} />
-    {projects.length > 1 && <label className="row">프로젝트 <select className="field" value={id} onChange={(event) => setSelected(event.target.value)}>
-      {projects.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
-    </select></label>}
-    <nav className="history-tabs" aria-label="비교 기준">
-      <a href="#interest" aria-current={!curve ? "page" : undefined}>검색 관심 비교</a>
-      <a href="#curve" aria-current={curve ? "page" : undefined}>사랑 곡선</a>
-    </nav>
-    {id ? <ProjectData key={id} id={id} showLegend={false}>{(detail) => <Comparison detail={detail} curve={curve} words={file?.baselineWords ?? []} initialWord={file?.baselineWords?.find((word) => word === query["기준어"]) ?? ""} />}</ProjectData>
-      : loading ? <p role="status">불러오는 중</p> : <Missing />}
+    {id ? <ProjectData key={id} id={id} showLegend={false}>{(detail) => <Comparison detail={detail} curve={curve} words={file?.baselineWords ?? []} initialWord={file?.baselineWords?.find((word) => word === query["기준어"]) ?? ""} picker={picker} tabs={tabs} />}</ProjectData>
+      : <>{tabs}{loading ? <p role="status">불러오는 중</p> : <Missing />}</>}
   </>;
 }

@@ -10,6 +10,7 @@ export const runtime = "nodejs";
 const MAX_BYTES = 6 * 1024 * 1024;
 const MAX_ITEMS = 100;
 const MAIL_DOMAIN = "@apollonworks.com";
+const MAIL_ALLOW = (process.env.ONLINE_PULSE_MAIL_ALLOW ?? "tjlee@apollonworks.com").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const KEY_RE = /^[\w가-힣:.\-]{1,160}$/;
 const ID_RE = /^[A-Za-z0-9가-힣_-]{1,40}$/;
@@ -21,9 +22,17 @@ type Res = { ok: boolean; error?: string; stale?: boolean; mail?: string };
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
 /** 메일 제목·본문은 서버 양식으로만 만든다 (PC 가 보낸 글은 쓰지 않음) */
-function template(kind: string, name: string, collectEnd: string | null) {
+function daysUntilKst(collectEnd: string | null): number | null {
+  if (!collectEnd || !/^\d{4}-\d{2}-\d{2}/.test(collectEnd)) return null;
+  const end = Date.parse(collectEnd.slice(0, 10) + "T00:00:00Z");
+  if (Number.isNaN(end)) return null;
+  const today = Date.parse(new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10) + "T00:00:00Z");
+  return Math.round((end - today) / 86400000);
+}
+
+function template(kind: string, name: string, collectEnd: string | null, daysLeft: number | null = null) {
   const end = collectEnd ?? "";
-  if (kind === "end-warn") return { subject: `[${name}] 온라인 반응 수집이 14일 뒤 종료됩니다`, body: `${name} 프로젝트의 수집이 ${end} 에 끝납니다. 연장이 필요하면 허브 > 온라인 반응 > 프로젝트 > 설정에서 끝 날짜를 바꾸세요.` };
+  if (kind === "end-warn") return { subject: `[${name}] 온라인 반응 수집이 ${daysLeft ?? 14}일 뒤 종료됩니다`, body: `${name} 프로젝트의 수집이 ${end} 에 끝납니다. 연장이 필요하면 허브 > 온라인 반응 > 프로젝트 > 설정에서 끝 날짜를 바꾸세요.` };
   if (kind === "closed") return { subject: `[${name}] 온라인 반응 수집이 종료되었습니다`, body: `${name} 프로젝트의 수집이 종료되었습니다. 결과는 허브 > 온라인 반응에서 볼 수 있습니다.` };
   return { subject: `[${name}] 온라인 반응이 급상승했습니다`, body: `${name} 프로젝트의 온라인 반응이 전날보다 크게 올랐습니다. 허브 > 온라인 반응에서 확인하세요.` };
 }
@@ -43,16 +52,25 @@ async function sendOutbox(admin: SupabaseClient, raw: Record<string, unknown>): 
   const to = (Array.isArray(raw.to) ? raw.to : [])
     .map((e) => String(e).trim().toLowerCase())
     .filter((e) => EMAIL_RE.test(e) && e.endsWith(MAIL_DOMAIN))
+    // 승인 전까지는 허용 목록(기본: 블루진 본인)에만 보낸다. 전사 발송 금지. 승인되면 환경변수로 넓힌다.
+    .filter((e) => MAIL_ALLOW.includes(e))
     .slice(0, 10);
-  if (to.length === 0) return { ok: false, error: "받는 사람 없음(회사 메일만 가능)" };
+  if (to.length === 0) return { ok: false, error: "받는 사람 없음(회사 메일 · 허용 목록만 가능)" };
   const proj = await lookupProject(admin, projectId);
   if (!proj) return { ok: false, error: "허브에 없는 프로젝트" };
   if (kind === "closed") return { ok: true, mail: "disabled" };
+  // 종료 알림은 실제 종료일이 1~14일 뒤(한국 기준)일 때만 보낸다 (연장됐거나 지났거나 종료일 없으면 보내지 않음)
+  let daysLeft: number | null = null;
+  if (kind === "end-warn") {
+    daysLeft = daysUntilKst(proj.collectEnd);
+    if (daysLeft === null || daysLeft < 1 || daysLeft > 14) return { ok: true, mail: "skipped-date" };
+  }
   const settings = await admin.from("online_pulse_alert_settings")
     .select("end_warning,surge").eq("project_id", projectId).maybeSingle();
-  if (settings.error && !tableMissing(settings.error)) return { ok: false, error: "알림 설정 확인 실패" };
+  // 알림 설정 표가 아직 없으면 화면(「저장 준비 후 켜짐」)과 같이 보내지 않는다
+  if (settings.error) return tableMissing(settings.error) ? { ok: true, mail: "disabled" } : { ok: false, error: "알림 설정 확인 실패" };
   if (settings.data && !(kind === "end-warn" ? settings.data.end_warning : settings.data.surge)) return { ok: true, mail: "disabled" };
-  const { subject, body } = template(kind, proj.name, proj.collectEnd);
+  const { subject, body } = template(kind, proj.name, proj.collectEnd, daysLeft);
 
   // 먼저 자리를 잡는다(원자적). 이미 보냈거나 보내는 중이면 다시 보내지 않는다.
   const nowIso = new Date().toISOString();
@@ -86,14 +104,18 @@ async function sendOutbox(admin: SupabaseClient, raw: Record<string, unknown>): 
 
 async function saveSnapshot(admin: SupabaseClient, id: string, kind: "projects" | "project", payload: unknown, generatedAt: string): Promise<Res> {
   const { data: cur } = await admin.from("online_pulse_snapshots").select("generated_at").eq("id", id).maybeSingle();
-  if (cur?.generated_at && generatedAt && new Date(cur.generated_at as string).getTime() > new Date(generatedAt).getTime()) {
+  const newTime = generatedAt ? new Date(generatedAt).getTime() : NaN;
+  const curTime = cur?.generated_at ? new Date(cur.generated_at as string).getTime() : NaN;
+  // 이미 시각이 있는 최신 자료를 시각 없는(또는 틀린) 자료로 덮어쓰지 않는다
+  if (!Number.isNaN(curTime) && Number.isNaN(newTime)) return { ok: false, error: "생성 시각(generatedAt)이 없거나 잘못되어 저장하지 않았습니다" };
+  if (!Number.isNaN(curTime) && curTime > newTime) {
     return { ok: true, stale: true }; // 더 새 데이터가 이미 있음
   }
   const { error } = await admin.from("online_pulse_snapshots").upsert({
     id,
     kind,
     payload,
-    generated_at: generatedAt && !Number.isNaN(new Date(generatedAt).getTime()) ? generatedAt : null,
+    generated_at: !Number.isNaN(newTime) ? generatedAt : null,
     uploaded_at: new Date().toISOString()
   });
   return error ? { ok: false, error: "저장 실패" } : { ok: true };

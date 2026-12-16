@@ -258,7 +258,7 @@ export function baselineWeek(project: PulseProjectDetail, word: string) {
   return { dates, value: average(dates.map((date) => points.get(date))) };
 }
 
-const numeric = (value: number | undefined) => value?.toLocaleString("ko-KR", { maximumFractionDigits: 2 }) ?? "빈칸";
+const numeric = (value: number | undefined) => value?.toLocaleString("ko-KR", { maximumFractionDigits: 2 }) ?? "빈 값";
 const span = (start?: string, end?: string) => start && end ? start + " ~ " + end : "기간 없음";
 
 export function interestExplanation(result: ReturnType<typeof tagInterest>) {

@@ -59,9 +59,11 @@ function Invite({ onInvited }: { onInvited: () => void }) {
     <p><Link className="text-link" href="/settings?tab=team">허브 사용자 목록 보기</Link></p>
     <p className="muted">초대 기록이 저장된 계정의 첫 로그인 상태를 아래에서 확인할 수 있습니다. 기존 계정의 초대 여부는 확인할 수 없습니다.</p>
     <form className="stack" onSubmit={submit}>
-      <label className="stack">이름<input className="field" name="name" required maxLength={80} /></label>
-      <label className="stack">회사 메일<input className="field" name="email" type="email" required maxLength={150} /></label>
-      <label className="stack">소속<input className="field" name="department" required maxLength={80} /></label>
+      <div className="grid columns">
+        <label className="stack">이름<input className="field" name="name" required maxLength={80} /></label>
+        <label className="stack">회사 메일<input className="field" name="email" type="email" required maxLength={150} placeholder="name@apollonworks.com" /></label>
+        <label className="stack">소속<input className="field" name="department" required maxLength={80} /></label>
+      </div>
       <div><button className="btn" disabled={busy}>사람 초대</button></div>
     </form>
     {invited && <div className="details"><h3>최근 초대한 사람</h3>

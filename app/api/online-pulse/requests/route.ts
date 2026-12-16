@@ -32,6 +32,7 @@ export async function POST(request: NextRequest) {
   const taken = new Set(list.data.projects.map((p) => p.id));
 
   if (body.kind === "create_project") {
+    if (list.source !== "live") return NextResponse.json({ error: "예시(견본) 데이터에서는 요청을 저장하지 않습니다." }, { status: 409 });
     const parsed = parseCreateProject(
       (body.project ?? {}) as Record<string, unknown>,
       gate.user.email ?? null,
@@ -78,6 +79,11 @@ export async function POST(request: NextRequest) {
     if (!isIsoDate(collectEnd)) return NextResponse.json({ error: "끝 날짜 형식이 맞지 않습니다." }, { status: 400 });
     if (project.collectStart && collectEnd <= project.collectStart) {
       return NextResponse.json({ error: "수집 끝은 수집 시작보다 뒤여야 합니다." }, { status: 400 });
+    }
+    // 연장: 기존 종료일(없으면 오늘)보다 뒤인 날짜만. 지난 날짜로는 바꿀 수 없다.
+    const todayKst = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+    if (collectEnd <= todayKst || (project.collectEnd && collectEnd <= project.collectEnd.slice(0, 10))) {
+      return NextResponse.json({ error: "끝 날짜는 지금 종료일과 오늘보다 뒤여야 합니다." }, { status: 400 });
     }
     const { data, error } = await gate.admin
       .from("online_pulse_requests")

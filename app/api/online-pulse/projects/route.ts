@@ -57,7 +57,10 @@ export async function GET(request: NextRequest) {
     } else {
       data.baselineWords = undefined;
     }
-    return NextResponse.json({ ...data, reportAccessReady: gate.role === "admin" || access !== null, role: gate.role, source, uploadedAt });
+    const editableProjectIds = gate.role === "admin"
+      ? data.projects.map(({ id }) => id)
+      : [...(access?.entries() ?? [])].filter(([, role]) => role === "editor").map(([id]) => id);
+    return NextResponse.json({ ...data, editableProjectIds, reportAccessReady: gate.role === "admin" || access !== null, role: gate.role, source, uploadedAt });
   } catch (err) {
     console.error("[online-pulse/projects]", err);
     return NextResponse.json({ error: "프로젝트를 불러오지 못했습니다." }, { status: 500 });

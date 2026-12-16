@@ -42,6 +42,8 @@ export type PulseProjectsFile = {
   projects: PulseProjectSummary[];
   baselineWords?: string[];
   reportAccessReady?: boolean;
+  /** 이 사용자가 종료일을 바꿀 수 있는 프로젝트 id (관리자는 전체) */
+  editableProjectIds?: string[];
   baselineCards?: Record<string, { projectId?: string; dates: string[]; value?: number }>;
 };
 
