@@ -34,11 +34,22 @@ export function YearSelect({ year, current, onChange }: { year: number; current:
 export function LedgerDialog({ title, children, onClose, drawer, compact, wide, closeDisabled = false }: { title: string; children: ReactNode; onClose: () => void; drawer?: boolean; compact?: boolean; wide?: boolean; closeDisabled?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
+  const closeRef = useRef({ onClose, closeDisabled });
+  closeRef.current = { onClose, closeDisabled };
   useEffect(() => {
     const dialog = ref.current;
     const opener = document.activeElement;
     dialog?.showModal();
+    // ESC 는 [닫기]와 같은 동작. 브라우저 기본 닫힘(두 번째 ESC 등)과 화면 상태가 어긋나지 않게 직접 처리한다.
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+      if (!dialog?.open || Array.from(document.querySelectorAll("dialog[open]")).pop() !== dialog) return;
+      event.preventDefault();
+      if (!closeRef.current.closeDisabled) closeRef.current.onClose();
+    };
+    document.addEventListener("keydown", onKey);
     return () => {
+      document.removeEventListener("keydown", onKey);
       dialog?.close();
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
     };
