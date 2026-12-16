@@ -44,7 +44,7 @@ export type PulseProjectsFile = {
   reportAccessReady?: boolean;
   /** 이 사용자가 종료일을 바꿀 수 있는 프로젝트 id (관리자는 전체) */
   editableProjectIds?: string[];
-  baselineCards?: Record<string, { projectId?: string; dates: string[]; value?: number }>;
+  baselineCards?: Record<string, { projectId?: string; dates: string[]; value?: number; days?: number }>;
 };
 
 export type SeriesPoint = { date: string; value: number; collectedAt?: string };
@@ -64,7 +64,7 @@ export type PulseProjectDetail = PulseProjectSummary & {
   workTags?: string[];
   enabledTags?: string[];
   keywords?: string[];
-  instagramSlots?: { used: number | null; limit: number; left: number | null; newForTags?: number; leftAfterTags?: number } | null;
+  instagramSlots?: { used: number | null; limit: number | null; left: number | null; newForTags?: number; leftAfterTags?: number } | null;
   youtubeSearchToday?: { used: number; limit: number } | null;
   summary?: { instagramSampledPosts?: number; instagramLikesInSample?: number };
   series?: PulseSeries[];

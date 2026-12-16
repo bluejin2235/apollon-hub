@@ -199,8 +199,8 @@ export function cleanDetail(raw: unknown): PulseProjectDetail | null {
     baselineTags: tags(r.baselineTags),
     workTags: tags(r.workTags),
     keywords: tags(r.keywords),
-    instagramSlots: slots ? { used: num(slots.used), limit: num(slots.limit) ?? 30, left: num(slots.left) } : null,
-    youtubeSearchToday: yt ? { used: num(yt.used) ?? 0, limit: num(yt.limit) ?? 100 } : null,
+    instagramSlots: slots ? { used: num(slots.used), limit: num(slots.limit), left: num(slots.left) } : null,
+    youtubeSearchToday: yt && num(yt.used) !== null && num(yt.limit) !== null ? { used: num(yt.used) as number, limit: num(yt.limit) as number } : null,
     summary: {
       instagramSampledPosts: num(sm.instagramSampledPosts) ?? undefined,
       instagramLikesInSample: num(sm.instagramLikesInSample) ?? undefined

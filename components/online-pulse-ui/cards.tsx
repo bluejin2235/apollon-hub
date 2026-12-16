@@ -67,7 +67,7 @@ export function BaselineCard({ name, source, data }: {
   return <SearchCard title={name ?? "기준어"} status={<Badge>기준어</Badge>} description="네이버 검색 관심 비교"
     value={data?.value?.toLocaleString("ko-KR", { maximumFractionDigits: 2 })?.concat("점")}
     period={data && formatDate(data.dates[0]) + " ~ " + formatDate(data.dates.at(-1))}
-    note="최근 7일 검색 관심 일평균"
+    note={data?.days !== undefined && data.days < 7 ? `최근 7일 중 ${data.days}일 자료의 일평균` : "최근 7일 검색 관심 일평균"}
     href={"/online-pulse/compare?" + new URLSearchParams({ 기준어: name ?? "", 프로젝트: data?.projectId ?? "" })}
     linkLabel="비교에서 보기" source={source} />;
 }

@@ -4,7 +4,7 @@
 
 | 일 | 요청 | 본문 / 응답 |
 |---|---|---|
-| 올리기 | `POST /api/online-pulse/ingest` | `{kind:"projects"|"project"|"outbox", name, payload}` (또는 `{items:[…]}` 최대 100). projects=projects.json 통째, project=project_<id>.json 통째(id 는 payload.id), outbox=outbox JSON(key 로 중복 발송 방지). 응답 `{ok,count,failed,results}` (일부 실패 207) |
+| 올리기 | `POST /api/online-pulse/ingest` | `{kind:"projects"|"project"|"outbox", name, payload}` (또는 `{items:[…]}` 최대 100). projects=projects.json 통째, project=project_<id>.json 통째(id 는 payload.id), outbox=outbox JSON(key 로 중복 발송 방지). 응답 `{ok,count,failed,results}` (일부 실패 422) |
 | 요청 가져오기 | `GET /api/online-pulse/requests?pending=1` | `{requests:[{id,type:"create",project:{설정JSON}} , {id,type:"update_end",projectId,collectEnd}]}` |
 | 결과 알리기 | `POST /api/online-pulse/requests/ack` | `{id, status:"ok"|"rejected", reason?}` |
 

@@ -255,7 +255,8 @@ export function baselineWeek(project: PulseProjectDetail, word: string) {
   const points = metricPoints(project, "naver", "daily_baseline_interest", tagName(word));
   const end = addDays(todayInSeoul(), -1);
   const dates = weekEnding(end);
-  return { dates, value: average(dates.map((date) => points.get(date))) };
+  const values = dates.map((date) => points.get(date));
+  return { dates, value: average(values), days: values.filter((value) => value !== undefined).length };
 }
 
 const numeric = (value: number | undefined) => value?.toLocaleString("ko-KR", { maximumFractionDigits: 2 }) ?? "빈 값";

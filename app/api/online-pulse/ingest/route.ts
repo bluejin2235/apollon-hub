@@ -33,7 +33,7 @@ function daysUntilKst(collectEnd: string | null): number | null {
 
 function template(kind: string, name: string, collectEnd: string | null, daysLeft: number | null = null) {
   const end = collectEnd ?? "";
-  if (kind === "end-warn") return { subject: `[${name}] 온라인 반응 수집이 ${daysLeft ?? 14}일 뒤 종료됩니다`, body: `${name} 프로젝트의 수집이 ${end} 에 끝납니다. 연장이 필요하면 허브 > 온라인 반응 > 프로젝트 > 설정에서 끝 날짜를 바꾸세요.` };
+  if (kind === "end-warn") return { subject: `[${name}] 종료 14일 전 알림 — 온라인 반응 수집이 ${daysLeft ?? 14}일 뒤 종료됩니다`, body: `${name} 프로젝트의 수집이 ${end} 에 끝납니다. 연장이 필요하면 허브 > 온라인 반응 > 프로젝트 > 설정에서 끝 날짜를 바꾸세요.` };
   if (kind === "closed") return { subject: `[${name}] 온라인 반응 수집이 종료되었습니다`, body: `${name} 프로젝트의 수집이 종료되었습니다. 결과는 허브 > 온라인 반응에서 볼 수 있습니다.` };
   return { subject: `[${name}] 온라인 반응이 급상승했습니다`, body: `${name} 프로젝트의 온라인 반응이 전날보다 크게 올랐습니다. 허브 > 온라인 반응에서 확인하세요.` };
 }
@@ -46,7 +46,7 @@ async function lookupProject(admin: SupabaseClient, projectId: string): Promise<
 }
 
 async function sendOutbox(admin: SupabaseClient, raw: Record<string, unknown>): Promise<Res> {
-  const key = String(raw.key ?? "");
+  let key = String(raw.key ?? "");
   const projectId = String(raw.projectId ?? "");
   const kind = String(raw.kind ?? "");
   if (!KEY_RE.test(key) || !ID_RE.test(projectId) || !KINDS.includes(kind)) return { ok: false, error: "outbox 형식" };
@@ -64,7 +64,9 @@ async function sendOutbox(admin: SupabaseClient, raw: Record<string, unknown>): 
   let daysLeft: number | null = null;
   if (kind === "end-warn") {
     daysLeft = daysUntilKst(proj.collectEnd);
-    if (daysLeft !== 14) return { ok: true, mail: "skipped-date" };
+    // 남은 날이 14일 이하가 된 첫 수집 때 한 번만 보낸다 (수집이 하루 빠져도 놓치지 않음). 중복은 아래 보낸 기록으로 막는다.
+    if (daysLeft === null || daysLeft < 0 || daysLeft > 14) return { ok: true, mail: "skipped-date" };
+    key = `endwarn:${projectId}:${proj.collectEnd!.slice(0, 10)}`; // 프로젝트 + 종료일 당 한 번 (종료일이 연장되면 새로 알림)
   }
   const settings = await admin.from("online_pulse_alert_settings")
     .select("end_warning,surge").eq("project_id", projectId).maybeSingle();
