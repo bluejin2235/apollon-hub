@@ -276,14 +276,17 @@ test("저장 함수 제안은 서버 역할만 실행하고 원본 저장 실패
   }
 });
 
-test("휴일근무 원본 사유(업무)는 값으로 읽히고 이전 → 이후 변경 칸으로 기록된다", () => {
+test("근무 내용이 비었거나 이관 안내 문구뿐이면 노션 업무명(reason)을 근무 내용으로 보여 주고 사유 칸은 따로 없다", () => {
   const row = { work_on: "2026-10-05", hours: 8, recognized_hours: 8, refresh_days: 1.5, status: "done", reason: "삼성SDR 제안업무" };
-  const before = edit.weekendValues(row, false);
-  assert.equal(before.reason, "삼성SDR 제안업무");
-  const after = { ...before, reason: "삼성SDR 제안업무(수정)" };
-  assert.deepEqual(edit.weekendChanges(before, after).map(c => c.key), ["reason"]);
+  for (const work_note of [null, "", "  ", "이전 연차대장 등록(노션 리프레시 신청내역)"]) {
+    assert.equal(edit.weekendValues({ ...row, work_note }, false).note, "삼성SDR 제안업무");
+  }
+  assert.equal(edit.weekendValues({ ...row, work_note: "현장 설치" }, false).note, "현장 설치");
+  assert.equal(edit.weekendValues({ ...row, work_note: null, reason: null }, false).note, null);
+  assert.equal(edit.weekendValues({ ...row, work_note: "이전 연차대장 등록", reason: null }, true).note, "이전 연차대장 등록");
+  assert.equal(Object.hasOwn(edit.fields, "reason"), false);
+  assert.equal(Object.hasOwn(edit.weekendValues(row, false), "reason"), false);
+  const before = edit.weekendValues({ ...row, work_note: null }, false);
+  assert.deepEqual(edit.weekendChanges(before, { ...before, note: "삼성SDR 제안업무 현장" }).map(c => c.key), ["note"]);
   assert.equal(edit.weekendChanges(before, { ...before }).length, 0);
-  assert.match(edit.validateWeekend({ ...before, date: "2026-10-05" }, false, undefined, "2026-12-16"), /^$/);
-  assert.match(edit.validateWeekend({ ...after, reason: "가".repeat(501) }, false, undefined, "2026-12-16"), /사유\(업무\)/);
-  assert.equal(edit.weekendValues({ ...row, reason: undefined }, true).reason, null);
 });

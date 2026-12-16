@@ -138,7 +138,6 @@ export async function PATCH(request: NextRequest) {
   if (body.version !== version(row)) return conflict();
   const before = weekendValues(row, legacy);
   const values = body.values as WeekendValues;
-  if (values && typeof values === "object" && values.reason === undefined) values.reason = before.reason;
   const today = kstToday();
   const invalid = validateWeekend(values, false, legacy ? before : undefined, today);
   if (invalid) return fail(invalid);
@@ -155,7 +154,7 @@ export async function PATCH(request: NextRequest) {
   const patch: Record<string, unknown> = {};
   const columns = {
     projectId: "project_id", date: "work_on", reported: "hours", recognized: "recognized_hours",
-    refresh: "refresh_days", place: legacy ? "place" : "work_place", note: "work_note", reason: "reason",
+    refresh: "refresh_days", place: legacy ? "place" : "work_place", note: "work_note",
     starts: "valid_from", ends: legacy ? "valid_to" : "expires_on"
   };
   for (const change of changes) patch[columns[change.key]] = change.after;
