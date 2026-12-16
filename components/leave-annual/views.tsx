@@ -1,6 +1,7 @@
 "use client";
 
 import { DepartureBadge } from "./departure-badge";
+import { visibleStaff } from "@/lib/leave/staff-list";
 
 // 연차·반차 화면 12장 (시안: Z:\13 Working\연차대장\UI설계\01_연차반차). 화면은 자료를 받아 그리기만 한다.
 import Link from "next/link";
@@ -155,10 +156,7 @@ function StaffBalances({ team, current, year, onYear, onPerson }: {
   onYear: (year: number) => void;
   onPerson: (row: StaffBalance) => void;
 }) {
-  const [includeFormer, setIncludeFormer] = useState(false);
-  const people = year === current && !includeFormer ? team.everyone : [...team.everyone, ...(team.formerStaff ?? [])]
-    .filter((person) => (!person.firstYear || person.firstYear <= year) && (!person.departed || (person.lastYear != null && person.lastYear >= year)))
-    .sort((a, b) => a.name.localeCompare(b.name, "ko"));
+  const people = visibleStaff(team.everyone, team.formerStaff ?? [], year, current);
   const rows = people.map((person) => {
     if (year === current) return { person, ...person };
     const history = team.records?.[person.userId]?.years.find((entry) => entry.year === year);
@@ -175,9 +173,6 @@ function StaffBalances({ team, current, year, onYear, onPerson }: {
   return (
     <section className="card stack ledger-staff" aria-labelledby="staff-balances-title">
       <div className="between"><h2 id="staff-balances-title">전 직원 연차 현황</h2><YearSelect year={year} current={current} onChange={onYear} /></div>
-      {year === current && team.formerStaff?.some((row) => row.lastYear === year) ? (
-        <label className="row small"><input type="checkbox" checked={includeFormer} onChange={(event) => setIncludeFormer(event.target.checked)} />올해 퇴사자 포함</label>
-      ) : null}
       {rows.length === 0 ? (
         <p className="muted">재직 중인 직원이 없습니다.</p>
       ) : (

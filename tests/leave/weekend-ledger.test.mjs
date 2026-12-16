@@ -276,6 +276,18 @@ test("저장 함수 제안은 서버 역할만 실행하고 원본 저장 실패
   }
 });
 
+test("전 직원 현황: 올해 퇴사자는 기록이 없어도 보이고, 지난해 이전 퇴사자는 올해에 안 보이며 퇴사한 해 이전 해에는 보인다", async () => {
+  const { visibleStaff } = await import("../../lib/leave/staff-list.ts");
+  const active = { name: "재직", departed: false, firstYear: 2020 };
+  const left2026 = { name: "김퇴사", departed: true, firstYear: 2020, lastYear: 2026 };
+  const left2025 = { name: "작년퇴사", departed: true, firstYear: 2019, lastYear: 2025 };
+  const names = (year) => visibleStaff([active], [left2026, left2025], year, 2026).map((p) => p.name);
+  assert.deepEqual(names(2026), ["김퇴사", "재직"]);
+  assert.deepEqual(visibleStaff([active], [left2026], 2027, 2027).map((p) => p.name), ["재직"]);
+  assert.deepEqual(names(2025), ["김퇴사", "작년퇴사", "재직"]);
+  assert.deepEqual(names(2019), ["작년퇴사"]);
+});
+
 test("근무 내용이 비었거나 이관 안내 문구뿐이면 노션 업무명(reason)을 근무 내용으로 보여 주고 사유 칸은 따로 없다", () => {
   const row = { work_on: "2026-10-05", hours: 8, recognized_hours: 8, refresh_days: 1.5, status: "done", reason: "삼성SDR 제안업무" };
   for (const work_note of [null, "", "  ", "이전 연차대장 등록(노션 리프레시 신청내역)"]) {
