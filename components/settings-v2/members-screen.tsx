@@ -491,6 +491,7 @@ export function MembersScreen({ selfId }: { selfId: string | null }) {
                     <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold ${member.role === "슈퍼관리자" ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-700"}`}>
                       {roleLabel(member.role)}
                     </span>
+                    {isFormer(member) ? <span className="shrink-0 rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">퇴사</span> : null}
                   </span>
                   <span className="block truncate text-xs text-slate-600">
                     {[member.job_title, unitLabel(directory, member)].filter(Boolean).join(" · ")}

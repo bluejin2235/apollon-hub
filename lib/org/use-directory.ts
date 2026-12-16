@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase/client";
 import type { OrgDirectory } from "@/lib/org/types";
 
@@ -37,21 +37,26 @@ export function useOrgDirectory(enabled: boolean, options: { admin?: boolean } =
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
+  const latest = useRef(0);
+
   const reload = useCallback(async () => {
+    const ticket = ++latest.current; // 늦게 도착한 옛 응답이 새 결과를 덮지 않게
     setLoading(true);
     setError("");
     setDirectory(null); // 이전 결과(숨긴 번호 · 퇴사자)가 남아 보이지 않게
     try {
       const res = await authedFetch(admin ? "/api/org/directory?admin=1" : "/api/org/directory");
+      if (ticket !== latest.current) return;
       if (!res.ok) {
         setError(await readApiError(res, "조직도를 불러오지 못했습니다."));
         return;
       }
-      setDirectory((await res.json()) as OrgDirectory);
+      const json = (await res.json()) as OrgDirectory;
+      if (ticket === latest.current) setDirectory(json);
     } catch {
-      setError("조직도를 불러오지 못했습니다.");
+      if (ticket === latest.current) setError("조직도를 불러오지 못했습니다.");
     } finally {
-      setLoading(false);
+      if (ticket === latest.current) setLoading(false);
     }
   }, [admin]);
 

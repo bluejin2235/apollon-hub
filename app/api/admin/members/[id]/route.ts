@@ -68,6 +68,7 @@ export async function PATCH(request: NextRequest, ctx: Ctx) {
     if (otherIds.length) {
       // 퇴사일이 지난 관리자는 남은 관리자로 세지 않는다
       const staff = await svc.from("leave_staff").select("user_id, leave_date").in("user_id", otherIds);
+      if (staff.error) return jsonError("재직 정보를 확인하지 못했습니다. 잠시 뒤 다시 시도해 주세요.", 503);
       for (const row of staff.data ?? []) {
         if (!isActiveStaff({ leave_date: row.leave_date as string | null }, kstToday())) remaining -= 1;
       }
@@ -121,7 +122,7 @@ export async function PATCH(request: NextRequest, ctx: Ctx) {
     const phone = wantsPhone ? cleanPhone(body.phone) : null;
     if (wantsPhone) {
       if (phone === "invalid") return jsonError("휴대폰 번호는 숫자와 하이픈만, 20자 이하로 입력해 주세요.", 400);
-      const probe = await svc.from("profile_contacts").select("user_id").limit(1);
+      const probe = await svc.from("profile_contacts").select("user_id, phone, phone_public, updated_at").limit(1);
       if (probe.error) return jsonError("휴대폰 칸이 아직 준비되지 않았습니다. 아무것도 저장하지 않았습니다.", 409);
     }
     const merged = { ...profileUpdate, ...extUpdate };
@@ -163,6 +164,7 @@ export async function POST(request: NextRequest, ctx: Ctx) {
   if (target.error || !target.data) return jsonError("구성원을 찾을 수 없습니다.", 404);
   if (target.data.status === "퇴사") return jsonError("퇴사 처리된 구성원입니다.", 400);
   const staffRow = await svc.from("leave_staff").select("leave_date").eq("user_id", id).maybeSingle();
+  if (staffRow.error) return jsonError("재직 정보를 확인하지 못했습니다. 잠시 뒤 다시 시도해 주세요.", 503);
   if (staffRow.data && !isActiveStaff({ leave_date: staffRow.data.leave_date as string | null }, kstToday())) {
     return jsonError("퇴사 처리된 구성원입니다.", 400);
   }
