@@ -239,6 +239,7 @@
   .pv .pulse-chart-scroll .pulse-chart text{font-size:11px}
   /* 표: 넓은 표는 가로로 밀리지 않게 */
   .pv .table{display:block;overflow-x:auto}
+  .pv .table th,.pv .table td{white-space:nowrap;padding:10px 8px}
   .pv .between.rule{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding-bottom:10px}
   .pv .channel-row .row{justify-content:flex-start}
 
