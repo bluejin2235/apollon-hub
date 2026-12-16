@@ -118,3 +118,5 @@
     border-top: 1px solid var(--line);
   }
 }
+
+.lv .company-ledger-reason { color: var(--muted); font-size: 0.92em; }

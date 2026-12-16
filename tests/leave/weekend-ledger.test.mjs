@@ -273,3 +273,15 @@ test("저장 함수 제안은 서버 역할만 실행하고 원본 저장 실패
     }
   }
 });
+
+test("휴일근무 원본 사유(업무)는 값으로 읽히고 이전 → 이후 변경 칸으로 기록된다", () => {
+  const row = { work_on: "2026-10-05", hours: 8, recognized_hours: 8, refresh_days: 1.5, status: "done", reason: "삼성SDR 제안업무" };
+  const before = edit.weekendValues(row, false);
+  assert.equal(before.reason, "삼성SDR 제안업무");
+  const after = { ...before, reason: "삼성SDR 제안업무(수정)" };
+  assert.deepEqual(edit.weekendChanges(before, after).map(c => c.key), ["reason"]);
+  assert.equal(edit.weekendChanges(before, { ...before }).length, 0);
+  assert.match(edit.validateWeekend({ ...before, date: "2026-10-05" }, false, undefined, "2026-12-16"), /^$/);
+  assert.match(edit.validateWeekend({ ...after, reason: "가".repeat(501) }, false, undefined, "2026-12-16"), /사유\(업무\)/);
+  assert.equal(edit.weekendValues({ ...row, reason: undefined }, true).reason, null);
+});

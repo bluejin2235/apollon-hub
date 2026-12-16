@@ -12,10 +12,11 @@ export type WeekendValues = {
   starts: string | null;
   ends: string | null;
   note: string | null;
+  reason: string | null;
 };
 
 export const fields = {
-  projectId: "프로젝트명", date: "휴일 근무일", reported: "보고 시간", recognized: "인정 시간",
+  projectId: "프로젝트명", reason: "사유(업무)", date: "휴일 근무일", reported: "보고 시간", recognized: "인정 시간",
   refresh: "리프레시 (일)", place: "근무 장소", starts: "사용 시작일", ends: "사용 종료일", note: "근무 내용"
 };
 export type WeekendKey = keyof WeekendValues;
@@ -61,12 +62,13 @@ export function validateWeekend(value: WeekendValues, pending: boolean, archived
   if (!keepPeriod && !noGrant && (refresh || starts !== null || ends !== null) && (!day(starts) || !day(ends) || (date && starts <= date) || starts > ends)) return "사용 시작일은 근무 다음 날부터이며 종료일보다 늦을 수 없습니다.";
   if (place !== null && (typeof place !== "string" || place.length > 200)) return "근무 장소를 확인해 주세요.";
   if (note !== null && (typeof note !== "string" || note.length > 3000)) return "근무 내용을 확인해 주세요.";
+  if (value.reason !== null && value.reason !== undefined && (typeof value.reason !== "string" || value.reason.length > 500)) return "사유(업무)를 확인해 주세요.";
   return "";
 }
 
 type Source = {
   project_id?: string | null; work_on: string | null; hours: number | null; recognized_hours?: number | null;
-  refresh_days: number | null; work_place?: string | null; place?: string | null; work_note?: string | null;
+  refresh_days: number | null; work_place?: string | null; place?: string | null; work_note?: string | null; reason?: string | null;
   valid_from?: string | null; valid_to?: string | null; expires_on?: string | null; status?: string;
 };
 
@@ -78,7 +80,7 @@ export function weekendValues(row: Source, legacy: boolean): WeekendValues {
   const refresh = legacy ? row.refresh_days : grant?.days ?? null;
   return {
     projectId: row.project_id ?? null, date, reported: row.hours, recognized, refresh,
-    place: (legacy ? row.place : row.work_place) ?? null, note: row.work_note ?? null,
+    place: (legacy ? row.place : row.work_place) ?? null, note: row.work_note ?? null, reason: row.reason ?? null,
     starts: row.valid_from ?? (!legacy && date && refresh ? addDays(date, 1) : null),
     ends: legacy ? row.valid_to ?? null : grant?.expiresOn ?? null
   };

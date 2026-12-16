@@ -46,13 +46,13 @@ const period = (from: string, to: string) => from === to ? from : (
 function LedgerTable({ labels, rows, variant, edit }: {
   edit?: (index: number) => ReactNode;
   labels: string[];
-  rows: { id: string; cells: ReactNode[]; note?: string | null }[];
+  rows: { id: string; cells: ReactNode[]; note?: string | null; reason?: string | null }[];
   variant: "weekend" | "sick";
 }) {
   return (
     <table className={"company-ledger-table company-ledger-" + variant} aria-label={variant === "weekend" ? "휴일근무 기록" : "병가 기록"}>
       <thead><tr>{edit && <th className="weekend-action" scope="col" aria-label="수정" />}{labels.map((label) => <th key={label} scope="col">{label}</th>)}</tr></thead>
-      {rows.map(({ id, cells, note }, index) => (
+      {rows.map(({ id, cells, note, reason }, index) => (
         <tbody key={id}>
           <tr>
             {edit && <td className="weekend-action">{edit(index)}</td>}
@@ -65,7 +65,7 @@ function LedgerTable({ labels, rows, variant, edit }: {
             ))}
           </tr>
           {variant === "weekend" ? (
-            <tr className="company-ledger-note"><td colSpan={labels.length + Number(!!edit)}><strong>근무 내용</strong> {note || "—"}</td></tr>
+            <tr className="company-ledger-note"><td colSpan={labels.length + Number(!!edit)}>{reason ? <><strong>사유(업무)</strong> {reason}{"　"}</> : null}<strong>근무 내용</strong> {note || "—"}</td></tr>
           ) : null}
         </tbody>
       ))}
@@ -78,10 +78,10 @@ export function WeekendLedgerTable({ rows, onEdit }: { rows: WeekendLedgerRow[];
     <button type="button" disabled={rows[index].pending} aria-label={rows[index].name + " 휴일근무 수정"} onClick={() => onEdit(rows[index])}>수정</button>
   ))} labels={weekendLabels} rows={rows.map((row) => ({
     id: row.id,
-    cells: [<span key="name">{row.name}{row.departed && <DepartureBadge />}</span>, row.project || "—", row.date ?? "—", row.reported == null ? null : hours(row.reported),
+    cells: [<span key="name">{row.name}{row.departed && <DepartureBadge />}</span>, row.project || (row.reason ? <span key="reason" className="company-ledger-reason">{row.reason}</span> : "—"), row.date ?? "—", row.reported == null ? null : hours(row.reported),
       row.pending ? "승인 대기" : row.recognized == null ? null : hours(row.recognized), row.refresh == null ? "—" : row.refresh.toFixed(2),
       row.place || "—", row.starts && row.ends ? period(row.starts, row.ends) : row.starts ?? row.ends ?? "—"],
-    note: row.note
+    note: row.note, reason: row.reason
   }))} />;
 }
 

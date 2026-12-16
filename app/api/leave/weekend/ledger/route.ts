@@ -108,7 +108,7 @@ export async function GET(request: NextRequest) {
 const approvalFields = ["status", "sv_approved_at", "sv_approved_by", "leader_approved_at", "leader_approved_by",
   "report_first_approved_at", "report_reject_note", "reject_note"];
 const guardedFields = ["user_id", ...approvalFields, "project_id", "project", "work_on", "hours", "recognized_hours",
-  "refresh_days", "work_place", "place", "work_note", "valid_from", "valid_to", "expires_on", "updated_at"];
+  "refresh_days", "work_place", "place", "work_note", "reason", "valid_from", "valid_to", "expires_on", "updated_at"];
 
 function version(row: Record<string, unknown>) {
   return createHash("sha256").update(JSON.stringify(guardedFields.map(key => row[key]))).digest("hex");
@@ -138,6 +138,7 @@ export async function PATCH(request: NextRequest) {
   if (body.version !== version(row)) return conflict();
   const before = weekendValues(row, legacy);
   const values = body.values as WeekendValues;
+  if (values && typeof values === "object" && values.reason === undefined) values.reason = before.reason;
   const today = kstToday();
   const invalid = validateWeekend(values, false, legacy ? before : undefined, today);
   if (invalid) return fail(invalid);
@@ -154,7 +155,7 @@ export async function PATCH(request: NextRequest) {
   const patch: Record<string, unknown> = {};
   const columns = {
     projectId: "project_id", date: "work_on", reported: "hours", recognized: "recognized_hours",
-    refresh: "refresh_days", place: legacy ? "place" : "work_place", note: "work_note",
+    refresh: "refresh_days", place: legacy ? "place" : "work_place", note: "work_note", reason: "reason",
     starts: "valid_from", ends: legacy ? "valid_to" : "expires_on"
   };
   for (const change of changes) patch[columns[change.key]] = change.after;

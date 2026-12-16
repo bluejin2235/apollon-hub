@@ -96,6 +96,10 @@ export function WeekendEditor({ row, onClose, onSaved }: {
           </select>
           <small>{loadError ? "프로젝트 목록을 불러오지 못했습니다." : "프로젝트 관리 리스트에서 고릅니다."}</small>
         </label>
+        <label className="full">{heading("reason")}
+          <input className="field" aria-label="사유(업무)" type="text" maxLength={500} value={values.reason ?? ""} onChange={e => update("reason", e.target.value || null)} />
+          <small>노션 리프레시 신청내역에서 가져온 업무 이름입니다.</small>
+        </label>
         {input("date")}
         {input("reported")}{input("recognized")}
         {input("refresh")}{input("place")}
