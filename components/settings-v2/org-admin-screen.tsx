@@ -6,6 +6,7 @@ import { Avatar } from "@/components/org/avatar";
 import { unitOptions } from "@/components/settings-v2/members-screen";
 import { Notice, ScreenTitle, dangerBtn, ghostBtn, inputCls, primaryBtn } from "@/components/settings-v2/ui";
 import { buildOrgTree } from "@/lib/org/build-tree";
+import { leaderLabel } from "@/lib/org/leader";
 import { memberCountOfPart } from "@/lib/org/types";
 import { authedFetch, readApiError, useOrgDirectory } from "@/lib/org/use-directory";
 
@@ -165,7 +166,7 @@ export function OrgAdminScreen() {
                       <span className="min-w-0 flex-1 text-sm">
                         <span className="font-semibold text-slate-900">{member.name}</span>
                         <span className="ml-2 text-slate-600">{member.job_title ?? ""}</span>
-                        {member.is_unit_leader ? <span className="ml-2 rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-semibold text-violet-800">{isPart ? "파트 리더" : "팀 리더"}</span> : null}
+                        {leaderLabel(member, directory.units) ? <span className="ml-2 rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-semibold text-violet-800">{leaderLabel(member, directory.units)}</span> : null}
                       </span>
                       <select
                         aria-label={`${member.name} 다른 팀으로 이동`}
