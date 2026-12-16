@@ -3,10 +3,10 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
-import { Badge, SampleBadge, Title, ValueLegend } from "@/components/online-pulse-ui/base";
-import { BaselineCard, ProjectCard } from "@/components/online-pulse-ui/cards";
+import { Badge, formatDate, Missing, SampleBadge, Title, ValueLegend } from "@/components/online-pulse-ui/base";
+import { projectHref } from "@/components/online-pulse-ui/cards";
 import { pulseJson, usePulse } from "@/lib/online-pulse/client";
-import { STATUS_ORDER, type PulseChannel } from "@/lib/online-pulse/types";
+import { STATUS_ORDER, type PulseChannel, type PulseProjectSummary } from "@/lib/online-pulse/types";
 
 type ReqRow = { id: string; kind: string; project_id: string; status: string; error: string | null };
 
@@ -201,6 +201,11 @@ function ListInner() {
   const pending = reqs.filter((request) => request.status === "pending");
   const failed = reqs.filter((request) => request.status === "failed");
   const close = () => router.replace("/online-pulse/projects");
+  const repValue = (project: PulseProjectSummary) => {
+    const value = project.interestCalculation?.value ?? project.ratioToBaseline.value;
+    return value == null ? undefined : value.toLocaleString("ko-KR", { maximumFractionDigits: 2 });
+  };
+  const noData = projects.filter((project) => project.status !== "종료" && repValue(project) === undefined);
 
   return (
     <>
@@ -217,11 +222,45 @@ function ListInner() {
             <input id="search" className="field" type="search" placeholder="이름으로 찾기" value={query} onChange={(event) => setQuery(event.target.value)} />
             <span className="row"><Badge tone="good">프로젝트 {projects.length}개{baselineWords.length ? ` · 기준어 ${baselineWords.length}개` : ""}</Badge><SampleBadge source={source} /></span>
           </div>
-          <div className="grid pulse-two">
-            {rows.map((project) => <div key={project.id} data-project={project.name}><ProjectCard project={project} source={source} /></div>)}
-            {matchingWords.map((name) => <div key={name} data-project={name}><BaselineCard name={name} data={file?.baselineCards?.[name]} source={source} /></div>)}
-            {!search && !baselineWords.length ? <BaselineCard source={source} /> : null}
-          </div>
+          {noData.length ? (
+            <div className="upcoming between">
+              <span className="row"><strong>공개 전 자료가 부족합니다.</strong> <span>{noData.map((project) => project.name).join(" · ")}</span></span>
+            </div>
+          ) : null}
+          <section className="card stack">
+            <table className="table">
+              <thead><tr><th>이름</th><th>오픈일</th><th>상태</th><th>대표 숫자</th><th /></tr></thead>
+              <tbody>
+                {rows.map((project) => {
+                  const value = repValue(project);
+                  const open = formatDate(project.openDate);
+                  return (
+                    <tr key={project.id} data-project={project.name}>
+                      <td><Link className="text-link" href={projectHref(project.id)}><strong>{project.name}</strong></Link></td>
+                      <td>{open || <Missing />}</td>
+                      <td><Badge tone={project.status === "수집 중" ? "good" : ["곧 종료", "설정 오류"].includes(project.status) ? "warn" : undefined}>{project.status}</Badge></td>
+                      <td>{value ? <strong className="accent">{value}배</strong> : <span className="muted small">공개 전 자료 부족</span>}</td>
+                      <td><Link className="text-link" href={projectHref(project.id)}>보기</Link></td>
+                    </tr>
+                  );
+                })}
+                {matchingWords.map((name) => {
+                  const data = file?.baselineCards?.[name];
+                  return (
+                    <tr key={name} data-project={name}>
+                      <td><strong>{name}</strong></td>
+                      <td><span className="muted small">네이버 검색 관심 비교</span></td>
+                      <td><Badge>기준어</Badge></td>
+                      <td>{data?.value != null ? <strong className="accent">{data.value.toLocaleString("ko-KR", { maximumFractionDigits: 2 })}점</strong> : <span className="muted small">자료 없음</span>}</td>
+                      <td><Link className="text-link" href={"/online-pulse/compare?" + new URLSearchParams({ 기준어: name, 프로젝트: data?.projectId ?? "" })}>비교에서 보기</Link></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            {!search && !projects.length && !baselineWords.length ? <p className="muted">프로젝트가 없습니다.</p> : null}
+          </section>
+          <p className="muted small">값 종류: 올린 값 · 매일 쌓은 값 · 주간 표본</p>
           <p id="no-results" className="muted" hidden={!search || rows.length > 0 || matchingWords.length > 0}>입력한 이름과 일치하는 프로젝트나 기준어가 없습니다.</p>
         </>
       )}
