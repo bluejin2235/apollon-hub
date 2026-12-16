@@ -2,13 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Avatar } from "@/components/org/avatar";
-import { TeamHireFields } from "@/components/settings/team-hire-fields";
+import { Lock } from "lucide-react";
+import { JobTitleSelect } from "@/components/settings-v2/job-title-select";
 import { isActiveStaff, kstToday } from "@/lib/leave/staff-status";
 import {
   Field,
   Notice,
   ScreenTitle,
-  dangerBtn,
   ghostBtn,
   inputCls,
   primaryBtn,
@@ -137,7 +137,7 @@ function InviteDialog({ directory, onClose, onDone }: { directory: OrgDirectory;
             <input value={name} onChange={(e) => setName(e.target.value)} className={inputCls} maxLength={40} />
           </Field>
           <Field label="직책">
-            <input value={jobTitle} onChange={(e) => setJobTitle(e.target.value)} className={inputCls} maxLength={40} />
+            <JobTitleSelect value={jobTitle} stored={null} onChange={setJobTitle} />
           </Field>
           {orgReady ? (
             <Field label="파트 → 팀">
@@ -183,6 +183,17 @@ function InviteDialog({ directory, onClose, onDone }: { directory: OrgDirectory;
   );
 }
 
+function LockedLabel({ text, lock }: { text: string; lock: string }) {
+  return (
+    <span className="mb-1.5 flex items-center gap-2 text-xs font-semibold text-slate-700">
+      {text}
+      <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600">
+        <Lock size={10} aria-hidden /> {lock}
+      </span>
+    </span>
+  );
+}
+
 function DetailDialog({
   directory,
   member,
@@ -207,33 +218,71 @@ function DetailDialog({
   const [leader, setLeader] = useState(member.is_unit_leader);
   const [status, setStatus] = useState(member.status);
   const [leaveDate, setLeaveDate] = useState(hire?.leave_date ?? "");
+  const [hireDate, setHireDate] = useState(hire?.hire_date ?? "");
+  const [birth, setBirth] = useState(hire?.birth_date ?? "");
+  const [empNo, setEmpNo] = useState(hire?.employee_no ?? "");
+  const [hireMissing, setHireMissing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ tone: "ok" | "error" | "warn"; text: string } | null>(null);
   const [tempPassword, setTempPassword] = useState("");
 
-  const patch = async (body: Record<string, unknown>, okText: string) => {
-    setBusy(true);
+  const hireJson = async (method: "PUT" | "PATCH", body: Record<string, unknown>, failText: string): Promise<string | null> => {
+    const res = await fetch("/api/team/hire", {
+      method,
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ userId: member.id, ...body })
+    });
+    if (res.ok) return null;
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    return data.error ?? failText;
+  };
+
+  /** 한 번의 [저장]: 입사일 → 생년월일·사번 → 프로필(퇴사면 퇴사일까지). 입사일이 먼저 들어가야 퇴사 처리가 된다. */
+  const save = async () => {
     setMessage(null);
+    setHireMissing(false);
+    const savedHire = hire?.hire_date ?? "";
+    if (status === "퇴사" && !hireDate) {
+      setHireMissing(true);
+      setMessage({ tone: "error", text: "입사일을 먼저 넣어 주세요." });
+      return;
+    }
+    if (status === "퇴사" && member.status !== "퇴사" && !window.confirm(`${member.name} 님을 ${leaveDate}자로 퇴사 처리할까요? 더 이상 로그인할 수 없습니다.`)) return;
+    setBusy(true);
+    const done: string[] = [];
+    const stop = (text: string) => {
+      setBusy(false);
+      setMessage({ tone: "error", text: done.length ? `${done.join(" · ")}은(는) 저장했지만, ${text}` : text });
+      if (done.length) onSaved();
+    };
+    if (hireDate !== savedHire) {
+      if (!hireDate) return stop("입사일은 비울 수 없습니다.");
+      const failed = await hireJson("PUT", { hireDate }, "입사일을 저장하지 못했습니다.");
+      if (failed) return stop(failed);
+      done.push("입사일");
+    }
+    if (birth !== (hire?.birth_date ?? "") || empNo !== (hire?.employee_no ?? "")) {
+      const failed = await hireJson("PATCH", { birthDate: birth || null, employeeNo: empNo || null }, "생년월일·사번을 저장하지 못했습니다.");
+      if (failed) return stop(failed);
+      done.push("생년월일·사번");
+    }
+    const body: Record<string, unknown> = { name, job_title: jobTitle, phone, phone_public: phonePublic, role, status, is_unit_leader: leader };
+    if (directory.orgReady) body.org_unit_id = unitId || null;
+    if (status === "퇴사") body.leave_date = leaveDate;
     const res = await authedFetch(`/api/admin/members/${member.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body)
     });
-    setBusy(false);
     if (!res.ok) {
-      setMessage({ tone: "error", text: await readApiError(res, "저장에 실패했습니다.") });
-      return false;
+      const text = await readApiError(res, "저장에 실패했습니다.");
+      if (text.includes("입사일을 먼저")) setHireMissing(true);
+      return stop(text);
     }
-    setMessage({ tone: "ok", text: okText });
+    setBusy(false);
+    setMessage({ tone: "ok", text: status === "퇴사" && member.status !== "퇴사" ? "퇴사 처리했습니다." : "저장했습니다." });
     onSaved();
-    return true;
-  };
-
-  const save = () => {
-    const body: Record<string, unknown> = { name, job_title: jobTitle, phone, phone_public: phonePublic, role, status, is_unit_leader: leader };
-    if (directory.orgReady) body.org_unit_id = unitId || null;
-    if (status === "퇴사") body.leave_date = leaveDate;
-    void patch(body, "저장했습니다.");
   };
 
   const issue = async (action: "reset-password" | "resend-invite") => {
@@ -267,7 +316,7 @@ function DetailDialog({
             <input value={name} onChange={(e) => setName(e.target.value)} className={inputCls} maxLength={40} />
           </Field>
           <Field label="직책">
-            <input value={jobTitle} onChange={(e) => setJobTitle(e.target.value)} className={inputCls} maxLength={40} />
+            <JobTitleSelect value={jobTitle} stored={member.job_title} onChange={setJobTitle} />
           </Field>
           <Field label="휴대폰" hint="휴대폰 번호는 모두 공개가 기본입니다. 숨기는 것은 슈퍼관리자만 여기서 바꿉니다.">
             <input value={phone} onChange={(e) => setPhone(e.target.value)} className={inputCls} maxLength={20} inputMode="tel" />
@@ -297,12 +346,60 @@ function DetailDialog({
             <select value={status} onChange={(e) => setStatus(e.target.value as OrgMember["status"])} className={inputCls}>
               <option value="근무">근무</option>
               <option value="휴직">휴직</option>
-              <option value="퇴사">퇴사</option>
+              <option value="퇴사" disabled={member.id === selfId && member.status !== "퇴사"}>
+                퇴사
+              </option>
             </select>
           </Field>
           {status === "퇴사" && <Field label="퇴사일 (필수)">
             <input type="date" required value={leaveDate} onChange={(e) => setLeaveDate(e.target.value)} className={inputCls} />
           </Field>}
+
+          {/* 입사일·생년월일·사번 (연차대장과 같은 칸 leave_staff). 아래 [저장] 하나로 함께 저장 */}
+          <div className="space-y-3 border-t border-slate-100 pt-3">
+            <div>
+              <LockedLabel text="입사일" lock="대표만 수정" />
+              <input
+                type="date"
+                value={hireDate}
+                onChange={(e) => {
+                  setHireDate(e.target.value);
+                  setHireMissing(false);
+                }}
+                aria-label="입사일"
+                aria-invalid={hireMissing}
+                className={`${inputCls} ${hireMissing ? "border-rose-500 ring-2 ring-rose-200" : ""}`}
+              />
+              {hireMissing ? (
+                <p className="mt-1 text-xs font-semibold text-rose-700">입사일을 먼저 넣어 주세요</p>
+              ) : (
+                <p className="mt-1 text-xs text-slate-500">연차대장이 이 입사일로 올해 연차를 계산합니다.</p>
+              )}
+            </div>
+            <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+              <div>
+                <LockedLabel text="생년월일 (양력)" lock="본인·대표만" />
+                <input type="date" value={birth} onChange={(e) => setBirth(e.target.value)} aria-label="생년월일 (양력)" className={inputCls} />
+              </div>
+              <div>
+                <LockedLabel text="사번" lock="대표만 수정" />
+                <input value={empNo} maxLength={20} onChange={(e) => setEmpNo(e.target.value)} aria-label="사번" className={inputCls} />
+              </div>
+            </div>
+            <p className="text-xs text-slate-500">연차대장 달력에 생일(월·일)이 해마다 자동으로 표시되고, 생일 반차 규칙에 쓰입니다. 본인과 대표만 봅니다.</p>
+          </div>
+
+          <div className="space-y-2 border-t border-slate-100 pt-3">
+            <p className="text-xs font-semibold text-slate-700">계정 관리</p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <button type="button" className={ghostBtn} onClick={() => void issue("reset-password")} disabled={busy}>
+                비밀번호 초기화
+              </button>
+              <button type="button" className={ghostBtn} onClick={() => void issue("resend-invite")} disabled={busy}>
+                초대 다시 보내기
+              </button>
+            </div>
+          </div>
         </div>
 
         {message ? (
@@ -316,39 +413,14 @@ function DetailDialog({
           </div>
         ) : null}
 
-        <div className="mt-4 flex flex-wrap gap-2">
-          <button type="button" className={primaryBtn} onClick={save} disabled={busy || (status === "퇴사" && !leaveDate)}>
-            저장
-          </button>
-          <button type="button" className={ghostBtn} onClick={() => void issue("reset-password")} disabled={busy}>
-            비밀번호 초기화
-          </button>
-          <button type="button" className={ghostBtn} onClick={() => void issue("resend-invite")} disabled={busy}>
-            초대 다시 보내기
-          </button>
-          <button
-            type="button"
-            className={dangerBtn}
-            disabled={busy || member.status === "퇴사" || member.id === selfId}
-            onClick={() => {
-              setStatus("퇴사");
-              if (status === "퇴사" && leaveDate && window.confirm(`${member.name} 님을 ${leaveDate}자로 퇴사 처리할까요? 더 이상 로그인할 수 없습니다.`)) {
-                void patch({ status: "퇴사", leave_date: leaveDate }, "퇴사 처리했습니다.").then((ok) => {
-                  if (ok) onClose();
-                });
-              }
-            }}
-          >
-            퇴사 처리
-          </button>
-          <button type="button" className={`${ghostBtn} ml-auto`} onClick={onClose}>
+        <div className="mt-4 flex justify-end gap-2 border-t border-slate-100 pt-4">
+          <button type="button" className={ghostBtn} onClick={onClose}>
             닫기
           </button>
+          <button type="button" className={primaryBtn} onClick={() => void save()} disabled={busy || (status === "퇴사" && !leaveDate)}>
+            {busy ? "저장 중…" : "저장"}
+          </button>
         </div>
-        {/* 입사일·퇴사일·생년월일 (연차대장 13번과 같은 칸 leave_staff 를 씀) */}
-        {status !== "퇴사" && <div className="mt-4 border-t border-slate-100 pt-3">
-          <TeamHireFields userId={member.id} hire={hire} onSaved={onSaved} />
-        </div>}
       </div>
     </div>
   );

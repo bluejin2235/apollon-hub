@@ -11,6 +11,7 @@ import {
   makeTemporaryPassword,
   requireActor
 } from "@/lib/org/server";
+import { acceptableJobTitle } from "@/lib/org/job-titles";
 import type { OrgRole, OrgStatus } from "@/lib/org/types";
 
 export const dynamic = "force-dynamic";
@@ -92,6 +93,10 @@ export async function PATCH(request: NextRequest, ctx: Ctx) {
   if ("job_title" in body) {
     const title = cleanText(body.job_title, 40);
     if (title === "invalid") return jsonError("직책은 40자 이하로 입력해 주세요.", 400);
+    // 직책은 대표 · 이사 · 팀장 · 매니져 중에서 고른다. 지금 저장된 값 그대로(목록 밖 옛 값)는 받는다.
+    const storedTitle = await svc.from("profiles").select("job_title").eq("id", id).maybeSingle();
+    const stored = storedTitle.error ? null : ((storedTitle.data?.job_title as string | null | undefined) ?? null);
+    if (!acceptableJobTitle(title, stored)) return jsonError("직책은 대표 · 이사 · 팀장 · 매니져 중에서 골라 주세요.", 400);
     extUpdate.job_title = title;
     changed.push("직책");
   }
@@ -102,7 +107,8 @@ export async function PATCH(request: NextRequest, ctx: Ctx) {
 
   if (profileUpdate.status === "퇴사") {
     const staff = await svc.from("leave_staff").select("hire_date").eq("user_id", id).maybeSingle();
-    if (staff.error || !staff.data) return jsonError("퇴사일을 저장할 직원 정보를 확인해 주세요.", 409);
+    if (staff.error) return jsonError("직원 정보를 확인하지 못했습니다. 잠시 뒤 다시 시도해 주세요.", 503);
+    if (!staff.data || !staff.data.hire_date) return jsonError("입사일을 먼저 넣어 주세요.", 400);
     if (!validDepartureOrder(staff.data.hire_date, leaveDate)) return jsonError("퇴사일은 입사일 이후여야 합니다.", 400);
     if ("phone" in body || "phone_public" in body) {
       const phone = cleanPhone(body.phone);
@@ -113,7 +119,11 @@ export async function PATCH(request: NextRequest, ctx: Ctx) {
     const saved = await svc.rpc("leave_member_departure_apply", {
       p_id: id, p_leave_date: leaveDate, p_profile: { ...profileUpdate, ...extUpdate }
     });
-    if (saved.error || !saved.data) return jsonError("퇴사일과 프로필을 저장하지 못했습니다.", 409);
+    if (saved.error || !saved.data) {
+      const reason = saved.error?.message ?? "";
+      if (reason.includes("입사일")) return jsonError("입사일을 먼저 넣어 주세요. 입사일이 퇴사일보다 앞서야 합니다.", 400);
+      return jsonError("퇴사일과 프로필을 저장하지 못했습니다.", 409);
+    }
     changed.push("퇴사일");
   } else {
     // 부분 저장 금지: 쓰기 전에 휴대폰 값과 휴대폰 칸 준비 여부를 먼저 확인하고,

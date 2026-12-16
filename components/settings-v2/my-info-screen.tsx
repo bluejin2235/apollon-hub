@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Pencil } from "lucide-react";
 import { Avatar } from "@/components/org/avatar";
 import { Field, Notice, ScreenTitle, inputCls, primaryBtn } from "@/components/settings-v2/ui";
+import { JobTitleSelect } from "@/components/settings-v2/job-title-select";
 import { authedFetch, readApiError } from "@/lib/org/use-directory";
 import type { OrgMember, OrgUnit } from "@/lib/org/types";
 
@@ -129,7 +130,7 @@ export function MyInfoScreen() {
             <input value={name} onChange={(event) => setName(event.target.value)} className={inputCls} maxLength={40} />
           </Field>
           <Field label="직책">
-            <input value={jobTitle} onChange={(event) => setJobTitle(event.target.value)} className={inputCls} maxLength={40} />
+            <JobTitleSelect value={jobTitle} stored={data.me?.job_title} onChange={setJobTitle} />
           </Field>
           <Field label="소속">
             <input value={`${unitText(data.units, data.me)} (관리자만 변경)`} disabled className={inputCls} />
