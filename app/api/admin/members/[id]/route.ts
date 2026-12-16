@@ -12,6 +12,7 @@ import {
   requireActor
 } from "@/lib/org/server";
 import { acceptableJobTitle } from "@/lib/org/job-titles";
+import { computeIsLeader } from "@/lib/org/leader-server";
 import type { OrgRole, OrgStatus } from "@/lib/org/types";
 
 export const dynamic = "force-dynamic";
@@ -100,9 +101,16 @@ export async function PATCH(request: NextRequest, ctx: Ctx) {
     extUpdate.job_title = title;
     changed.push("직책");
   }
-  if ("is_unit_leader" in body) {
-    extUpdate.is_unit_leader = body.is_unit_leader === true;
-    changed.push("팀 리더");
+  // 리더는 직책이 곧 리더 (팀 소속+팀장=팀 리더, 파트 소속+이사·팀장=파트 리더). 체크 칸·화면이 보낸 값은 쓰지 않고 서버가 계산한다.
+  if ("job_title" in body || "org_unit_id" in body) {
+    const leader = await computeIsLeader(svc, id, {
+      title: "job_title" in body ? (extUpdate.job_title as string | null) : undefined,
+      unitId: "org_unit_id" in body ? (extUpdate.org_unit_id as string | null) : undefined
+    });
+    if (leader !== null) {
+      extUpdate.is_unit_leader = leader;
+      changed.push("리더");
+    }
   }
 
   if (profileUpdate.status === "퇴사") {

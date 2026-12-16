@@ -216,10 +216,10 @@ test("퇴사일을 직접 입력해야 하고 프로필과 퇴사일은 한 번�
       "@/lib/org/server": { requireActor: async () => ({ actor: { id: former }, svc: db }),
         STATUS_VALUES: ["퇴사"], logAdminChange: async () => {}, jsonError: (error, status) => Response.json({ error }, { status }) }
     });
-    const response = await route.PATCH({ json: async () => ({ status: "퇴사", leave_date: date, is_unit_leader: false }) }, { params: { id: current } });
+    const response = await route.PATCH({ json: async () => ({ status: "퇴사", leave_date: date }) }, { params: { id: current } });
     assert.equal(response.status, expected);
     if (!date?.trim()) assert.equal((await response.json()).error, "퇴사 처리에는 퇴사일이 필요합니다");
-    assert.deepEqual(writes, expected === 400 ? [] : [{ p_id: current, p_leave_date: date, p_profile: { status: "퇴사", is_unit_leader: false } }]);
+    assert.deepEqual(writes, expected === 400 ? [] : [{ p_id: current, p_leave_date: date, p_profile: { status: "퇴사" } }]);
   }
 });
 

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { acceptableJobTitle } from "@/lib/org/job-titles";
+import { computeIsLeader } from "@/lib/org/leader-server";
 import { cleanPhone, cleanText, jsonError, loadDirectory, requireActor } from "@/lib/org/server";
 
 export const dynamic = "force-dynamic";
@@ -39,7 +40,9 @@ export async function PUT(request: NextRequest) {
   if (base.error) return jsonError("이름 저장에 실패했습니다.", 500);
 
   const warnings: string[] = [];
-  const titleRes = await svc.from("profiles").update({ job_title: jobTitle }).eq("id", actor.id);
+  // 직책이 바뀌면 리더 여부도 직책으로 다시 계산한다 (직책이 곧 리더)
+  const leader = await computeIsLeader(svc, actor.id, { title: jobTitle });
+  const titleRes = await svc.from("profiles").update(leader === null ? { job_title: jobTitle } : { job_title: jobTitle, is_unit_leader: leader }).eq("id", actor.id);
   if (titleRes.error) warnings.push("직책 칸이 아직 준비되지 않아 직책은 저장하지 못했습니다.");
 
   const contactRes = await svc

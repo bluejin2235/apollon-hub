@@ -6,6 +6,7 @@ import { Suspense, useEffect, useState } from "react";
 import { Badge, formatDate, Missing, SampleBadge, Title, ValueLegend } from "@/components/online-pulse-ui/base";
 import { projectHref } from "@/components/online-pulse-ui/cards";
 import { pulseJson, usePulse } from "@/lib/online-pulse/client";
+import { useEscClose } from "@/lib/ui/use-esc-close";
 import { STATUS_ORDER, type PulseChannel, type PulseProjectSummary } from "@/lib/online-pulse/types";
 
 type ReqRow = { id: string; kind: string; project_id: string; status: string; error: string | null };
@@ -22,6 +23,7 @@ function Wizard({ onClose, onDone }: { onClose: () => void; onDone: () => void }
   const [emails, setEmails] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  useEscClose(onClose, !busy); // Esc 는 [닫기]와 같다 (저장 중에는 막음)
 
   const split = (s: string) => s.split(/[,\n]/).map((t) => t.trim()).filter(Boolean);
   const base = split(baseTags);

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Avatar } from "@/components/org/avatar";
 import { Lock } from "lucide-react";
+import { useEscClose } from "@/lib/ui/use-esc-close";
 import { JobTitleSelect } from "@/components/settings-v2/job-title-select";
 import { isActiveStaff, kstToday } from "@/lib/leave/staff-status";
 import {
@@ -90,6 +91,7 @@ function InviteDialog({ directory, onClose, onDone }: { directory: OrgDirectory;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [tempPassword, setTempPassword] = useState("");
+  useEscClose(onClose);
 
   const orgReady = directory.orgReady && options.length > 0;
 
@@ -215,7 +217,6 @@ function DetailDialog({
   const [phonePublic, setPhonePublic] = useState(member.phone_public || !member.phone);
   const [unitId, setUnitId] = useState(member.org_unit_id ?? "");
   const [role, setRole] = useState<OrgRole>(member.role);
-  const [leader, setLeader] = useState(member.is_unit_leader);
   const [status, setStatus] = useState(member.status);
   const [leaveDate, setLeaveDate] = useState(hire?.leave_date ?? "");
   const [hireDate, setHireDate] = useState(hire?.hire_date ?? "");
@@ -225,6 +226,13 @@ function DetailDialog({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ tone: "ok" | "error" | "warn"; text: string } | null>(null);
   const [tempPassword, setTempPassword] = useState("");
+  useEscClose(onClose);
+  // 「저장했습니다」 안내는 2~3초 보이고 사라진다 (오류는 그대로 둔다)
+  useEffect(() => {
+    if (message?.tone !== "ok") return;
+    const timer = window.setTimeout(() => setMessage(null), 3000);
+    return () => window.clearTimeout(timer);
+  }, [message]);
 
   const hireJson = async (method: "PUT" | "PATCH", body: Record<string, unknown>, failText: string): Promise<string | null> => {
     const res = await fetch("/api/team/hire", {
@@ -267,7 +275,7 @@ function DetailDialog({
       if (failed) return stop(failed);
       done.push("생년월일·사번");
     }
-    const body: Record<string, unknown> = { name, job_title: jobTitle, phone, phone_public: phonePublic, role, status, is_unit_leader: leader };
+    const body: Record<string, unknown> = { name, job_title: jobTitle, phone, phone_public: phonePublic, role, status };
     if (directory.orgReady) body.org_unit_id = unitId || null;
     if (status === "퇴사") body.leave_date = leaveDate;
     const res = await authedFetch(`/api/admin/members/${member.id}`, {
@@ -338,10 +346,6 @@ function DetailDialog({
           <Field label="역할">
             <RoleChips value={role} onChange={setRole} />
           </Field>
-          <label className="flex items-center gap-2 text-sm text-slate-800">
-            <input type="checkbox" checked={leader} onChange={(e) => setLeader(e.target.checked)} />
-            {directory.units.some((candidate) => candidate.id === unitId && candidate.parent_id === null) ? "파트 리더" : "팀 리더"}
-          </label>
           <Field label="상태">
             <select value={status} onChange={(e) => setStatus(e.target.value as OrgMember["status"])} className={inputCls}>
               <option value="근무">근무</option>
@@ -431,7 +435,10 @@ export function MembersScreen({ selfId }: { selfId: string | null }) {
   const { directory, loading, error, reload } = useOrgDirectory(true, { admin: true });
   const [keyword, setKeyword] = useState("");
   const [invite, setInvite] = useState(false);
-  const [detail, setDetail] = useState<OrgMember | null>(null);
+  const [detailId, setDetailId] = useState<string | null>(null);
+  // 저장 뒤 다시 불러온 새 값을 보여 주려고, 눌렀던 줄이 아니라 지금 목록에서 찾는다.
+  const detail = detailId ? (directory?.members.find((member) => member.id === detailId) ?? null) : null;
+  const setDetail = (member: OrgMember | null) => setDetailId(member?.id ?? null);
   const [employment, setEmployment] = useState<"재직" | "퇴사" | "전체">("재직");
   const [hires, setHires] = useState<HireRow[]>([]);
 
@@ -585,7 +592,7 @@ export function MembersScreen({ selfId }: { selfId: string | null }) {
             </div>
           ) : null}
 
-          {invite ? <InviteDialog directory={directory} onClose={() => setInvite(false)} onDone={() => void reload()} /> : null}
+          {invite ? <InviteDialog directory={directory} onClose={() => setInvite(false)} onDone={() => void reload({ keep: true })} /> : null}
           {detail ? (
             <DetailDialog
               key={detail.id}
@@ -594,7 +601,7 @@ export function MembersScreen({ selfId }: { selfId: string | null }) {
               selfId={selfId}
               hire={hires.find((row) => row.user_id === detail.id)}
               onClose={() => setDetail(null)}
-              onSaved={() => { void reload(); void loadHires(); }}
+              onSaved={() => { void reload({ keep: true }); void loadHires(); }}
             />
           ) : null}
         </>

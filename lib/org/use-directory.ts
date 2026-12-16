@@ -27,7 +27,8 @@ type DirectoryState = {
   directory: OrgDirectory | null;
   loading: boolean;
   error: string;
-  reload: () => Promise<void>;
+  /** keep: true 이면 기존 화면을 지우지 않고 새 값으로 바꿔 끼운다 (저장 뒤 열려 있는 창이 사라지지 않게) */
+  reload: (options?: { keep?: boolean }) => Promise<void>;
 };
 
 /** 조직도 · 구성원 자료. enabled 가 true 가 될 때 한 번 불러오고, reload 로 다시 부른다. */
@@ -39,11 +40,11 @@ export function useOrgDirectory(enabled: boolean, options: { admin?: boolean } =
 
   const latest = useRef(0);
 
-  const reload = useCallback(async () => {
+  const reload = useCallback(async (options?: { keep?: boolean }) => {
     const ticket = ++latest.current; // 늦게 도착한 옛 응답이 새 결과를 덮지 않게
     setLoading(true);
     setError("");
-    setDirectory(null); // 이전 결과(숨긴 번호 · 퇴사자)가 남아 보이지 않게
+    if (!options?.keep) setDirectory(null); // 이전 결과(숨긴 번호 · 퇴사자)가 남아 보이지 않게
     try {
       const res = await authedFetch(admin ? "/api/org/directory?admin=1" : "/api/org/directory");
       if (ticket !== latest.current) return;
