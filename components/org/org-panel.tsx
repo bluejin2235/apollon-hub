@@ -24,7 +24,7 @@ function Toggle({ open }: { open: boolean }) {
   );
 }
 
-function MemberRow({ member, onPick }: { member: OrgMember; onPick: (member: OrgMember) => void }) {
+function MemberRow({ member, onPick, leaderLabel = "팀 리더" }: { member: OrgMember; onPick: (member: OrgMember) => void; leaderLabel?: string }) {
   return (
     <button
       type="button"
@@ -36,7 +36,7 @@ function MemberRow({ member, onPick }: { member: OrgMember; onPick: (member: Org
         <span className="font-semibold">{member.name}</span>
         {member.job_title ? <span className="ml-1 text-slate-600">{member.job_title}</span> : null}
         {member.is_unit_leader ? (
-          <span className="ml-2 rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-semibold text-violet-800">팀 리더</span>
+          <span className="ml-2 rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-semibold text-violet-800">{leaderLabel}</span>
         ) : null}
       </span>
     </button>
@@ -151,7 +151,7 @@ export function OrgPanel({ open, onClose, directory, loading, error, viewerId }:
                 {partOpen ? (
                   <div className="ml-4">
                     {partMembers.map((member) => (
-                      <MemberRow key={member.id} member={member} onPick={setPicked} />
+                      <MemberRow key={member.id} member={member} onPick={setPicked} leaderLabel="파트 리더" />
                     ))}
                     {visibleTeams.map(({ team, members }) => {
                       const teamOpen = searching || Boolean(openTeams[team.id]);

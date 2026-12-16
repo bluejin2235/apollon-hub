@@ -26,7 +26,7 @@ export function unitOptions(units: OrgUnit[]): Array<{ id: string; label: string
   const out: Array<{ id: string; label: string }> = [];
   for (const part of parts) {
     const teams = units.filter((unit) => unit.parent_id === part.id).sort((a, b) => a.sort - b.sort);
-    if (teams.length === 0) out.push({ id: part.id, label: part.name });
+    out.push({ id: part.id, label: part.name });
     for (const team of teams) out.push({ id: team.id, label: `${part.name} ▸ ${team.name}` });
   }
   return out;
@@ -291,7 +291,7 @@ function DetailDialog({
           </Field>
           <label className="flex items-center gap-2 text-sm text-slate-800">
             <input type="checkbox" checked={leader} onChange={(e) => setLeader(e.target.checked)} />
-            팀 리더
+            {directory.units.some((candidate) => candidate.id === unitId && candidate.parent_id === null) ? "파트 리더" : "팀 리더"}
           </label>
           <Field label="상태">
             <select value={status} onChange={(e) => setStatus(e.target.value as OrgMember["status"])} className={inputCls}>
