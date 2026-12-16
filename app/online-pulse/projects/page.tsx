@@ -211,7 +211,7 @@ function ListInner() {
     <>
       <ValueLegend />
       <Title title="프로젝트 목록" description="프로젝트와 비교 기준어의 최근 검색 관심을 확인합니다."
-        action={role === "admin" && !wizard ? <Link className="btn alt" href="/online-pulse/projects?new=1">+ 새 프로젝트</Link> : undefined} />
+        action={role === "admin" && !wizard && source === "live" ? <Link className="btn alt" href="/online-pulse/projects?new=1">+ 새 프로젝트</Link> : undefined} />
       {wizard ? <Wizard onClose={close} onDone={() => { close(); reload(); }} /> : null}
       {pending.length ? <p className="upcoming" role="status">반영 대기 {pending.length}건 · 다음 수집 때 반영합니다.</p> : null}
       {failed.length ? <p className="upcoming" role="alert">반영 실패 {failed.length}건 · 관리에서 요청 상태를 확인해 주세요.</p> : null}

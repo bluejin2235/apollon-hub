@@ -18,11 +18,14 @@ function Settings({ detail }: { detail: Detail }) {
     <Title title="프로젝트 설정" description={<>{project.name} 프로젝트의 수집 기간과 태그를 확인합니다. <SampleBadge source={source} /></>}
       action={<Link className="btn alt" href={root}>프로젝트 보기</Link>} />
     <div className="grid pulse-two">
-      <section className="card stack"><h2>기본 정보</h2>
-        <label className="stack"><strong>프로젝트 이름</strong><input className="field" value={project.name} readOnly /></label>
-        <label className="stack"><strong>오픈일</strong><input className="field" value={formatDate(project.openDate)} readOnly />{!formatDate(project.openDate) && <span><Missing /></span>}</label>
-        <label className="stack"><strong>수집 종료일</strong><input className="field" value={formatDate(project.collectEnd) || "종료일 없음"} readOnly /></label>
-        <dl className="facts"><div><dt>측정 방법</dt><dd>{methodVersion(project.monthlyReport?.version) ?? <Missing />}</dd></div><div><dt>담당자</dt><dd>{project.admins.join(", ") || <Missing />}</dd></div></dl>
+      <section className="card stack"><div className="between"><h2>기본 정보</h2><Badge>읽기 전용</Badge></div>
+        <dl className="facts">
+          <div><dt>프로젝트 이름</dt><dd>{project.name}</dd></div>
+          <div><dt>오픈일</dt><dd>{formatDate(project.openDate) || <Missing />}</dd></div>
+          <div><dt>수집 종료일</dt><dd>{formatDate(project.collectEnd) || "종료일 없음"}</dd></div>
+          <div><dt>측정 방법</dt><dd>{methodVersion(project.monthlyReport?.version) ?? <Missing />}</dd></div>
+          <div><dt>담당자</dt><dd>{project.admins.join(", ") || <Missing />}</dd></div>
+        </dl>
         {editable && <Link className="text-link" href={root + "?" + new URLSearchParams({ 설정: "1" }) + "#project-settings"}>종료일 변경 요청</Link>}
       </section>
       <section className="card stack"><div className="between"><h2>수집 태그</h2>{editable && <Link className="text-link" href={root + "/tags/new"}>태그 추가</Link>}</div>

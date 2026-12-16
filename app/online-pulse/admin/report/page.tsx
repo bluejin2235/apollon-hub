@@ -68,9 +68,10 @@ function Report({ detail, selector }: { detail: Detail; selector: React.ReactNod
     }
   }
   const ratio = calculation.value;
-  return <div className="grid pulse-report">
-    <section className="card stack"><h2>리포트 선택</h2>
-      <form className="stack" id="report-selection">
+  return <div className="stack">
+    <section className="card stack"><div className="between"><h2>리포트 선택</h2>
+      <button className="btn" type="button" disabled={exporting} onClick={() => void download()}>{exporting ? "이미지 만드는 중" : "이미지로 저장"}</button></div>
+      <form className="grid columns" id="report-selection">
         {selector}
         <label className="stack"><strong>태그</strong><select className="field" value={tag} onChange={(event) => { setTag(event.target.value); setSelectedEnd(""); }}>
           <option value="">전체</option>{tags.map((tag) => <option key={tag} value={tag}>#{tag}</option>)}
@@ -79,18 +80,18 @@ function Report({ detail, selector }: { detail: Detail; selector: React.ReactNod
           {!dates.length && <option value="" />}{dates.map((date) => <option key={date} value={date}>{formatDate(weekEnding(date)[0])} ~ {formatDate(date)}</option>)}
         </select>{!dates.length && <span><Missing /></span>}</label>
       </form>
-      <dl className="facts"><div><dt>측정 방법</dt><dd>{version ?? <Missing />}</dd></div><div><dt>기준 기간</dt><dd>첫 공개 전 12주</dd></div></dl>
-      <Link className="text-link" href={projectPath(project.id) + "/summary" + (summary.size ? "?" + summary : "")}>태그 요약 보기</Link>
-      <button className="btn" type="button" disabled={exporting} onClick={() => void download()}>{exporting ? "이미지 만드는 중" : "이미지로 저장"}</button>
+      <p className="muted small">측정 방법 {version ?? <Missing />} · 기준 기간 첫 공개 전 12주 · <Link className="text-link" href={projectPath(project.id) + "/summary" + (summary.size ? "?" + summary : "")}>태그 요약 보기</Link></p>
       {exportError && <p role="alert">{exportError}</p>}
     </section>
     <article className="mail" ref={preview}><div className="mailhead between"><div><h2>{project.name} 주간 리포트</h2>
       <p className="muted">{period || <Missing />}</p><p className="muted">태그 {tag ? "#" + tag : "전체"}</p><p>측정 방법 · {version ?? <Missing />}</p></div>
       <div className="row"><Badge tone="tint">미리보기</Badge><SampleBadge source={source} /></div>
     </div>
-      <div className="stack" id="report-values" hidden={waiting}><div><strong>선택 7일 검색 관심 배수 {formatValue(ratio, "배")}</strong>
-        <p className="muted">{selectedInterestExplanation(calculation)}</p>
-        <p>네이버 블로그 7일 일별 결과 합계 {formatValue(totals.reviews.value, "건")} · {totals.reviews.count}일 집계 · 같은 글이 여러 날에 잡힐 수 있습니다.</p></div>
+      <div className="stack" id="report-values" hidden={waiting}><div className="stack"><div className="grid pulse-two">
+        <div className="stack"><span className="muted small">선택 7일 검색 관심 배수</span><strong className="big accent num">{formatValue(ratio, "배")}</strong></div>
+        <div className="stack"><span className="muted small">네이버 블로그 7일 일별 결과 합계</span><strong className="big accent num">{formatValue(totals.reviews.value, "건")}</strong></div></div>
+        <p className="muted small">{selectedInterestExplanation(calculation)}</p>
+        <p className="muted small">{totals.reviews.count}일 집계 · 같은 글이 여러 날에 잡힐 수 있습니다.</p></div>
         <div className="channel-list">{channels.map(({ id, label, unit, kind, aggregate, points }) => {
           const values = days.map((date) => points.get(date));
           const value = aggregate === "likes" ? totals.likes.value : aggregate === "latest" ? latestPeriodPoint(points, days).value : aggregate(values);

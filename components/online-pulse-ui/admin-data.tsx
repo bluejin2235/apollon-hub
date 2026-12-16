@@ -25,7 +25,7 @@ export function AdminData({ children }: { children: (data?: AdminSnapshot) => Re
       .catch(() => { if (!controller.signal.aborted) setResult({}); });
     return () => controller.abort();
   }, []);
-  if (!result) return <p role="status">불러오는 중</p>;
+  if (!result) return <section className="card" role="status" aria-busy="true"><p className="muted">불러오는 중</p></section>;
   return <>
     {result.data?.source === "sample" && <div className="pulse-wrap"><SampleBadge source="sample" /></div>}
     {!result.data && <p role="status">관리 자료를 불러오지 못했습니다. <Missing /></p>}

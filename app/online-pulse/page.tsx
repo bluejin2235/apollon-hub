@@ -22,7 +22,17 @@ export default function OnlinePulseHome() {
   // 대표 프로젝트: 수집 중 → 아니면 대표 숫자가 있는 첫 프로젝트
   const hero = running.find((project) => ratioValue(project) != null) ?? projects.find((project) => ratioValue(project) != null) ?? running[0] ?? projects[0];
   const heroValue = hero ? ratioText(ratioValue(hero)) : undefined;
-  const ending = projects.filter(({ status, daysLeft }) => status !== "종료" && status !== "참고" && daysLeft != null && daysLeft >= 0 && daysLeft <= 14);
+  // 남은 일수는 종료일과 한국 기준 오늘로 다시 계산한다 (수집 당시 값을 믿지 않음). 종료일이 없거나 이미 지났으면 제외.
+  const kstToday = Date.parse(new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10) + "T00:00:00Z");
+  const leftDays = (project: PulseProjectSummary) => {
+    const end = project.collectEnd ? Date.parse(project.collectEnd.slice(0, 10) + "T00:00:00Z") : NaN;
+    return Number.isNaN(end) ? null : Math.round((end - kstToday) / 86400000);
+  };
+  const ending = projects
+    .filter((project) => project.status !== "종료" && project.status !== "참고")
+    .map((project) => ({ project, left: leftDays(project) }))
+    .filter(({ left }) => left !== null && left >= 0 && left <= 14);
+  const editable = new Set(file?.editableProjectIds ?? []);
 
   return (
     <>
@@ -56,11 +66,11 @@ export default function OnlinePulseHome() {
             <div className="stack">
               <section className="card stack">
                 <h2>수집 종료 임박</h2>
-                {ending.length ? ending.map((project) => (
+                {ending.length ? ending.map(({ project, left }) => (
                   <div className="stack" key={project.id}>
-                    <div className="between"><span>{project.name}</span><strong>종료 {project.daysLeft}일 전</strong></div>
+                    <div className="between"><span>{project.name}</span><strong>{left === 0 ? "오늘 종료" : `종료 ${left}일 전`}</strong></div>
                     <div className="actions">
-                      <Link className="btn" href={projectHref(project.id) + "?설정=1"}>연장하기</Link>
+                      {editable.has(project.id) ? <Link className="btn" href={projectHref(project.id) + "?설정=1"}>연장하기</Link> : null}
                       {role === "admin" ? <Link className="btn alt" href="/online-pulse/admin/alerts">알림 설정</Link> : null}
                     </div>
                   </div>
@@ -68,11 +78,11 @@ export default function OnlinePulseHome() {
               </section>
               <section className="card stack">
                 <h2>가장 뜨거운 게시물</h2>
-                <div className="details"><strong>아직 없습니다</strong><p className="muted small">유튜브 자료가 들어오면 여기 나옵니다.</p></div>
+                <div className="details"><strong>판정 자료 없음</strong><p className="muted small">유튜브 게시물 자료를 아직 홈에서 읽지 못합니다. 프로젝트 상세에서 확인하세요.</p></div>
               </section>
               <section className="card stack">
                 <h2>급상승 · 네이버 검색 관심</h2>
-                <p className="muted">급상승한 프로젝트가 없습니다. 전날 대비 2배 이상이면 여기와 회사 메일로 알립니다.</p>
+                <p className="muted">판정 자료 없음 — 급상승 판정은 수집기의 급상승 알림이 들어올 때 표시됩니다. 전날 대비 2배 이상이면 회사 메일로 알립니다.</p>
               </section>
             </div>
           </div>

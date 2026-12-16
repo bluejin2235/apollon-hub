@@ -37,12 +37,17 @@ function PeopleOverview({ data }: { data: PulseSettings }) {
   const { file } = usePulse();
   const names = new Map(data.people.map(({ id, name }) => [id, name]));
   return <section className="card stack"><h2>역할과 프로젝트 배정 현황</h2>
-    <dl className="facts"><div><dt>관리자</dt><dd>{data.admins.join(", ") || <Missing />}</dd></div>
-      {(["editor", "viewer"] as const).map((role) => {
-        const ids = [...new Set(data.assignments?.filter((row) => row.role === role).map((row) => row.profile_id))];
-        return <div key={role}><dt>{role === "editor" ? "편집자" : "열람자"}</dt>
-          <dd>{data.assignments ? ids.length ? ids.map((id) => names.get(id) ?? "이름 미확인").join(", ") : "배정 없음" : <Missing />}</dd></div>;
-      })}</dl>
+    <table className="table">
+      <thead><tr><th>역할</th><th>사람</th></tr></thead>
+      <tbody>
+        <tr><td><strong>관리자</strong></td><td>{data.admins.join(", ") || <Missing />}</td></tr>
+        {(["editor", "viewer"] as const).map((role) => {
+          const ids = [...new Set(data.assignments?.filter((row) => row.role === role).map((row) => row.profile_id))];
+          return <tr key={role}><td><strong>{role === "editor" ? "편집자" : "열람자"}</strong></td>
+            <td>{data.assignments ? ids.length ? ids.map((id) => names.get(id) ?? "이름 미확인").join(", ") : <span className="muted">배정 없음</span> : <span className="muted">—</span>}</td></tr>;
+        })}
+      </tbody>
+    </table>
     {data.inviteStatusesUnavailable && <p role="status">초대 후 첫 로그인 상태를 불러오지 못했습니다.</p>}
     {!!data.invitedPeople?.length && <div className="details stack"><h3>허브 초대 상태</h3>
       {data.invitedPeople.map(({ id, name, status }) => <div className="between" key={id}>
@@ -96,7 +101,7 @@ function SettingsForm({ mode, data, reload }: { mode: Mode; data: PulseSettings;
     }
   }
   return <form className="stack" onSubmit={save}>
-    {!ready && <p role="status"><Badge tone="warn">저장 준비 후 켜짐</Badge> 설정을 저장할 표가 아직 준비되지 않았습니다.</p>}
+    {!ready && <p className="upcoming" role="status"><Badge tone="warn">저장 준비 중</Badge> 설정을 저장할 표가 아직 준비되지 않았습니다. 준비된 뒤 켜집니다.</p>}
     {ready && !projectId && <p>수집기에서 등록한 프로젝트가 아직 없습니다.</p>}
     {ready && !isAlert && !people.length && <p>{mode === "role" ? "먼저 사람 화면에서 프로젝트에 배정해 주세요." : "배정할 허브 구성원이 없습니다."}</p>}
     <fieldset disabled={!ready || busy}>
