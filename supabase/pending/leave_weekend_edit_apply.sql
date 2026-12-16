@@ -9,7 +9,7 @@ declare
   columns_sql text;
   saved uuid;
   allowed text[] := array['project_id','project','work_on','hours','recognized_hours',
-    'refresh_days','work_note','valid_from','updated_at'];
+    'refresh_days','work_note','reason','valid_from','updated_at'];
 begin
   if p_table = 'leave_weekend_work' then
     allowed := allowed || array['work_place','expires_on'];
