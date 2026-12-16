@@ -22,7 +22,6 @@ export async function PUT(request: NextRequest) {
     name?: unknown;
     job_title?: unknown;
     phone?: unknown;
-    phone_public?: unknown;
   };
 
   const name = cleanText(body.name, 40);
@@ -31,7 +30,6 @@ export async function PUT(request: NextRequest) {
   if (jobTitle === "invalid") return jsonError("직책은 40자 이하로 입력해 주세요.", 400);
   const phone = cleanPhone(body.phone);
   if (phone === "invalid") return jsonError("휴대폰 번호는 숫자와 하이픈만, 20자 이하로 입력해 주세요.", 400);
-  const phonePublic = body.phone_public === true;
 
   const base = await svc.from("profiles").update({ name }).eq("id", actor.id);
   if (base.error) return jsonError("이름 저장에 실패했습니다.", 500);
@@ -42,7 +40,8 @@ export async function PUT(request: NextRequest) {
 
   const contactRes = await svc
     .from("profile_contacts")
-    .upsert({ user_id: actor.id, phone, phone_public: phone ? phonePublic : false, updated_at: new Date().toISOString() });
+    // 모든 직원의 휴대폰 번호는 공개 (2026-12-16 블루진). 숨기는 것은 슈퍼관리자가 구성원 관리에서만
+    .upsert({ user_id: actor.id, phone, phone_public: Boolean(phone), updated_at: new Date().toISOString() });
   if (contactRes.error) warnings.push("휴대폰 칸이 아직 준비되지 않아 휴대폰은 저장하지 못했습니다.");
 
   return NextResponse.json({ ok: true, warnings });

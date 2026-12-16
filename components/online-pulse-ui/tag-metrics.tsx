@@ -323,7 +323,7 @@ function Metrics({ detail, screen, query }: { detail: Detail; screen: Screen; qu
               <section className="card stack"><h2>가장 뜨거운 게시물</h2>{(() => {
                 const top = [...(project.hotPosts ?? [])].filter(({ views }) => typeof views === "number").sort((a, b) => (b.views ?? 0) - (a.views ?? 0))[0];
                 return top
-                  ? <div className="details"><strong>{top.url ? <a className="text-link" href={top.url} target="_blank" rel="noreferrer">유튜브 영상 {top.videoId}</a> : "유튜브 영상 " + top.videoId}</strong><p className="muted small">조회 {number(top.views ?? 0)}회{top.publishedAt ? " · 올린 날 " + formatDate(top.publishedAt) : ""}</p></div>
+                  ? <div className="details"><strong>{top.url && /^https:\/\//i.test(top.url) ? <a className="text-link" href={top.url} target="_blank" rel="noreferrer">유튜브 영상 {top.videoId}</a> : "유튜브 영상 " + top.videoId}</strong><p className="muted small">조회 {number(top.views ?? 0)}회{top.publishedAt ? " · 올린 날 " + formatDate(top.publishedAt) : ""}</p></div>
                   : <EmptyBox title="판정 자료 없음">이 프로젝트의 게시물 자료가 아직 들어오지 않았습니다.</EmptyBox>;
               })()}</section>
             </div>

@@ -201,6 +201,7 @@ function DetailDialog({
   const [name, setName] = useState(member.name);
   const [jobTitle, setJobTitle] = useState(member.job_title ?? "");
   const [phone, setPhone] = useState(member.phone ?? "");
+  const [phonePublic, setPhonePublic] = useState(member.phone_public || !member.phone);
   const [unitId, setUnitId] = useState(member.org_unit_id ?? "");
   const [role, setRole] = useState<OrgRole>(member.role);
   const [leader, setLeader] = useState(member.is_unit_leader);
@@ -229,7 +230,7 @@ function DetailDialog({
   };
 
   const save = () => {
-    const body: Record<string, unknown> = { name, job_title: jobTitle, phone, role, status, is_unit_leader: leader };
+    const body: Record<string, unknown> = { name, job_title: jobTitle, phone, phone_public: phonePublic, role, status, is_unit_leader: leader };
     if (directory.orgReady) body.org_unit_id = unitId || null;
     if (status === "퇴사") body.leave_date = leaveDate;
     void patch(body, "저장했습니다.");
@@ -268,8 +269,12 @@ function DetailDialog({
           <Field label="직책">
             <input value={jobTitle} onChange={(e) => setJobTitle(e.target.value)} className={inputCls} maxLength={40} />
           </Field>
-          <Field label="휴대폰" hint={member.phone_public ? "본인이 공개로 설정함" : "본인이 비공개로 설정함 (관리자에게만 보임)"}>
+          <Field label="휴대폰" hint="휴대폰 번호는 모두 공개가 기본입니다. 숨기는 것은 슈퍼관리자만 여기서 바꿉니다.">
             <input value={phone} onChange={(e) => setPhone(e.target.value)} className={inputCls} maxLength={20} inputMode="tel" />
+            <label className="mt-1.5 flex items-center gap-2 text-xs text-slate-700">
+              <input type="checkbox" checked={phonePublic} onChange={(e) => setPhonePublic(e.target.checked)} />
+              프로필 카드 · 조직도에 공개
+            </label>
           </Field>
           <Field label="소속 (파트 → 팀)" hint={directory.orgReady ? undefined : "조직도 표가 준비되면 바꿀 수 있습니다."}>
             <select value={unitId} onChange={(e) => setUnitId(e.target.value)} disabled={!directory.orgReady} className={inputCls}>

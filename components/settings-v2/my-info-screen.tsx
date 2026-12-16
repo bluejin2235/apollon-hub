@@ -24,7 +24,6 @@ export function MyInfoScreen() {
   const [name, setName] = useState("");
   const [jobTitle, setJobTitle] = useState("");
   const [phone, setPhone] = useState("");
-  const [phonePublic, setPhonePublic] = useState(false);
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ tone: "ok" | "error" | "warn"; text: string } | null>(null);
@@ -42,7 +41,6 @@ export function MyInfoScreen() {
         setName(json.me.name);
         setJobTitle(json.me.job_title ?? "");
         setPhone(json.me.phone ?? "");
-        setPhonePublic(json.me.phone_public);
         setPhotoUrl(json.me.photo_url);
       }
     })();
@@ -54,7 +52,7 @@ export function MyInfoScreen() {
     const res = await authedFetch("/api/me/profile", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, job_title: jobTitle, phone, phone_public: phonePublic })
+      body: JSON.stringify({ name, job_title: jobTitle, phone })
     });
     setBusy(false);
     if (!res.ok) {
@@ -148,29 +146,7 @@ export function MyInfoScreen() {
           </Field>
         </div>
 
-        <fieldset className="mt-5">
-          <legend className="mb-1.5 text-xs font-semibold text-slate-700">휴대폰 번호 공개</legend>
-          <div className="flex gap-2">
-            {[
-              { value: false, label: "비공개 (기본)" },
-              { value: true, label: "공개" }
-            ].map((option) => (
-              <button
-                key={String(option.value)}
-                type="button"
-                onClick={() => setPhonePublic(option.value)}
-                aria-pressed={phonePublic === option.value}
-                disabled={option.value && !phone.trim()}
-                className={`rounded-lg px-3 py-1.5 text-sm font-medium disabled:opacity-40 ${
-                  phonePublic === option.value ? "bg-violet-100 text-violet-800" : "bg-slate-100 text-slate-700"
-                }`}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
-          <p className="mt-1.5 text-xs text-slate-500">공개를 켜야 프로필 카드 · 조직도 검색에 번호가 보입니다.</p>
-        </fieldset>
+        <p className="mt-5 text-xs text-slate-500">휴대폰 번호는 프로필 카드·조직도에 공개됩니다.</p>
 
         {message ? (
           <div className="mt-5">

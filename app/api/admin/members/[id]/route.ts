@@ -135,9 +135,9 @@ export async function PATCH(request: NextRequest, ctx: Ctx) {
       }
     }
     if (wantsPhone) {
-      // 공개 여부는 본인 설정이다. 관리자가 번호만 고칠 때는 그대로 두고, 번호를 비우면 공개도 끈다.
+      // 휴대폰 번호는 모두 공개가 기본이다 (2026-12-16 블루진). 슈퍼관리자가 phone_public:false 를 보낼 때만 숨기고, 번호를 비우면 공개도 끈다.
       const contact: Record<string, unknown> = { user_id: id, phone, updated_at: new Date().toISOString() };
-      if (!phone) contact.phone_public = false;
+      contact.phone_public = Boolean(phone) && body.phone_public !== false;
       const saved = await svc.from("profile_contacts").upsert(contact);
       if (saved.error) return jsonError("휴대폰을 저장하지 못했습니다. 다른 항목은 저장되었습니다.", 500);
       changed.push("휴대폰");
