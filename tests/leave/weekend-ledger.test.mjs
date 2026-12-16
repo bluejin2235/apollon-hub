@@ -43,11 +43,13 @@ test("휴일근무의 실제 날짜, 사용 순서, 숫자 범위와 직원 잠�
   assert.ok(edit.validateWeekend(values, true));
 });
 
-test("수정한 칸만 세고 시행일 전후 인정 시간과 수동 리프레시 차이를 알린다", () => {
+test("수정한 칸만 세고 12시간 이상 2.25일과 수동 리프레시 차이를 알린다", () => {
   const after = { ...values, projectId, place: "현장", note: "설치" };
   assert.deepEqual(edit.weekendChanges(values, after).map(c => c.key), ["projectId", "place", "note"]);
   assert.equal(edit.weekendChanges(values, values).length, 0);
-  assert.equal(edit.calculatedRefresh({ ...values, recognized: 13.5 }), 1.5);
+  assert.equal(edit.calculatedRefresh({ ...values, recognized: 13.5 }), 2.25);
+  assert.equal(edit.calculatedRefresh({ ...values, recognized: 12, date: "2026-10-05" }), 2.25);
+  assert.equal(calc.refreshExpiresOn("2026-10-05"), "2027-01-06");
   assert.equal(edit.calculatedRefresh({ ...values, recognized: 12, date: "2026-10-20" }), 2.25);
   assert.equal(edit.refreshWarning(values, { ...values, recognized: 4, refresh: 0.75 }), "");
   assert.match(edit.refreshWarning(values, { ...values, recognized: 4 }), /0.75.*1.50/);
@@ -182,8 +184,8 @@ test("부여 일수와 만료일이 비어 있으면 대장과 잔여 모두 인
   Object.assign(row, { hours: 5, refresh_days: null, expires_on: null });
   const entry = (await get()).rows[0];
   assert.equal(entry.refresh, 1.5);
-  assert.equal(entry.ends, "2027-01-05");
-  for (const [date, days] of [["2026-12-15", 1.5], ["2027-01-06", 0]]) {
+  assert.equal(entry.ends, "2027-01-06");
+  for (const [date, days] of [["2026-12-15", 1.5], ["2027-01-06", 1.5], ["2027-01-07", 0]]) {
     const balance = await ledger.loadLedger(admin, "직원", date);
     assert.equal(calc.summarizeLedger(balance, date.slice(0, 4)).refreshRemaining, days);
   }

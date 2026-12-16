@@ -111,7 +111,7 @@ export function RulesView() {
           ["4시간 미만", `${refreshDaysForHours(3, LEAVE_REFRESH_12H_FROM)}일`],
           ["4시간 이상 8시간 미만", `${refreshDaysForHours(4, LEAVE_REFRESH_12H_FROM)}일`],
           ["8시간 이상 12시간 미만", `${refreshDaysForHours(8, LEAVE_REFRESH_12H_FROM)}일`],
-          ["12시간 이상", <>{refreshDaysForHours(12, LEAVE_REFRESH_12H_FROM)}일<br /><span className="small muted">{LEAVE_REFRESH_12H_FROM} 근무부터</span></>],
+          ["12시간 이상", `${refreshDaysForHours(12, LEAVE_REFRESH_12H_FROM)}일`],
           ["사용 기한", "휴일 근무 다음 날부터 3개월"],
           ["소멸", "사용 기한이 지난 잔여분은 소멸"]
         ]} />

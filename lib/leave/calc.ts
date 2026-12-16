@@ -1,7 +1,6 @@
 // 연차대장 계산 (기준: D:\Dev\hub-leave\연차대장_기획.md 3절). 순수 함수 — DB·시간 의존 없음. 날짜는 모두 한국 날짜 "YYYY-MM-DD".
 // 단위는 0.5일. 부동소수 오차를 피하려고 안쪽 계산은 「0.25일 = 1칸」 정수(q)로 한다.
 
-import { LEAVE_REFRESH_12H_FROM } from "./rules";
 
 export type LotKind = "refresh" | "carryover" | "annual";
 
@@ -56,16 +55,19 @@ export function firstYearAllocation(hireDate: string, year: number): number | nu
 }
 
 /* ---------- 리프레시 지급 ---------- */
-/** 휴식 제외 근무시간 → 지급일수. 4시간 미만 0, 4시간 이상 0.75일, 8시간 이상 1.5일, 시행일 이후(당일 포함) 12시간 이상 2.25일 */
-export function refreshDaysForHours(hours: number, workOn: string): number {
-  if (hours >= 12 && workOn >= LEAVE_REFRESH_12H_FROM) return 2.25;
+/** 휴식 제외 근무시간 → 지급일수. 4시간 미만 0, 4시간 이상 0.75일, 8시간 이상 1.5일, 12시간 이상 2.25일(근무일과 무관) */
+// 두 번째 인자(근무일)는 예전 호출부 호환용이며 계산에 쓰지 않는다.
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+export function refreshDaysForHours(hours: number, _workOn?: string): number {
+  if (hours >= 12) return 2.25;
   if (hours >= 8) return 1.5;
   if (hours >= 4) return 0.75;
   return 0;
 }
-/** 사용은 휴일 근무 다음 날부터 가능하다. 사용 기한은 근무일로부터 달력상 3개월 뒤 같은 날이며, 그날이 없으면 그 달 말일이다. */
+/** 사용은 휴일 근무 다음 날부터 가능하다. 사용 시작은 근무 다음 날이고, 사용 기한은 시작일로부터 달력상 3개월 뒤 같은 날이며(10-05 근무 → 10-06 시작 → 2027-01-06), 그날이 없으면 그 달 말일이다. */
 export const refreshExpiresOn = (workDate: string): string => {
-  const y = +workDate.slice(0, 4), m = +workDate.slice(5, 7), d = +workDate.slice(8, 10);
+  const start = addDays(workDate, 1);
+  const y = +start.slice(0, 4), m = +start.slice(5, 7), d = +start.slice(8, 10);
   const idx = y * 12 + (m - 1) + 3;
   const ny = Math.floor(idx / 12), nm = (idx % 12) + 1;
   const last = new Date(Date.UTC(ny, nm, 0)).getUTCDate();
