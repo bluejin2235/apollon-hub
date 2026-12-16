@@ -5,6 +5,7 @@ import { Minus, Plus, Search, X } from "lucide-react";
 import { Avatar } from "@/components/org/avatar";
 import { ProfileCard } from "@/components/org/profile-card";
 import { buildOrgTree, memberMatches } from "@/lib/org/build-tree";
+import { leaderLabel } from "@/lib/org/leader";
 import { memberCountOfPart, type OrgDirectory, type OrgMember } from "@/lib/org/types";
 
 type Props = {
@@ -24,7 +25,7 @@ function Toggle({ open }: { open: boolean }) {
   );
 }
 
-function MemberRow({ member, onPick, leaderLabel = "팀 리더" }: { member: OrgMember; onPick: (member: OrgMember) => void; leaderLabel?: string }) {
+function MemberRow({ member, onPick, leader }: { member: OrgMember; onPick: (member: OrgMember) => void; leader: string | null }) {
   return (
     <button
       type="button"
@@ -35,8 +36,8 @@ function MemberRow({ member, onPick, leaderLabel = "팀 리더" }: { member: Org
       <span className="min-w-0 text-sm text-slate-900">
         <span className="font-semibold">{member.name}</span>
         {member.job_title ? <span className="ml-1 text-slate-600">{member.job_title}</span> : null}
-        {member.is_unit_leader ? (
-          <span className="ml-2 rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-semibold text-violet-800">{leaderLabel}</span>
+        {leader ? (
+          <span className="ml-2 rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-semibold text-violet-800">{leader}</span>
         ) : null}
       </span>
     </button>
@@ -151,7 +152,7 @@ export function OrgPanel({ open, onClose, directory, loading, error, viewerId }:
                 {partOpen ? (
                   <div className="ml-4">
                     {partMembers.map((member) => (
-                      <MemberRow key={member.id} member={member} onPick={setPicked} leaderLabel="파트 리더" />
+                      <MemberRow key={member.id} member={member} onPick={setPicked} leader={leaderLabel(member, directory?.units ?? [])} />
                     ))}
                     {visibleTeams.map(({ team, members }) => {
                       const teamOpen = searching || Boolean(openTeams[team.id]);
@@ -173,7 +174,7 @@ export function OrgPanel({ open, onClose, directory, loading, error, viewerId }:
                           {teamOpen ? (
                             <div className="ml-5">
                               {members.map((member) => (
-                                <MemberRow key={member.id} member={member} onPick={setPicked} />
+                                <MemberRow key={member.id} member={member} onPick={setPicked} leader={leaderLabel(member, directory?.units ?? [])} />
                               ))}
                             </div>
                           ) : null}

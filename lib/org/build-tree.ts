@@ -1,10 +1,14 @@
-import type { OrgDirectory, OrgMember, OrgPartNode, OrgTeamNode } from "@/lib/org/types";
+import { leaderLabel } from "./leader";
+import type { OrgDirectory, OrgMember, OrgPartNode, OrgTeamNode, OrgUnit } from "@/lib/org/types";
 
 const UNASSIGNED_PART_ID = "__unassigned__";
 
-function sortMembers(list: OrgMember[]): OrgMember[] {
+function sortMembers(list: OrgMember[], units: OrgUnit[] = []): OrgMember[] {
   return [...list].sort((a, b) => {
-    if (a.is_unit_leader !== b.is_unit_leader) return a.is_unit_leader ? -1 : 1;
+    // 리더는 직책이 곧 리더(lib/org/leader.ts): 저장된 체크 값이 아니라 직책·소속으로 계산한다.
+    const aLeader = leaderLabel(a, units) !== null;
+    const bLeader = leaderLabel(b, units) !== null;
+    if (aLeader !== bLeader) return aLeader ? -1 : 1;
     return a.name.localeCompare(b.name, "ko");
   });
 }
@@ -42,12 +46,12 @@ export function buildOrgTree(directory: Pick<OrgDirectory, "units" | "members" |
       .map<OrgTeamNode>((team) => ({
         id: team.id,
         name: team.name,
-        members: sortMembers(active.filter((member) => member.org_unit_id === team.id))
+        members: sortMembers(active.filter((member) => member.org_unit_id === team.id), directory.units)
       }));
     return {
       id: part.id,
       name: part.name,
-      members: sortMembers(active.filter((member) => member.org_unit_id === part.id)),
+      members: sortMembers(active.filter((member) => member.org_unit_id === part.id), directory.units),
       teams
     };
   });
