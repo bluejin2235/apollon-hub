@@ -10,12 +10,13 @@ export type OfficeLoad =
   | { status: "error" }
   | { status: "ok"; snapshot: OfficeSnapshot; receivedAt: number; first: boolean };
 
-const POLL_MS = 10000;
+const POLL_MS = 1500;
 
-/** 10초마다 방 상태를 읽는다. 화면이 숨겨져 있으면 쉰다. */
+/** 1.5초마다 방 상태를 읽는다. 화면이 숨겨져 있으면 쉬고, 내용이 안 바뀌었으면 다시 그리지 않는다. */
 export function useOfficeState(): OfficeLoad {
   const [load, setLoad] = useState<OfficeLoad>({ status: "loading" });
   const firstRef = useRef(true);
+  const lastBody = useRef<string>("");
 
   useEffect(() => {
     let stopped = false;
@@ -39,10 +40,15 @@ export function useOfficeState(): OfficeLoad {
         } else if (!res.ok) {
           setLoad((prev) => (prev.status === "ok" ? prev : { status: "error" }));
         } else {
-          const snapshot = (await res.json()) as OfficeSnapshot;
-          const first = firstRef.current;
-          firstRef.current = false;
-          setLoad({ status: "ok", snapshot, receivedAt: Date.now(), first });
+          const text = await res.text();
+          const snapshot = JSON.parse(text) as OfficeSnapshot;
+          const sig = JSON.stringify({ r: snapshot.rooms, l: snapshot.lastReportAt });
+          if (sig !== lastBody.current) {
+            lastBody.current = sig;
+            const first = firstRef.current;
+            firstRef.current = false;
+            setLoad({ status: "ok", snapshot, receivedAt: Date.now(), first });
+          }
         }
       } catch {
         setLoad((prev) => (prev.status === "ok" ? prev : { status: "error" }));

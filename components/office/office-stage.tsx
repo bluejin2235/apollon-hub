@@ -10,6 +10,7 @@ import type { OfficeRoom } from "@/lib/office/types";
 
 const WALK_MS = 1800;
 const MIN_SCALE_MOBILE = 0.45;
+const STALE_MS = 15000; // 마지막 수신이 15초 넘으면 「연결 끊김」
 
 type Flight = { id: number; from: Point; to: Point };
 
@@ -46,7 +47,7 @@ export function OfficeStage({ rooms, first, now, lastReportAt }: { rooms: Office
       const w = el.clientWidth;
       const narrow = w < 700;
       setMobile(narrow);
-      setScale(narrow ? MIN_SCALE_MOBILE : Math.min(1, w / STAGE_W));
+      setScale(narrow ? MIN_SCALE_MOBILE : Math.min(1, (w - 2) / STAGE_W));
     };
     fit();
     const ro = new ResizeObserver(fit);
@@ -111,7 +112,7 @@ export function OfficeStage({ rooms, first, now, lastReportAt }: { rooms: Office
   }, [bubbles.visible, places]);
 
   const activeRoom = active ? byId.get(active) ?? null : null;
-  const stale = lastReportAt ? now - Date.parse(lastReportAt) > 60000 : true;
+  const stale = lastReportAt ? now - Date.parse(lastReportAt) > STALE_MS : true;
   const activePoint = activeRoom ? places.get(activeRoom.room_id)?.point : undefined;
 
   const card = activeRoom ? (
@@ -127,7 +128,7 @@ export function OfficeStage({ rooms, first, now, lastReportAt }: { rooms: Office
   return (
     <div className="of-wrap" ref={wrapRef}>
       {stale ? <p className="of-banner" role="status">{lastReportAt ? "회사 PC 연결 끊김 — 마지막 보고 " + relativeTime(lastReportAt, now) : "아직 받은 보고가 없습니다."}</p> : null}
-      <div className="of-scroll" style={{ height: STAGE_H * scale + 16 }}>
+      <div className={"of-scroll" + (mobile ? "" : " of-scroll-fit")} style={{ height: STAGE_H * scale + (mobile ? 16 : 0) }}>
         <div style={{ position: "relative", width: STAGE_W * scale, height: STAGE_H * scale }}>
         <div className="of-stage" style={{ width: STAGE_W, height: STAGE_H, transform: `scale(${scale})` }} onClick={() => setActive(null)}>
           <img className="of-bg" src={BACKGROUND_SRC} alt="" width={STAGE_W} height={STAGE_H} draggable={false} />
