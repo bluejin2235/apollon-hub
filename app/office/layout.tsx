@@ -12,7 +12,7 @@ export default function OfficeLayout({ children }: { children: ReactNode }) {
   const { status, profile } = useRequirePortalSession();
   if (status === "checking") return <PortalAuthChecking />;
   return (
-    <div className="pt-14">
+    <div className="pt-14 of-bleed">
       <PortalHeader
         userInfoLine={profile ? formatPortalHeaderUserInfo(profile) : "- / - / -"}
         onLogout={() => void signOutAndRedirectToLogin()}

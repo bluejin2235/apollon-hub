@@ -1,5 +1,7 @@
 /* 허브 「사무실」 — 그림 조각이 오기 전 네모 자리표시. 클래스 접두어 of- */
-.of-page { max-width: 1920px; margin: 0 auto; padding: 16px 16px 40px; }
+.of-bleed { overflow-x: clip; }
+/* 포털 틀(최대 1280px) 밖으로 나와 화면 폭 전체를 쓴다 */
+.of-page { width: 100vw; max-width: 2200px; position: relative; left: 50%; transform: translateX(-50%); padding: 16px 16px 40px; box-sizing: border-box; }
 .of-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
 .of-top h1 { font-size: 20px; font-weight: 700; margin: 0; }
 .of-top small { color: #64748b; font-size: 13px; }
