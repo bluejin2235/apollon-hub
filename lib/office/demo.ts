@@ -3,6 +3,7 @@ import type { OfficeBubble, OfficeRoom, OfficeState } from "@/lib/office/types";
 /**
  * 시험 · 디자인 확인용 가짜 방 목록 (주소 뒤에 ?demo=1, 대표 계정만). 서버에는 아무것도 저장하지 않는다.
  * 조직 구성은 2026-12-17 org.md · 자리 배치표 기준. 실제 값은 회사 PC 프로그램이 올린다.
+ * tick 이 3씩 돌며 「같이 일함(회의실로 걸어감) → 총괄에 보고 → 흩어져 일함」 장면이 차례로 나온다.
  */
 const TEAMS: { team: string; kind?: OfficeRoom["kind"]; names: string[] }[] = [
   { team: "대표실", kind: "대표", names: ["대표실"] },
@@ -24,42 +25,46 @@ const TEAMS: { team: string; kind?: OfficeRoom["kind"]; names: string[] }[] = [
 ];
 
 const TASKS = ["설정 화면 수정", "시안 정리", "제안서 초안", "일정 확인", "검수 목록 작성", "자료 조사", "렌더 확인"];
-const STATES: OfficeState[] = ["일함", "일함", "일함", "쉼", "잠", "일함", "답 대기"];
-const BUBBLES: (OfficeBubble | null)[] = ["진행 중", "받음", "완료", null, "지시함", "막힘", "결정 대기", "진행 중"];
+const STATES: OfficeState[] = ["일함", "일함", "일함", "일함", "쉼", "일함", "잠", "일함"];
+const REPORT_KINDS: OfficeBubble[] = ["완료", "막힘", "결정 대기", "완료"];
 
-/** tick 이 바뀔 때마다 몇 방의 상태 · 말풍선 · 자리가 바뀐다 (걷기 · 말풍선 · 서류 날기 확인용). */
 export function demoRooms(tick: number, nowMs: number): OfficeRoom[] {
+  const scene = tick % 3; // 0: 같이 일함(회의) · 1: 총괄에 보고 · 2: 흩어져 일함
   const rooms: OfficeRoom[] = [];
   let n = 0;
   const general = "demo_general";
+  const meetIds: string[] = [];
   for (const group of TEAMS) {
     group.names.forEach((name, index) => {
       n += 1;
-      const phase = (n * 7 + tick * 3) % 17;
-      const state: OfficeState = group.kind ? "일함" : STATES[(n + tick) % STATES.length];
-      const reporting = !group.kind && phase === 0;
-      const meeting = !group.kind && phase === 1 && group.names.length > 2;
-      const bubbleKind = BUBBLES[(n + tick) % BUBBLES.length];
       const kind: OfficeRoom["kind"] = group.kind ?? (index === 0 ? "팀장" : "팀원");
-      const toId = bubbleKind === "지시함" ? `demo_${(n % 9) + 1}` : bubbleKind && ["완료", "막힘", "결정 대기"].includes(bubbleKind) ? general : null;
+      const id = group.kind === "총괄" ? general : `demo_${n}`;
+      let state: OfficeState = group.kind ? "일함" : STATES[(n * 3 + Math.floor(tick / 3)) % STATES.length];
+      if (scene === 0 && ((group.team === "22 플랫폼운영팀" && index < 3) || (group.team === "9. AX" && index < 2))) {
+        state = "일함";
+        meetIds.push(id);
+      }
+      const reporting = scene === 1 && !group.kind && n % 6 === 0 && state === "일함";
+      const bubble: OfficeBubble | null = reporting ? REPORT_KINDS[n % REPORT_KINDS.length] : state === "일함" ? "진행 중" : state === "잠" ? "잠" : null;
       rooms.push({
-        room_id: group.kind === "총괄" ? general : `demo_${n}`,
+        room_id: id,
         name,
         team: group.team,
         kind,
         role_line: kind === "팀장" ? `${group.team} 이끎` : "맡은 일을 처리",
         state,
-        place: reporting ? "총괄자리" : meeting ? "회의실" : null,
+        place: null,
         last_active_at: new Date(nowMs - ((n * 37 + tick * 11) % 120) * 60000).toISOString(),
-        bubble: bubbleKind,
-        bubble_at: bubbleKind ? new Date(nowMs - (n % 5) * 400).toISOString() : null,
-        bubble_to: toId,
+        bubble,
+        bubble_at: bubble ? new Date(nowMs - (reporting ? 300 : 60000)).toISOString() : null,
+        bubble_to: reporting ? general : null,
         task: state === "잠" ? null : TASKS[(n + tick) % TASKS.length],
         backlog: (n * 3 + tick) % 9 > 6 ? 7 : (n + tick) % 5,
-        peers: meeting ? [`demo_${n + 1}`, `demo_${n - 1}`] : [],
+        peers: [],
         sort_no: n
       });
     });
   }
+  if (meetIds.length > 1) for (const r of rooms) if (meetIds.includes(r.room_id)) r.peers = meetIds.filter((x) => x !== r.room_id);
   return rooms;
 }

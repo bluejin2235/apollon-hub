@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { OfficeStage } from "@/components/office/office-stage";
 import { useOfficeAccess, useOfficeState } from "@/lib/office/client";
 import { demoRooms } from "@/lib/office/demo";
@@ -23,6 +23,8 @@ export default function OfficePage() {
     return () => clearInterval(t);
   }, [wantsDemo, demoAllowed]);
 
+  const demoList = useMemo(() => demoRooms(tick, Date.now()), [tick]);
+
   if (load.status === "forbidden") return <main className="of-page"><p>이 화면을 볼 권한이 없습니다.</p></main>;
 
   const demo = wantsDemo && demoAllowed;
@@ -33,7 +35,7 @@ export default function OfficePage() {
         <small>방들이 일하는 모습 · 실시간(약 1.5초)</small>
       </div>
       <p className="of-legend">{LEGEND.map(([label, color]) => <span key={label} style={{ ["--c" as string]: color }}>{label}</span>)}</p>
-      {demo ? <OfficeStage rooms={demoRooms(tick, now)} first={tick === 0} now={now} lastReportAt={new Date(now).toISOString()} /> : (
+      {demo ? <OfficeStage rooms={demoList} first={tick === 0} now={now} lastReportAt={new Date(now).toISOString()} /> : (
         <>
           {load.status === "loading" ? <p role="status">불러오는 중</p> : null}
           {load.status === "error" ? <p role="alert">불러오지 못했습니다. 잠시 뒤 다시 열어 주세요.</p> : null}

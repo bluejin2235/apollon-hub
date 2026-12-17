@@ -157,15 +157,49 @@ test("받는 주소 토큰: 없거나 짧거나 틀리면 거절", async () => {
   }
 });
 
-test("그림 조각: 방마다 같은 사람이 나오고, 고른 사람은 동작이 다 있는 8명 · 파일이 실제로 있음", async () => {
+test("그림 조각: 방마다 같은 사람이 나오고, 12명 모두 쓰고 빠진 동작은 대신 컷 · 파일이 실제로 있음", async () => {
   const sprites = loadTs("lib/office/sprites.ts");
   const fs = await import("node:fs");
   assert.equal(sprites.charIdFor("local_abc"), sprites.charIdFor("local_abc"));
-  for (const char of sprites.COMPLETE_CHARS) {
+  for (const char of sprites.ALL_CHARS) {
     for (const action of ["sit-type", "sit-idle", "meet", "sleep"]) {
       assert.ok(fs.existsSync("public" + sprites.spritePath(char, action)), `char${char} ${action}`);
     }
     for (let frame = 0; frame < 4; frame += 1) assert.ok(fs.existsSync("public" + sprites.spritePath(char, "walk", sprites.walkCut(char, frame))), `char${char} walk ${frame}`);
   }
   for (const src of [...Object.values(sprites.DESK_SRC), ...Object.values(sprites.PAPERS_SRC), sprites.STAR_SRC, sprites.BACKGROUND_SRC]) assert.ok(fs.existsSync("public" + src), src);
+});
+
+test("같이 일함: 일함 방끼리 peers 로 이어지고 팀이 2개 이상 섞여야 회의실 · 같은 팀끼리면 자리", () => {
+  const a = room({ room_id: "a", team: "22 플랫폼운영팀", peers: ["b", "c"] });
+  const b = room({ room_id: "b", team: "22 플랫폼운영팀", peers: ["a"] });
+  const c = room({ room_id: "c", team: "9. AX", kind: "팀장", peers: ["a"] });
+  const d = room({ room_id: "d", team: "22 플랫폼운영팀", peers: ["e"] });
+  const e = room({ room_id: "e", team: "22 플랫폼운영팀", peers: ["d"] });
+  const sleepy = room({ room_id: "f", team: "03 이미지/영상제작팀", state: "쉼", peers: ["a"] });
+  const groups = layout.meetingGroups([a, b, c, d, e, sleepy]);
+  assert.equal(groups.length, 1); // d·e 는 같은 팀뿐이라 제외, 쉼 방은 안 끌려감
+  assert.deepEqual([...groups[0]].sort(), ["a", "b", "c"]);
+  const { seats } = layout.layoutOffice([a, b, c, d, e]);
+  const places = layout.placeEveryone([a, b, c, d, e], seats);
+  assert.equal(places.get("a").place, "회의실");
+  assert.equal(places.get("d").place, "책상");
+});
+
+test("총괄에 보고 중인 방은 총괄 책상 앞으로, 동시에 3개까지", () => {
+  const rooms = [room({ room_id: "g", name: "아폴론 총괄", team: "아폴론 총괄", kind: "총괄" }), ...Array.from({ length: 5 }, (_, i) => room({ room_id: "r" + i }))];
+  const { seats } = layout.layoutOffice(rooms);
+  const places = layout.placeEveryone(rooms, seats, { reporting: new Set(["r0", "r1", "r2", "r3", "r4"]) });
+  assert.equal([...places.values()].filter((p) => p.place === "총괄자리").length, 3);
+  assert.equal(places.get("g").place, "책상");
+});
+
+test("말풍선: 일하는 방은 새 말이 없어도 15~30초 안에 「진행 중」 로 티를 낸다", () => {
+  const t0 = Date.now();
+  let st = bubbles.stepBubbles(bubbles.emptyBubbleState(), [room({ room_id: "w" })], t0, true);
+  st = bubbles.stepBubbles(st, [room({ room_id: "w" })], t0 + 31000, false);
+  assert.equal(st.visible.length, 1);
+  assert.equal(st.visible[0].kind, "진행 중");
+  const rest = bubbles.stepBubbles(bubbles.emptyBubbleState(), [room({ room_id: "z", state: "쉼" })], t0, true);
+  assert.equal(bubbles.stepBubbles(rest, [room({ room_id: "z", state: "쉼" })], t0 + 60000, false).visible.length, 0);
 });

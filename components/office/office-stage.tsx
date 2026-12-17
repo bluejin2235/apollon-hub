@@ -31,12 +31,15 @@ export function OfficeStage({ rooms, first, now, lastReportAt }: { rooms: Office
   const [facing, setFacing] = useState<Record<string, number>>({});
   const [flights, setFlights] = useState<Flight[]>([]);
   const [frame, setFrame] = useState(0);
+  const [reportUntil, setReportUntil] = useState<Record<string, number>>({});
   const lastPoint = useRef<Map<string, Point>>(new Map());
   const firstRef = useRef(first);
   const flightId = useRef(0);
 
   const { seats, zones } = useMemo(() => layoutOffice(rooms), [rooms]);
-  const places = useMemo(() => placeEveryone(rooms, seats), [rooms, seats]);
+  const reporting = useMemo(() => new Set(Object.entries(reportUntil).filter(([, until]) => until > Date.now()).map(([id]) => id)), [reportUntil]);
+  const places = useMemo(() => placeEveryone(rooms, seats, { reporting }), [rooms, seats, reporting]);
+  const generalId = useMemo(() => rooms.find((r) => r.kind === "총괄")?.room_id ?? null, [rooms]);
   const byId = useMemo(() => new Map(rooms.map((r) => [r.room_id, r])), [rooms]);
 
   // 화면 크기에 맞춤: PC 는 폭에 맞게, 모바일(좁은 화면)은 작게 줄이고 옆으로 밀어 보기
@@ -75,13 +78,32 @@ export function OfficeStage({ rooms, first, now, lastReportAt }: { rooms: Office
     }
   }, [places]);
 
-  // 걷는 방이 있을 때만 걷기 그림을 넘긴다
+  // 걷는 방이 있으면 빠르게(걷기 그림 넘김), 일하는 방만 있으면 느리게(타자 그림 번갈아) 그림을 넘긴다
   const anyWalking = Object.keys(walking).length > 0;
+  const anyWorking = rooms.some((r) => r.state === "일함");
   useEffect(() => {
-    if (!anyWalking) return;
-    const t = setInterval(() => setFrame((f) => f + 1), 160);
+    if (!anyWalking && !anyWorking) return;
+    const t = setInterval(() => setFrame((f) => f + 1), anyWalking ? 160 : 320);
     return () => clearInterval(t);
-  }, [anyWalking]);
+  }, [anyWalking, anyWorking]);
+
+  // 총괄에게 보내는 말풍선(완료 · 막힘 · 결정 대기 …)이 뜨면 그 방은 총괄 책상까지 걸어가 보고하고 돌아온다 (약 7초)
+  const seenReports = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!generalId) return;
+    const add: Record<string, number> = {};
+    for (const b of bubbles.visible) {
+      if (b.to !== generalId || b.roomId === generalId || b.kind === "잠" || b.kind === "진행 중") continue;
+      const key = `${b.roomId}|${b.shownAt}`;
+      if (seenReports.current.has(key)) continue;
+      seenReports.current.add(key);
+      add[b.roomId] = Date.now() + 7000;
+    }
+    if (Object.keys(add).length === 0) return;
+    setReportUntil((cur) => ({ ...cur, ...add }));
+    const t = setTimeout(() => setReportUntil((cur) => Object.fromEntries(Object.entries(cur).filter(([, until]) => until > Date.now()))), 7200);
+    return () => clearTimeout(t);
+  }, [bubbles.visible, generalId]);
 
   // 말풍선: 새 값이 오면 대기열에, 1초마다 만료 · 새로 띄움
   useEffect(() => {
@@ -133,8 +155,8 @@ export function OfficeStage({ rooms, first, now, lastReportAt }: { rooms: Office
         <div className="of-stage" style={{ width: STAGE_W, height: STAGE_H, transform: `scale(${scale})` }} onClick={() => setActive(null)}>
           <img className="of-bg" src={BACKGROUND_SRC} alt="" width={STAGE_W} height={STAGE_H} draggable={false} />
 
-          {zones.filter((z) => z.zone.id !== "ceo" && z.zone.id !== "secretary" && z.rooms.length > 0).map(({ zone, width }) => (
-            <div key={zone.id} className="of-zone" style={{ left: zone.x + 10, top: zone.y - 20, width: Math.max(width - 20, 120) }}>
+          {zones.map(({ zone, width, x, y }) => (
+            <div key={zone.id} className="of-zone" style={{ left: x + 10, top: y - 18, width: Math.max(width - 20, 120) }}>
               <span>{zone.label}</span>
             </div>
           ))}
@@ -171,7 +193,7 @@ export function OfficeStage({ rooms, first, now, lastReportAt }: { rooms: Office
             else if (placement.place === "수면실") { src = spritePath(char, "sleep"); sleepAtBed = true; }
             else if (placement.place === "회의실") src = spritePath(char, "meet");
             else if (placement.place === "총괄자리") src = spritePath(char, "sit-idle");
-            else if (room.state === "일함" && !blocked) src = spritePath(char, "sit-type");
+            else if (room.state === "일함" && !blocked) src = spritePath(char, (frame + char) % 2 === 0 ? "sit-type" : "sit-idle");
             else src = spritePath(char, "sit-idle");
             const seatedAtDesk = placement.place === "책상" && !isWalking;
             const poseClass = isWalking ? "walk" : placement.place === "책상" ? (room.state === "잠" ? "sleep" : room.state === "일함" && !blocked ? "type" : room.state === "답 대기" ? "hand" : "daze") : "still";
