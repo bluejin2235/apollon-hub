@@ -1,8 +1,8 @@
 /* 허브 「사무실」 — 그림 조각이 오기 전 네모 자리표시. 클래스 접두어 of- */
 .of-page { max-width: 1920px; margin: 0 auto; padding: 16px 16px 40px; }
-.of-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
-.of-head h1 { font-size: 20px; font-weight: 700; margin: 0; }
-.of-head small { color: #64748b; font-size: 13px; }
+.of-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.of-top h1 { font-size: 20px; font-weight: 700; margin: 0; }
+.of-top small { color: #64748b; font-size: 13px; }
 .of-legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: #475569; margin: 0 0 10px; }
 .of-legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; background: var(--c, #94a3b8); }
 .of-wrap { position: relative; }
@@ -15,39 +15,25 @@
   repeating-linear-gradient(0deg, rgba(0,0,0,.035) 0 2px, transparent 2px 40px),
   repeating-linear-gradient(90deg, rgba(0,0,0,.035) 0 2px, transparent 2px 40px),
   #cfd4dc; }
-.of-zone { position: absolute; height: 26px; }
-.of-zone span { display: inline-block; background: #1f2937; color: #f8fafc; font-size: 15px; line-height: 26px; padding: 0 10px; border-radius: 4px; white-space: nowrap; }
-.of-room { position: absolute; border: 3px dashed rgba(31,41,55,.35); border-radius: 10px; }
-.of-room > span { position: absolute; top: -26px; left: 0; background: #475569; color: #fff; font-size: 14px; line-height: 22px; padding: 0 8px; border-radius: 4px; white-space: nowrap; }
-.of-sleep { width: 360px; height: 280px; background: rgba(99,102,241,.10); }
-.of-meet { width: 400px; height: 190px; background: rgba(14,165,233,.10); }
-.of-bed { position: absolute; width: 100px; height: 60px; border-radius: 8px; background: #c7d2fe; border: 2px solid #818cf8; }
+.of-zone { position: absolute; height: 26px; z-index: 4000; pointer-events: none; }
+.of-zone span { display: inline-block; background: rgba(31,41,55,.85); color: #f8fafc; font-size: 15px; line-height: 26px; padding: 0 10px; border-radius: 4px; white-space: nowrap; }
 
-.of-desk { position: absolute; width: 110px; height: 64px; background: #b98b5e; border: 3px solid #8a6238; border-radius: 6px; }
-.of-desk-leader { width: 144px; height: 72px; background: #a9794a; border-color: #f59e0b; }
-.of-leader-tag { position: absolute; right: -2px; bottom: -22px; font-style: normal; font-size: 12px; background: #f59e0b; color: #1f2937; border-radius: 4px; padding: 0 6px; line-height: 18px; font-weight: 700; }
-.of-question { position: absolute; right: 6px; top: -6px; font-size: 24px; color: #dc2626; }
-.of-pile { position: absolute; left: 6px; top: 4px; min-width: 22px; text-align: center; font-size: 12px; font-weight: 700; color: #1f2937; background: #f8fafc; border: 2px solid #94a3b8; border-radius: 3px; }
-.of-pile-1 { height: 14px; line-height: 12px; }
-.of-pile-2 { height: 24px; line-height: 22px; top: -6px; }
-.of-pile-3 { height: 40px; line-height: 38px; top: -22px; border-color: #dc2626; }
-.of-redDot { position: absolute; left: 12px; top: -36px; width: 10px; height: 10px; border-radius: 50%; background: #dc2626; }
+.of-desk { position: absolute; width: 160px; height: 160px; pointer-events: none; }
+.of-desk > img { display: block; image-rendering: pixelated; }
+.of-pile { position: absolute; left: 92px; top: 38px; display: block; width: 48px; height: 48px; }
+.of-pile img { position: absolute; left: 0; bottom: 0; image-rendering: pixelated; }
+.of-pile b { position: absolute; right: -4px; bottom: -4px; min-width: 18px; padding: 0 3px; text-align: center; font-size: 13px; line-height: 17px; color: #fff; background: #1f2937; border-radius: 9px; }
+.of-redDot { position: absolute; left: 4px; top: -2px; width: 10px; height: 10px; border-radius: 50%; background: #dc2626; }
 
 .of-char { position: absolute; left: 0; top: 0; cursor: pointer; transition: transform 1.8s linear; outline: none; }
-.of-body { position: absolute; inset: 0; display: block; transform-origin: 50% 100%; }
-.of-body::before { content: ""; position: absolute; left: 12px; right: 12px; bottom: 0; height: 56px; border-radius: 10px 10px 4px 4px; background: hsl(var(--hue), 55%, 48%); border: 3px solid hsl(var(--hue), 55%, 28%); }
-.of-head { position: absolute; left: 16px; top: 8px; width: 32px; height: 30px; border-radius: 8px; background: #f3d3b4; border: 3px solid #8a6238; }
-.of-initial { position: absolute; left: 0; right: 0; bottom: 18px; text-align: center; color: #fff; font-size: 20px; font-weight: 700; text-shadow: 0 1px 0 rgba(0,0,0,.4); }
-.of-active .of-body::before { box-shadow: 0 0 0 3px #facc15; }
-.of-type .of-body { animation: of-bob .45s steps(2) infinite; }
-.of-daze .of-body { animation: of-sway 2.4s ease-in-out infinite; }
-.of-walk .of-body { animation: of-step .36s steps(2) infinite; }
-.of-hand .of-body { animation: of-sway 1.6s ease-in-out infinite; }
-.of-hand::after { content: ""; position: absolute; right: -2px; top: 6px; width: 8px; height: 28px; background: #f3d3b4; border: 2px solid #8a6238; border-radius: 4px; transform: rotate(-12deg); }
-.of-stuck::after { content: ""; position: absolute; left: 24px; top: -14px; width: 14px; height: 14px; border-radius: 50%; background: #dc2626; }
-.of-sleep .of-body { transform: rotate(-80deg) !important; opacity: .85; }
-.of-zzz { position: absolute; right: -18px; top: -6px; font-size: 16px; color: #4338ca; animation: of-float 2s ease-in-out infinite; }
-.of-sweat { position: absolute; right: 2px; top: 8px; width: 6px; height: 10px; border-radius: 50%; background: #38bdf8; }
+.of-sprite { position: absolute; image-rendering: pixelated; max-width: none; }
+.of-star { position: absolute; left: 16px; top: -22px; image-rendering: pixelated; pointer-events: none; }
+.of-active .of-sprite { filter: drop-shadow(0 0 3px #facc15) drop-shadow(0 0 3px #facc15); }
+.of-type .of-sprite { animation: of-bob .45s steps(2) infinite; }
+.of-daze .of-sprite, .of-hand .of-sprite { animation: of-sway 2.4s ease-in-out infinite; }
+.of-over { position: absolute; left: 0; top: 0; width: 64px; height: 96px; z-index: 9000; pointer-events: none; transition: transform 1.8s linear; }
+.of-question { position: absolute; left: 24px; top: -30px; font-size: 28px; color: #dc2626; text-shadow: 0 0 3px #fff; animation: of-float 1.2s ease-in-out infinite; }
+.of-zzz { position: absolute; right: -18px; top: -8px; font-size: 18px; color: #4338ca; text-shadow: 0 0 3px #fff; animation: of-float 2s ease-in-out infinite; }
 @keyframes of-bob { 0% { transform: translateY(0); } 100% { transform: translateY(-3px); } }
 @keyframes of-sway { 0%,100% { transform: translateX(-2px); } 50% { transform: translateX(2px); } }
 @keyframes of-step { 0% { transform: translateY(0); } 100% { transform: translateY(-5px); } }

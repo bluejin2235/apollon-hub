@@ -1,32 +1,17 @@
 "use client";
 
+/* eslint-disable @next/next/no-img-element -- 픽셀 그림 조각은 크기를 그대로 써야 해서 일반 img 를 쓴다 */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { relativeTime } from "@/lib/office/client";
-import { CHAR_H, CHAR_W, STAGE_H, STAGE_W, layoutOffice, placeEveryone, BEDS, MEETING_ROOMS, type Point } from "@/lib/office/layout";
+import { CHAR_H, CHAR_W, STAGE_H, STAGE_W, layoutOffice, placeEveryone, type Point } from "@/lib/office/layout";
 import { emptyBubbleState, stepBubbles, type BubbleState } from "@/lib/office/bubbles";
+import { BACKGROUND_SRC, DESK_SRC, PAPERS_SRC, STAR_SRC, charIdFor, spritePath, walkCut } from "@/lib/office/sprites";
 import type { OfficeRoom } from "@/lib/office/types";
-
-/** 그림 조각이 오기 전에는 네모 자리표시. 조각이 오면 여기 경로만 채운다 (public/office/...). */
-const BACKGROUND_SRC: string | null = null;
 
 const WALK_MS = 1800;
 const MIN_SCALE_MOBILE = 0.45;
 
 type Flight = { id: number; from: Point; to: Point };
-
-function teamHue(team: string): number {
-  let h = 0;
-  for (const ch of team) h = (h * 31 + ch.charCodeAt(0)) % 360;
-  return h;
-}
-
-function pose(room: OfficeRoom, away: string, now: number): string {
-  if (away === "수면실" || room.state === "잠") return "sleep";
-  if (room.state === "답 대기") return "hand";
-  if (room.bubble === "막힘" && room.bubble_at && now - Date.parse(room.bubble_at) < 5 * 60000) return "stuck";
-  if (room.state === "쉼") return "daze";
-  return "type";
-}
 
 function pileLevel(n: number): number {
   if (n <= 0) return 0;
@@ -44,6 +29,7 @@ export function OfficeStage({ rooms, first, now, lastReportAt }: { rooms: Office
   const [walking, setWalking] = useState<Record<string, number>>({});
   const [facing, setFacing] = useState<Record<string, number>>({});
   const [flights, setFlights] = useState<Flight[]>([]);
+  const [frame, setFrame] = useState(0);
   const lastPoint = useRef<Map<string, Point>>(new Map());
   const firstRef = useRef(first);
   const flightId = useRef(0);
@@ -74,7 +60,10 @@ export function OfficeStage({ rooms, first, now, lastReportAt }: { rooms: Office
     const turned: Record<string, number> = {};
     places.forEach((placement, id) => {
       const before = lastPoint.current.get(id);
-      if (before && (before.x !== placement.point.x || before.y !== placement.point.y)) { moved[id] = Date.now() + WALK_MS; turned[id] = placement.point.x < before.x ? -1 : 1; }
+      if (before && (before.x !== placement.point.x || before.y !== placement.point.y)) {
+        moved[id] = Date.now() + WALK_MS;
+        turned[id] = placement.point.x < before.x ? -1 : 1;
+      }
       lastPoint.current.set(id, placement.point);
     });
     if (Object.keys(moved).length) {
@@ -84,6 +73,14 @@ export function OfficeStage({ rooms, first, now, lastReportAt }: { rooms: Office
       return () => clearTimeout(t);
     }
   }, [places]);
+
+  // 걷는 방이 있을 때만 걷기 그림을 넘긴다
+  const anyWalking = Object.keys(walking).length > 0;
+  useEffect(() => {
+    if (!anyWalking) return;
+    const t = setInterval(() => setFrame((f) => f + 1), 160);
+    return () => clearInterval(t);
+  }, [anyWalking]);
 
   // 말풍선: 새 값이 오면 대기열에, 1초마다 만료 · 새로 띄움
   useEffect(() => {
@@ -115,9 +112,10 @@ export function OfficeStage({ rooms, first, now, lastReportAt }: { rooms: Office
 
   const activeRoom = active ? byId.get(active) ?? null : null;
   const stale = lastReportAt ? now - Date.parse(lastReportAt) > 60000 : true;
+  const activePoint = activeRoom ? places.get(activeRoom.room_id)?.point : undefined;
 
   const card = activeRoom ? (
-    <div className={mobile ? "of-card of-card-bottom" : "of-card"} style={mobile ? undefined : { left: (places.get(activeRoom.room_id)?.point.x ?? 0) + CHAR_W + 10, top: Math.max(0, (places.get(activeRoom.room_id)?.point.y ?? 0) - 10) }} role="status">
+    <div className={mobile ? "of-card of-card-bottom" : "of-card"} style={mobile ? undefined : { left: (activePoint?.x ?? 0) + CHAR_W + 10, top: Math.max(0, (activePoint?.y ?? 0) - 10) }} role="status">
       <strong>{activeRoom.name}</strong>
       <span className="of-card-kind">{activeRoom.kind}{activeRoom.kind === "팀장" ? " · " + activeRoom.team : ""}</span>
       {activeRoom.role_line ? <div>{activeRoom.role_line}</div> : null}
@@ -129,46 +127,59 @@ export function OfficeStage({ rooms, first, now, lastReportAt }: { rooms: Office
   return (
     <div className="of-wrap" ref={wrapRef}>
       {stale ? <p className="of-banner" role="status">{lastReportAt ? "회사 PC 연결 끊김 — 마지막 보고 " + relativeTime(lastReportAt, now) : "아직 받은 보고가 없습니다."}</p> : null}
-      <div className="of-scroll" style={{ height: STAGE_H * scale }}>
+      <div className="of-scroll" style={{ height: STAGE_H * scale + 16 }}>
+        <div style={{ position: "relative", width: STAGE_W * scale, height: STAGE_H * scale }}>
         <div className="of-stage" style={{ width: STAGE_W, height: STAGE_H, transform: `scale(${scale})` }} onClick={() => setActive(null)}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          {BACKGROUND_SRC ? <img className="of-bg" src={BACKGROUND_SRC} alt="" width={STAGE_W} height={STAGE_H} /> : <div className="of-bg of-bg-plain" aria-hidden />}
+          <img className="of-bg" src={BACKGROUND_SRC} alt="" width={STAGE_W} height={STAGE_H} draggable={false} />
 
-          {zones.map(({ zone, width }) => (
-            <div key={zone.id} className="of-zone" style={{ left: zone.x - 10, top: zone.y - 34, width: Math.max(width, 160) }}>
+          {zones.filter((z) => z.zone.id !== "ceo" && z.zone.id !== "secretary" && z.rooms.length > 0).map(({ zone, width }) => (
+            <div key={zone.id} className="of-zone" style={{ left: zone.x + 10, top: zone.y - 20, width: Math.max(width - 20, 120) }}>
               <span>{zone.label}</span>
             </div>
           ))}
-          <div className="of-room of-sleep" style={{ left: BEDS[0].x - 20, top: BEDS[0].y - 40 }}><span>수면실</span>{BEDS.map((b, i) => <i key={i} className="of-bed" style={{ left: b.x - BEDS[0].x + 20, top: b.y - BEDS[0].y + 40 }} />)}</div>
-          {MEETING_ROOMS.map((room, i) => <div key={i} className="of-room of-meet" style={{ left: room[0].x - 40, top: room[1].y - 20 }}><span>TF 회의실 {i + 1}</span></div>)}
 
           {rooms.map((room) => {
             const seat = seats.get(room.room_id);
-            if (!seat) return null;
-            const leader = room.kind === "팀장" || room.kind === "총괄" || room.kind === "대표";
+            if (!seat || seat.desk === "none") return null;
             const level = pileLevel(room.backlog);
             return (
-              <div key={"desk-" + room.room_id} className={"of-desk" + (leader ? " of-desk-leader" : "")} style={{ left: seat.x + (leader ? 8 : 25), top: seat.y + 60 }}>
-                {level > 0 ? <span className={"of-pile of-pile-" + level} title={`밀린 일 ${room.backlog}`}>{room.backlog}</span> : null}
-                {level === 3 ? <span className="of-redDot" /> : null}
-                {leader ? <em className="of-leader-tag">{room.kind === "팀장" ? "팀장" : room.kind}</em> : null}
-                {room.state === "답 대기" ? <b className="of-question">?</b> : null}
+              <div key={"desk-" + room.room_id} className="of-desk" style={{ left: seat.x, top: seat.y, zIndex: Math.round(seat.y + 125) }}>
+                <img src={DESK_SRC[seat.desk]} alt="" width={160} height={160} draggable={false} />
+                {level > 0 ? (
+                  <span className="of-pile" title={`밀린 일 ${room.backlog}`} style={{ opacity: level === 1 ? 0.85 : 1 }}>
+                    <img src={level === 3 ? PAPERS_SRC.high : PAPERS_SRC.mid} alt="" width={level === 1 ? 34 : 48} height={level === 1 ? 34 : 48} draggable={false} />
+                    <b>{room.backlog}</b>
+                    {level === 3 ? <i className="of-redDot" /> : null}
+                  </span>
+                ) : null}
               </div>
             );
           })}
 
           {rooms.map((room) => {
             const placement = places.get(room.room_id);
-            if (!placement) return null;
+            const seat = seats.get(room.room_id);
+            if (!placement || !seat) return null;
+            const char = charIdFor(room.room_id);
             const isWalking = (walking[room.room_id] ?? 0) > Date.now();
             const dir = facing[room.room_id] ?? 1;
-            const p = pose(room, placement.place, now);
-            const bubble = bubbles.visible.find((b) => b.roomId === room.room_id);
+            const blocked = room.bubble === "막힘" && room.bubble_at && now - Date.parse(room.bubble_at) < 5 * 60000;
+            let src: string;
+            let sleepAtBed = false;
+            if (isWalking) src = spritePath(char, "walk", walkCut(char, frame));
+            else if (placement.place === "수면실") { src = spritePath(char, "sleep"); sleepAtBed = true; }
+            else if (placement.place === "회의실") src = spritePath(char, "meet");
+            else if (placement.place === "총괄자리") src = spritePath(char, "sit-idle");
+            else if (room.state === "일함" && !blocked) src = spritePath(char, "sit-type");
+            else src = spritePath(char, "sit-idle");
+            const seatedAtDesk = placement.place === "책상" && !isWalking;
+            const poseClass = isWalking ? "walk" : placement.place === "책상" ? (room.state === "잠" ? "sleep" : room.state === "일함" && !blocked ? "type" : room.state === "답 대기" ? "hand" : "daze") : "still";
+            const leader = room.kind === "팀장" || room.kind === "총괄" || room.kind === "대표";
             return (
               <div
                 key={room.room_id}
-                className={"of-char of-" + (isWalking ? "walk" : p) + (active === room.room_id ? " of-active" : "") + (room.state === "답 대기" ? " of-wait" : "")}
-                style={{ width: CHAR_W, height: CHAR_H, transform: `translate(${placement.point.x}px, ${placement.point.y}px)`, ["--hue" as string]: teamHue(room.team), zIndex: Math.round(placement.point.y) }}
+                className={"of-char of-" + poseClass + (active === room.room_id ? " of-active" : "")}
+                style={{ width: CHAR_W, height: CHAR_H, transform: `translate(${placement.point.x}px, ${placement.point.y}px)`, zIndex: Math.round(placement.point.y + CHAR_H - (seatedAtDesk ? 0 : 0)) }}
                 onMouseEnter={() => { if (!mobile) setActive(room.room_id); }}
                 onMouseLeave={() => { if (!mobile) setActive((cur) => (cur === room.room_id ? null : cur)); }}
                 onClick={(e) => { e.stopPropagation(); setActive((cur) => (cur === room.room_id ? null : room.room_id)); }}
@@ -177,12 +188,32 @@ export function OfficeStage({ rooms, first, now, lastReportAt }: { rooms: Office
                 tabIndex={0}
                 onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") setActive((cur) => (cur === room.room_id ? null : room.room_id)); }}
               >
-                <span className="of-body" style={{ transform: `scaleX(${dir})` }}>
-                  <span className="of-head" />
-                  <span className="of-initial">{room.name.replace(/^[\d.\s]+/, "").slice(0, 1) || room.name.slice(0, 1)}</span>
-                </span>
-                {p === "sleep" && !isWalking ? <span className="of-zzz">zzz</span> : null}
-                {p === "stuck" && !isWalking ? <span className="of-sweat" /> : null}
+                <img
+                  className="of-sprite"
+                  src={src}
+                  alt=""
+                  draggable={false}
+                  style={sleepAtBed
+                    ? { left: -32, top: 16, width: 128, height: 64, transform: "rotate(90deg)" }
+                    : { left: 0, top: 0, width: CHAR_W, height: CHAR_H, transform: `scaleX(${isWalking ? dir : 1})` }}
+                />
+                {leader ? <img className="of-star" src={STAR_SRC} alt="" width={32} height={32} draggable={false} /> : null}
+              </div>
+            );
+          })}
+
+          {/* 말풍선 · ? · zzz 는 가장 위 층 (책상·이웃에 가려지지 않게) */}
+          {rooms.map((room) => {
+            const placement = places.get(room.room_id);
+            if (!placement) return null;
+            const bubble = bubbles.visible.find((b) => b.roomId === room.room_id);
+            const asleep = placement.place === "수면실" || room.state === "잠";
+            const wait = room.state === "답 대기" && placement.place === "책상";
+            if (!bubble && !asleep && !wait) return null;
+            return (
+              <div key={"over-" + room.room_id} className="of-over" style={{ transform: `translate(${placement.point.x}px, ${placement.point.y}px)` }}>
+                {asleep ? <span className="of-zzz">zzz</span> : null}
+                {wait ? <b className="of-question">?</b> : null}
                 {bubble ? <span className={"of-bubble of-bubble-" + bubble.kind.replace(/\s/g, "")}>{bubble.text}</span> : null}
               </div>
             );
@@ -193,6 +224,7 @@ export function OfficeStage({ rooms, first, now, lastReportAt }: { rooms: Office
           ))}
 
           {mobile ? null : card}
+        </div>
         </div>
       </div>
       {mobile ? card : null}

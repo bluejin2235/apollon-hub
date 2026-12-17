@@ -28,7 +28,7 @@ export default function OfficePage() {
   const demo = wantsDemo && demoAllowed;
   return (
     <main className="of-page">
-      <div className="of-head">
+      <div className="of-top">
         <h1>사무실{demo ? " (시험용 가짜 방)" : ""}</h1>
         <small>방들이 일하는 모습 · 10초마다 새로 고침</small>
       </div>

@@ -60,12 +60,12 @@ test("자리: 구역별로 앉히고 팀장이 맨 앞, 방이 늘면 줄이 늘
   assert.ok(s2.get("r11").y > s2.get("r0").y); // 3열이라 4줄
 });
 
-test("침대는 4개까지, 나머지 잠든 방은 책상에서 잔다", () => {
-  const rooms = Array.from({ length: 6 }, (_, i) => room({ room_id: "s" + i, state: "잠", last_active_at: new Date(1e12 + i * 1000).toISOString() }));
+test("침대는 5개까지, 나머지 잠든 방은 책상에서 잔다", () => {
+  const rooms = Array.from({ length: 7 }, (_, i) => room({ room_id: "s" + i, state: "잠", last_active_at: new Date(1e12 + i * 1000).toISOString() }));
   const { seats } = layout.layoutOffice(rooms);
   const places = layout.placeEveryone(rooms, seats);
   const inBed = [...places.values()].filter((p) => p.place === "수면실");
-  assert.equal(inBed.length, 4);
+  assert.equal(inBed.length, 5);
   assert.equal([...places.values()].filter((p) => p.place === "책상").length, 2);
 });
 
@@ -155,4 +155,17 @@ test("받는 주소 토큰: 없거나 짧거나 틀리면 거절", async () => {
   } finally {
     if (saved === undefined) delete process.env.OFFICE_INGEST_TOKEN; else process.env.OFFICE_INGEST_TOKEN = saved;
   }
+});
+
+test("그림 조각: 방마다 같은 사람이 나오고, 고른 사람은 동작이 다 있는 8명 · 파일이 실제로 있음", async () => {
+  const sprites = loadTs("lib/office/sprites.ts");
+  const fs = await import("node:fs");
+  assert.equal(sprites.charIdFor("local_abc"), sprites.charIdFor("local_abc"));
+  for (const char of sprites.COMPLETE_CHARS) {
+    for (const action of ["sit-type", "sit-idle", "meet", "sleep"]) {
+      assert.ok(fs.existsSync("public" + sprites.spritePath(char, action)), `char${char} ${action}`);
+    }
+    for (let frame = 0; frame < 4; frame += 1) assert.ok(fs.existsSync("public" + sprites.spritePath(char, "walk", sprites.walkCut(char, frame))), `char${char} walk ${frame}`);
+  }
+  for (const src of [...Object.values(sprites.DESK_SRC), ...Object.values(sprites.PAPERS_SRC), sprites.STAR_SRC, sprites.BACKGROUND_SRC]) assert.ok(fs.existsSync("public" + src), src);
 });
