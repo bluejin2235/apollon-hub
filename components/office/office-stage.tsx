@@ -218,8 +218,9 @@ export function OfficeStage({ rooms, first, now, lastReportAt }: { rooms: Office
                   draggable={false}
                   style={sleepAtBed
                     ? { left: -32, top: 16, width: 128, height: 64, transform: "rotate(90deg)" }
-                    : { left: 0, top: 0, width: CHAR_W, height: CHAR_H, transform: `scaleX(${isWalking ? dir : 1})` }}
+                    : { left: 0, top: 0, width: CHAR_W, height: CHAR_H, transform: `scaleX(${isWalking ? dir : 1})`, clipPath: !isWalking && placement.place === "회의실" ? "inset(0 0 34% 0)" : undefined }}
                 />
+                {sleepAtBed ? <span className="of-blanket" aria-hidden="true" /> : null}
                 {leader ? <img className="of-star" src={STAR_SRC} alt="" width={32} height={32} draggable={false} /> : null}
               </div>
             );
