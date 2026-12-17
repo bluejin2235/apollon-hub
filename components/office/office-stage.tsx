@@ -50,12 +50,15 @@ export function OfficeStage({ rooms, first, now, lastReportAt }: { rooms: Office
       const w = el.clientWidth;
       const narrow = w < 700;
       setMobile(narrow);
-      setScale(narrow ? MIN_SCALE_MOBILE : Math.min(1, (w - 2) / STAGE_W));
+      const top = el.getBoundingClientRect().top;
+      const availH = Math.max(320, window.innerHeight - top - 12);
+      setScale(narrow ? MIN_SCALE_MOBILE : Math.min(1, (w - 2) / STAGE_W, (availH - 2) / STAGE_H));
     };
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(el);
-    return () => ro.disconnect();
+    window.addEventListener("resize", fit);
+    return () => { ro.disconnect(); window.removeEventListener("resize", fit); };
   }, []);
 
   // 걷기 감지: 목표가 바뀐 방은 1.8초 동안 걷는 모습
@@ -151,12 +154,12 @@ export function OfficeStage({ rooms, first, now, lastReportAt }: { rooms: Office
     <div className="of-wrap" ref={wrapRef}>
       {stale ? <p className="of-banner" role="status">{lastReportAt ? "회사 PC 연결 끊김 — 마지막 보고 " + relativeTime(lastReportAt, now) : "아직 받은 보고가 없습니다."}</p> : null}
       <div className={"of-scroll" + (mobile ? "" : " of-scroll-fit")} style={{ height: STAGE_H * scale + (mobile ? 16 : 0) }}>
-        <div style={{ position: "relative", width: STAGE_W * scale, height: STAGE_H * scale }}>
+        <div style={{ position: "relative", width: STAGE_W * scale, height: STAGE_H * scale, margin: "0 auto" }}>
         <div className="of-stage" style={{ width: STAGE_W, height: STAGE_H, transform: `scale(${scale})` }} onClick={() => setActive(null)}>
           <img className="of-bg" src={BACKGROUND_SRC} alt="" width={STAGE_W} height={STAGE_H} draggable={false} />
 
           {zones.map(({ zone, width, x, y }) => (
-            <div key={zone.id} className="of-zone" style={{ left: x + 10, top: y - 18, width: Math.max(width - 20, 120) }}>
+            <div key={zone.id} className="of-zone" style={{ left: x + 10, top: y - 30, width: Math.max(width - 20, 120) }}>
               <span>{zone.label}</span>
             </div>
           ))}
@@ -231,7 +234,7 @@ export function OfficeStage({ rooms, first, now, lastReportAt }: { rooms: Office
             const placement = places.get(room.room_id);
             if (!placement) return null;
             const bubble = bubbles.visible.find((b) => b.roomId === room.room_id);
-            const asleep = placement.place === "수면실" || room.state === "잠";
+            const asleep = placement.place === "수면실";
             const wait = room.state === "답 대기" && placement.place === "책상";
             if (!bubble && !asleep && !wait) return null;
             return (

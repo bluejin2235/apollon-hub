@@ -32,9 +32,9 @@ export default function OfficePage() {
     <main className="of-page">
       <div className="of-top">
         <h1>사무실{demo ? " (시험용 가짜 방)" : ""}</h1>
+        <p className="of-legend">{LEGEND.map(([label, color]) => <span key={label} style={{ ["--c" as string]: color }}>{label}</span>)}</p>
         <small>방들이 일하는 모습 · 실시간(약 1.5초)</small>
       </div>
-      <p className="of-legend">{LEGEND.map(([label, color]) => <span key={label} style={{ ["--c" as string]: color }}>{label}</span>)}</p>
       {demo ? <OfficeStage rooms={demoList} first={tick === 0} now={now} lastReportAt={new Date(now).toISOString()} /> : (
         <>
           {load.status === "loading" ? <p role="status">불러오는 중</p> : null}

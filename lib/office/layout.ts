@@ -31,13 +31,13 @@ export const ZONES: Zone[] = [
   { id: "t02", label: "02 프로젝트팀", cx: 680, top: 640, maxCols: 4, match: /^02(?!\d)/ },
   { id: "t9", label: "9. AX", cx: 1349, top: 400, maxCols: 2, match: /^9(?!\d)/ },
   { id: "t21", label: "21 홍보마케팅팀", cx: 1349, top: 660, maxCols: 2, match: /^21(?!\d)/ },
-  { id: "t04", label: "04 하드웨어디자인팀", cx: 1714, top: 380, maxCols: 2, match: /^04(?!\d)/ },
-  { id: "t22", label: "22 플랫폼운영팀", cx: 1714, top: 740, maxCols: 2, match: /^22(?!\d)/ },
-  { id: "t99", label: "99 아카이브팀", cx: 495, top: 915, maxCols: 1, match: /^99(?!\d)/ },
-  { id: "t31", label: "31 인사팀", cx: 700, top: 925, maxCols: 1, match: /^31(?!\d)/ },
-  { id: "t32", label: "32 법무팀", cx: 818, top: 925, maxCols: 1, match: /^32(?!\d)/ },
-  { id: "t33", label: "33 재무팀", cx: 936, top: 925, maxCols: 1, match: /^33(?!\d)/ },
-  { id: "t34", label: "34 IT관리팀", cx: 1054, top: 925, maxCols: 1, match: /^34(?!\d)/ },
+  { id: "t04", label: "04 하드웨어디자인팀", cx: 1714, top: 380, maxCols: 3, match: /^04(?!\d)/ },
+  { id: "t22", label: "22 플랫폼운영팀", cx: 1714, top: 700, maxCols: 3, match: /^22(?!\d)/ },
+  { id: "t99", label: "99 아카이브팀", cx: 495, top: 900, maxCols: 1, match: /^99(?!\d)/ },
+  { id: "t31", label: "31 인사팀", cx: 700, top: 905, maxCols: 1, match: /^31(?!\d)/ },
+  { id: "t32", label: "32 법무팀", cx: 818, top: 905, maxCols: 1, match: /^32(?!\d)/ },
+  { id: "t33", label: "33 재무팀", cx: 936, top: 905, maxCols: 1, match: /^33(?!\d)/ },
+  { id: "t34", label: "34 IT관리팀", cx: 1054, top: 905, maxCols: 1, match: /^34(?!\d)/ },
   { id: "other", label: "기타", cx: 1000, top: 780, maxCols: 3, match: null }
 ];
 /** 수면실 침대 5개 (침대 가운데 좌표, 03팀 배경 기준) */

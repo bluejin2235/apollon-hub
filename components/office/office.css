@@ -1,11 +1,12 @@
 /* 허브 「사무실」 — 그림 조각이 오기 전 네모 자리표시. 클래스 접두어 of- */
 .of-bleed { overflow-x: clip; }
 /* 포털 틀(최대 1280px) 밖으로 나와 화면 폭 전체를 쓴다 */
-.of-page { width: 100vw; max-width: 2200px; position: relative; left: 50%; transform: translateX(-50%); padding: 16px 16px 40px; box-sizing: border-box; }
-.of-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.of-page { width: 100vw; max-width: 2200px; position: relative; left: 50%; transform: translateX(-50%); padding: 8px 12px 8px; box-sizing: border-box; }
+.of-top { display: flex; align-items: baseline; gap: 6px 18px; flex-wrap: wrap; margin-bottom: 6px; min-height: 28px; }
+.of-top small { margin-left: auto; }
 .of-top h1 { font-size: 20px; font-weight: 700; margin: 0; }
 .of-top small { color: #64748b; font-size: 13px; }
-.of-legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: #475569; margin: 0 0 10px; }
+.of-legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: #475569; margin: 0; }
 .of-legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; background: var(--c, #94a3b8); }
 .of-wrap { position: relative; }
 .of-banner { background: #fff7ed; border: 1px solid #fdba74; color: #9a3412; border-radius: 8px; padding: 8px 12px; font-size: 13px; margin: 0 0 8px; }
