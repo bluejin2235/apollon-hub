@@ -4,6 +4,13 @@
 .lv .ledger-staff .staff-balance-metrics dd { text-align: right; }
 .lv .ledger-staff .staff-balances-table :is(th, td):last-child { background: var(--tint); color: var(--accent); font-weight: 750; }
 .lv .ledger-staff .staff-balance-remaining strong { color: var(--accent); }
+/* 퇴사자는 그해만 줄 전체를 회색으로 (블루진 결정 12-15) */
+.lv .ledger-staff .staff-balances-table tr.departed-row :is(th, td),
+.lv .ledger-staff .staff-balances-cards > li.departed-row { background: #f1f2f4; color: #6b7280; }
+.lv .ledger-staff .staff-balances-table tr.departed-row :is(th, td):last-child,
+.lv .ledger-staff .staff-balances-cards > li.departed-row .staff-balance-remaining strong { color: #6b7280; }
+.lv .ledger-staff .departed-row .text-link,
+.lv .ledger-staff .departed-row .muted { color: inherit; }
 .lv .ledger-staff h2 { scroll-margin-top: 72px; }
 .lv button.ledger-link-button { border: 0; padding: 0; min-height: 44px; min-width: 44px; background: transparent; text-align: left; font-weight: 700; overflow-wrap: anywhere; }
 .lv button.ledger-event-link { border: 0; }

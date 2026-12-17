@@ -187,7 +187,7 @@ function StaffBalances({ team, current, year, onYear, onPerson }: {
             </thead>
             <tbody>
               {rows.map((row) => (
-                <tr key={row.userId}>
+                <tr key={row.userId} className={row.departed && row.lastYear === year ? "departed-row" : undefined}>
                   <th scope="row"><button type="button" className="text-link ledger-link-button" aria-haspopup="dialog" onClick={() => onPerson(row.person)}>{row.name}{row.departed && <DepartureBadge />}</button></th>
                   <td>{row.dept || "미등록"}</td>
                   {STAFF_METRICS.map(([label, key]) => <td key={label}>{renderMetric(row, key)}</td>)}
@@ -197,7 +197,7 @@ function StaffBalances({ team, current, year, onYear, onPerson }: {
           </table>
           <ul className="staff-balances-cards staff-balances-current">
             {rows.map((row) => (
-              <li key={row.userId}>
+              <li key={row.userId} className={row.departed && row.lastYear === year ? "departed-row" : undefined}>
                 <div className="staff-balance-heading">
                   <h3><button type="button" className="text-link ledger-link-button" aria-haspopup="dialog" onClick={() => onPerson(row.person)}>{row.name}{row.departed && <DepartureBadge />}</button></h3>
                   <span>{row.dept || "미등록"}</span>
