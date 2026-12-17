@@ -19,7 +19,7 @@
   repeating-linear-gradient(0deg, rgba(0,0,0,.035) 0 2px, transparent 2px 40px),
   repeating-linear-gradient(90deg, rgba(0,0,0,.035) 0 2px, transparent 2px 40px),
   #cfd4dc; }
-.of-zone { position: absolute; height: 26px; z-index: 4000; pointer-events: none; }
+.of-zone { position: absolute; height: 26px; z-index: 9500; pointer-events: none; }
 .of-zone span { display: inline-block; background: rgba(31,41,55,.85); color: #f8fafc; font-size: 15px; line-height: 26px; padding: 0 10px; border-radius: 4px; white-space: nowrap; }
 
 .of-desk { position: absolute; width: 160px; height: 160px; pointer-events: none; }

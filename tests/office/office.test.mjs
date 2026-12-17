@@ -70,7 +70,7 @@ test("침대는 5개까지, 나머지 잠든 방은 책상에서 잔다", () => 
 });
 
 test("총괄 보고로 동시에 걷는 방은 3개까지", () => {
-  const rooms = Array.from({ length: 5 }, (_, i) => room({ room_id: "p" + i, place: "총괄자리" }));
+  const rooms = [room({ room_id: "gg", name: "총괄", team: "아폴론 총괄", kind: "총괄" }), ...Array.from({ length: 5 }, (_, i) => room({ room_id: "p" + i, place: "총괄자리" }))];
   const { seats } = layout.layoutOffice(rooms);
   const walking = [...layout.placeEveryone(rooms, seats).values()].filter((p) => p.place === "총괄자리");
   assert.equal(walking.length, 3);
@@ -189,7 +189,7 @@ test("같이 일함: 일함 방끼리 peers 로 이어지고 팀이 2개 이상 
 test("총괄에 보고 중인 방은 총괄 책상 앞으로, 동시에 3개까지", () => {
   const rooms = [room({ room_id: "g", name: "아폴론 총괄", team: "아폴론 총괄", kind: "총괄" }), ...Array.from({ length: 5 }, (_, i) => room({ room_id: "r" + i }))];
   const { seats } = layout.layoutOffice(rooms);
-  const places = layout.placeEveryone(rooms, seats, { reporting: new Set(["r0", "r1", "r2", "r3", "r4"]) });
+  const places = layout.placeEveryone(rooms, seats, { reporting: new Map(["r0", "r1", "r2", "r3", "r4"].map((id) => [id, "g"])) });
   assert.equal([...places.values()].filter((p) => p.place === "총괄자리").length, 3);
   assert.equal(places.get("g").place, "책상");
 });

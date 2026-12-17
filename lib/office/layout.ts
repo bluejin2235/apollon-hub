@@ -152,7 +152,8 @@ export function meetingGroups(rooms: OfficeRoom[]): string[][] {
 
 export type Placement = { point: Point; place: Place; away: boolean };
 
-export type PlaceOptions = { reporting?: ReadonlySet<string> };
+/** reporting: 걸어갈 방 → 찾아갈 방(bubble_to) */
+export type PlaceOptions = { reporting?: ReadonlyMap<string, string> };
 
 /** 모든 방의 목표 위치(캐릭터 칸 왼쪽 위)를 정한다. 침대 5개, 총괄 보고로 걷는 방 동시 3개, 회의 의자 6개. */
 export function placeEveryone(rooms: OfficeRoom[], seats: Map<string, Seat>, options: PlaceOptions = {}): Map<string, Placement> {
@@ -178,11 +179,19 @@ export function placeEveryone(rooms: OfficeRoom[], seats: Map<string, Seat>, opt
     meetOf.set(id, { x: slots[index].x - CHAR_W / 2, y: slots[index].y - CHAR_H });
   });
 
-  // 총괄 보고: PC 가 정했거나 화면이 보고 중으로 표시한 방. 동시에 걷는 방은 3개까지.
+  // 말풍선 받는 방(bubble_to) 책상 앞으로 걷기: PC 가 총괄자리로 정했거나 화면이 보고 중으로 표시한 방. 동시에 걷는 방은 3개까지.
   const reporters = ordered.filter((room) => room.kind !== "총괄" && !bedOf.has(room.room_id) && !meetOf.has(room.room_id) && (wantedPlace(room) === "총괄자리" || options.reporting?.has(room.room_id))).slice(0, MAX_WALKING_TO_REPORT);
   const reportOf = new Map<string, Point>();
-  reporters.forEach((room, index) => reportOf.set(room.room_id, { x: REPORT_SLOTS[index].x - CHAR_W / 2, y: REPORT_SLOTS[index].y - CHAR_H }));
-
+  const generalRoom = ordered.find((r) => r.kind === "총괄");
+  const visits = new Map<string, number>();
+  reporters.forEach((room) => {
+    const targetId = options.reporting?.get(room.room_id) ?? generalRoom?.room_id;
+    const targetSeat = targetId ? seats.get(targetId) : undefined;
+    if (!targetId || !targetSeat || targetId === room.room_id) return;
+    const k = visits.get(targetId) ?? 0;
+    visits.set(targetId, k + 1);
+    reportOf.set(room.room_id, { x: targetSeat.x + 20 + k * 36, y: targetSeat.y + 96 });
+  });
   for (const room of ordered) {
     const seat = seats.get(room.room_id);
     const home = seat ? seat.char : { x: 928, y: 480 };

@@ -9,7 +9,6 @@ import { BACKGROUND_SRC, DESK_SRC, PAPERS_SRC, STAR_SRC, charIdFor, spritePath, 
 import type { OfficeRoom } from "@/lib/office/types";
 
 const WALK_MS = 1800;
-const MIN_SCALE_MOBILE = 0.45;
 const STALE_MS = 15000; // 마지막 수신이 15초 넘으면 「연결 끊김」
 
 type Flight = { id: number; from: Point; to: Point };
@@ -31,15 +30,14 @@ export function OfficeStage({ rooms, first, now, lastReportAt }: { rooms: Office
   const [facing, setFacing] = useState<Record<string, number>>({});
   const [flights, setFlights] = useState<Flight[]>([]);
   const [frame, setFrame] = useState(0);
-  const [reportUntil, setReportUntil] = useState<Record<string, number>>({});
+  const [reportUntil, setReportUntil] = useState<Record<string, { until: number; to: string }>>({});
   const lastPoint = useRef<Map<string, Point>>(new Map());
   const firstRef = useRef(first);
   const flightId = useRef(0);
 
   const { seats, zones } = useMemo(() => layoutOffice(rooms), [rooms]);
-  const reporting = useMemo(() => new Set(Object.entries(reportUntil).filter(([, until]) => until > Date.now()).map(([id]) => id)), [reportUntil]);
+  const reporting = useMemo(() => new Map(Object.entries(reportUntil).filter(([, v]) => v.until > Date.now()).map(([id, v]) => [id, v.to] as [string, string])), [reportUntil]);
   const places = useMemo(() => placeEveryone(rooms, seats, { reporting }), [rooms, seats, reporting]);
-  const generalId = useMemo(() => rooms.find((r) => r.kind === "총괄")?.room_id ?? null, [rooms]);
   const byId = useMemo(() => new Map(rooms.map((r) => [r.room_id, r])), [rooms]);
 
   // 화면 크기에 맞춤: PC 는 폭에 맞게, 모바일(좁은 화면)은 작게 줄이고 옆으로 밀어 보기
@@ -52,7 +50,7 @@ export function OfficeStage({ rooms, first, now, lastReportAt }: { rooms: Office
       setMobile(narrow);
       const top = el.getBoundingClientRect().top;
       const availH = Math.max(320, window.innerHeight - top - 12);
-      setScale(narrow ? MIN_SCALE_MOBILE : Math.min(1, (w - 2) / STAGE_W, (availH - 2) / STAGE_H));
+      setScale(narrow ? Math.max(0.15, (w - 2) / STAGE_W) : Math.min(1, (w - 2) / STAGE_W, (availH - 2) / STAGE_H));
     };
     fit();
     const ro = new ResizeObserver(fit);
@@ -90,23 +88,22 @@ export function OfficeStage({ rooms, first, now, lastReportAt }: { rooms: Office
     return () => clearInterval(t);
   }, [anyWalking, anyWorking]);
 
-  // 총괄에게 보내는 말풍선(완료 · 막힘 · 결정 대기 …)이 뜨면 그 방은 총괄 책상까지 걸어가 보고하고 돌아온다 (약 7초)
+  // 말풍선을 받는 방(bubble_to)이 있으면 그 방 책상 앞까지 걸어가 말하고 돌아온다 (약 7초). 한 번 걸은 말풍선(bubble_at)은 다시 걷지 않는다.
   const seenReports = useRef<Set<string>>(new Set());
   useEffect(() => {
-    if (!generalId) return;
-    const add: Record<string, number> = {};
+    const add: Record<string, { until: number; to: string }> = {};
     for (const b of bubbles.visible) {
-      if (b.to !== generalId || b.roomId === generalId || b.kind === "잠" || b.kind === "진행 중") continue;
-      const key = `${b.roomId}|${b.shownAt}`;
+      if (!b.to || b.to === b.roomId || !byId.has(b.to) || b.kind === "잠" || b.kind === "진행 중") continue;
+      const key = `${b.roomId}|${byId.get(b.roomId)?.bubble_at ?? b.shownAt}`;
       if (seenReports.current.has(key)) continue;
       seenReports.current.add(key);
-      add[b.roomId] = Date.now() + 7000;
+      add[b.roomId] = { until: Date.now() + 7000, to: b.to };
     }
     if (Object.keys(add).length === 0) return;
     setReportUntil((cur) => ({ ...cur, ...add }));
-    const t = setTimeout(() => setReportUntil((cur) => Object.fromEntries(Object.entries(cur).filter(([, until]) => until > Date.now()))), 7200);
+    const t = setTimeout(() => setReportUntil((cur) => Object.fromEntries(Object.entries(cur).filter(([, v]) => v.until > Date.now()))), 7200);
     return () => clearTimeout(t);
-  }, [bubbles.visible, generalId]);
+  }, [bubbles.visible, byId]);
 
   // 말풍선: 새 값이 오면 대기열에, 1초마다 만료 · 새로 띄움
   useEffect(() => {
@@ -153,7 +150,7 @@ export function OfficeStage({ rooms, first, now, lastReportAt }: { rooms: Office
   return (
     <div className="of-wrap" ref={wrapRef}>
       {stale ? <p className="of-banner" role="status">{lastReportAt ? "회사 PC 연결 끊김 — 마지막 보고 " + relativeTime(lastReportAt, now) : "아직 받은 보고가 없습니다."}</p> : null}
-      <div className={"of-scroll" + (mobile ? "" : " of-scroll-fit")} style={{ height: STAGE_H * scale + (mobile ? 16 : 0) }}>
+      <div className="of-scroll of-scroll-fit" style={{ height: STAGE_H * scale }}>
         <div style={{ position: "relative", width: STAGE_W * scale, height: STAGE_H * scale, margin: "0 auto" }}>
         <div className="of-stage" style={{ width: STAGE_W, height: STAGE_H, transform: `scale(${scale})` }} onClick={() => setActive(null)}>
           <img className="of-bg" src={BACKGROUND_SRC} alt="" width={STAGE_W} height={STAGE_H} draggable={false} />
