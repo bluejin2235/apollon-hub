@@ -9,6 +9,7 @@ import { HubBoardDetailModal } from "@/components/hub/hub-board-detail-modal";
 import { HubPostWriteModal } from "@/components/hub/hub-post-write-modal";
 import { signOutAndRedirectToLogin } from "@/lib/auth/logout";
 import { canAccessLeave } from "@/lib/leave/preview";
+import { useOfficeAccess } from "@/lib/office/client";
 import { useRequirePortalSession } from "@/lib/auth/use-require-portal-session";
 import { useHasLunaAccess } from "@/lib/luna/use-has-luna-access";
 import { formatPortalHeaderUserInfo } from "@/lib/portal/profile";
@@ -195,7 +196,7 @@ function todayLabel() {
 }
 
 const SHOW_HUB_EXTRAS = false;
-const SERVICES: { label: string; sub: string; icon: string; color: string; href: string; leaveFallback?: string }[] = [
+const SERVICES: { label: string; sub: string; icon: string; color: string; href: string; leaveFallback?: string; officeOnly?: boolean }[] = [
   { label: "라이선스", sub: "Manager", icon: "ti-key", color: "#EF9F27", href: "/licenses" },
   { label: "홈페이지", sub: "Website", icon: "ti-world", color: "#2D6BE4", href: "/website" },
   { label: "트렌드 레이더", sub: "Radar", icon: "ti-radar", color: "#EF9F27", href: "/research" },
@@ -230,6 +231,7 @@ const C = {
 export default function ServiceHubPage() {
   const { status, profile } = useRequirePortalSession();
   const leaveAccess = canAccessLeave(profile);
+  const officeAccess = useOfficeAccess(!!profile?.id);
   const lunaAccess = useHasLunaAccess(profile?.id, profile?.role);
 
   const [clock, setClock] = useState(clockStr());
@@ -573,7 +575,7 @@ export default function ServiceHubPage() {
                 </div>
               </Link>}
 
-              {SERVICES.filter(s => SHOW_HUB_EXTRAS || !["/research", "/issues"].includes(s.href)).map((s) => (
+              {SERVICES.filter(s => (!s.officeOnly || officeAccess) && (SHOW_HUB_EXTRAS || !["/research", "/issues"].includes(s.href))).map((s) => (
                 <Link
                   key={s.href}
                   href={!leaveAccess && s.leaveFallback ? s.leaveFallback : s.href}
