@@ -1,0 +1,67 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { NextResponse } from "next/server";
+import { activeWeekendStatus, canRequestChange, changeRequestUnavailable, validLeaveDate } from "./edit";
+import { weekendCarryWarning } from "./carry";
+import { isMissingLeaveColumn, kstToday, loadLedgerHolidays } from "./ledger-db";
+import { getCalendarSink } from "./notion-sink";
+import { isWeekend } from "./rules";
+
+export async function changeWeekend(admin: SupabaseClient, actor: string, ceo: boolean, id: string, body: Record<string, unknown>, cancel: boolean, changeRequestId?: string) {
+  const { data: row, error } = await admin.from("leave_weekend_work").select("*").eq("id", id).maybeSingle();
+  if (error) return NextResponse.json({ error: "근무 기록을 확인하지 못했습니다." }, { status: 500 });
+  if (!row || !activeWeekendStatus(row.status)) return NextResponse.json({ error: "처리할 근무 기록을 찾지 못했습니다." }, { status: 404 });
+  const today = kstToday();
+  if (!ceo && (row.user_id !== actor || row.work_on < today)) return NextResponse.json({ error: "본인의 오늘 이후 근무만 직접 수정하거나 취소할 수 있습니다." }, { status: 403 });
+  if (row.work_on < today || changeRequestId) {
+    if (!canRequestChange(row.status, true)) return NextResponse.json({ error: "승인된 휴일 근무의 요청만 처리할 수 있습니다." }, { status: 409 });
+    const query = admin.from("leave_change_requests").select("id").eq("weekend_id", id).eq("user_id", row.user_id).eq("status", "open");
+    if (changeRequestId) query.eq("id", changeRequestId);
+    const pending = await query.maybeSingle();
+    if (pending.error && !changeRequestUnavailable(pending.error) && !isMissingLeaveColumn(pending.error, "weekend_id")) {
+      return NextResponse.json({ error: "수정 요청을 확인하지 못했습니다." }, { status: 500 });
+    }
+    if (!pending.data) return NextResponse.json({ error: "지난 근무는 메시지함의 수정 요청을 통해 처리해 주세요." }, { status: 403 });
+  }
+  const workOn = cancel ? row.work_on : String(body.workOn ?? body.startOn ?? row.work_on);
+  const dateChanged = workOn !== row.work_on;
+  const reason = cancel ? row.reason : String(body.workReason ?? (body.workOn ? body.reason : undefined) ?? row.reason ?? "").trim().slice(0, 300);
+  if (!cancel) {
+    if (!validLeaveDate(workOn)) return NextResponse.json({ error: "근무일을 올바르게 입력해 주세요." }, { status: 400 });
+    if (!ceo && workOn < today) return NextResponse.json({ error: "변경할 근무일은 오늘 이후여야 합니다." }, { status: 403 });
+    if (!reason) return NextResponse.json({ error: "근무 사유를 적어 주세요." }, { status: 400 });
+    const year = Number(workOn.slice(0, 4));
+    const [holiday, duplicate] = await Promise.all([
+      loadLedgerHolidays(admin, year, year),
+      admin.from("leave_weekend_work").select("id").eq("user_id", row.user_id).eq("work_on", workOn)
+        .neq("id", id).in("status", ["requested", "approved", "reported", "done"]).limit(1)
+    ]);
+    if (holiday.error || duplicate.error) return NextResponse.json({ error: "근무일을 확인하지 못했습니다." }, { status: 500 });
+    if (!isWeekend(workOn) && !holiday.data.some((row) => row.holiday_on === workOn)) return NextResponse.json({ error: "공휴일, 전사 휴무일 또는 토·일에만 근무를 신청할 수 있습니다." }, { status: 400 });
+    if (duplicate.data.length) return NextResponse.json({ error: "같은 날 이미 신청했습니다." }, { status: 409 });
+  }
+  const changes = cancel ? { status: "cancelled" } : {
+    work_on: workOn, reason,
+    ...(dateChanged ? {
+      status: "requested", sv_approved_by: null, sv_approved_at: null,
+      leader_approved_by: null, leader_approved_at: null, reject_note: null,
+      hours: null, work_note: null, refresh_days: null, expires_on: null, notion_page_id: null,
+      ...Object.fromEntries(["valid_from", "report_first_approved_at", "report_reject_note", "recognized_hours", "work_place"]
+        .filter((column) => Object.hasOwn(row, column)).map((column) => [column, null]))
+    } : {})
+  };
+  const saved = await admin.from("leave_weekend_work").update(changes).eq("id", id)
+    .eq("status", row.status).eq("work_on", row.work_on).select("id").maybeSingle();
+  if (saved.error?.code === "23505") return NextResponse.json({ error: "같은 날 이미 신청했습니다." }, { status: 409 });
+  if (saved.error) return NextResponse.json({ error: "저장하지 못했습니다." }, { status: 500 });
+  if (!saved.data) return NextResponse.json({ error: "근무 기록이 이미 변경되었습니다. 다시 불러와 주세요." }, { status: 409 });
+  const earliest = workOn < row.work_on ? workOn : row.work_on;
+  const warning = row.status === "done" ? await weekendCarryWarning(admin, row.user_id, earliest, today) : undefined;
+  if (row.notion_page_id) {
+    if (cancel || dateChanged) await getCalendarSink().cancel(row.notion_page_id).catch(() => undefined);
+    else {
+      const profile = await admin.from("profiles").select("name").eq("id", row.user_id).maybeSingle();
+      await getCalendarSink().update(row.notion_page_id, { title: `${profile.data?.name ?? ""} 휴일 근무`, start: workOn, leaveType: "weekend_work" }).catch(() => undefined);
+    }
+  }
+  return NextResponse.json({ ok: true, warning, status: cancel ? "cancelled" : dateChanged ? "requested" : row.status });
+}

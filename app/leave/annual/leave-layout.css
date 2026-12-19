@@ -1,0 +1,162 @@
+.lv .ledger-select { width: auto; max-width: 100%; }
+.lv .ledger-controls { flex-wrap: wrap; }
+.lv .ledger-staff .staff-balances-table :is(th, td):nth-child(n+3),
+.lv .ledger-staff .staff-balance-metrics dd { text-align: right; }
+.lv .ledger-staff .staff-balances-table :is(th, td):last-child { background: var(--tint); color: var(--accent); font-weight: 750; }
+.lv .ledger-staff .staff-balance-remaining strong { color: var(--accent); }
+/* 퇴사자는 그해만 줄 전체를 회색으로 (블루진 결정 12-15) */
+.lv .ledger-staff .staff-balances-table tr.departed-row :is(th, td),
+.lv .ledger-staff .staff-balances-cards > li.departed-row { background: #f1f2f4; color: #6b7280; }
+.lv .ledger-staff .staff-balances-table tr.departed-row :is(th, td):last-child,
+.lv .ledger-staff .staff-balances-cards > li.departed-row .staff-balance-remaining strong { color: #6b7280; }
+.lv .ledger-staff .departed-row .text-link,
+.lv .ledger-staff .departed-row .muted { color: inherit; }
+.lv .ledger-staff h2 { scroll-margin-top: 72px; }
+.lv button.ledger-link-button { border: 0; padding: 0; min-height: 44px; min-width: 44px; background: transparent; text-align: left; font-weight: 700; overflow-wrap: anywhere; }
+.lv button.ledger-event-link { border: 0; }
+.lv .ledger-dialog-body { margin-top: 12px; }
+.lv .calendar-dialog.ledger-detail { width: min(420px, calc(100% - 32px)); }
+.lv .calendar-event-details .facts div { display: grid; grid-template-columns: max-content minmax(0, 1fr); }
+.lv .calendar-event-details .facts dt { min-width: 2em; white-space: nowrap; }
+.lv .calendar-dialog.ledger-drawer {
+  inset: 0 0 0 auto;
+  width: min(640px, 100%);
+  height: 100dvh;
+  max-height: 100dvh;
+  margin: 0;
+  border-radius: 12px 0 0 12px;
+}
+.lv .ledger-drawer .lg-months { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.lv .ledger-today { border-color: var(--today); }
+.lv .badge.today-badge { background: var(--today-tint); color: var(--today); }
+.lv .ledger-timeline .history-event { min-width: 0; }
+.lv .ledger-timeline .history-date strong { font-size: 18px; white-space: nowrap; }
+.lv .ledger-timeline h2 .ledger-link-button { color: var(--accent); }
+.lv .own-balance .big small { margin-inline-start: 4px; font-size: 16px; }
+.lv .own-balance { min-width: 0; }
+.lv .own-balance .ledger-entries { width: 100%; min-width: 0; table-layout: fixed; border-collapse: collapse; }
+.lv .own-balance .ledger-entries :is(th, td) { padding: 5px 3px; overflow-wrap: anywhere; }
+.lv .own-balance .ledger-entries th:first-child { width: 44%; text-align: left; white-space: normal; word-break: keep-all; }
+.lv .own-balance .ledger-entries tr > :not(:first-child) { text-align: right; white-space: normal; word-break: keep-all; }
+.lv .own-balance .ledger-entries thead th { color: var(--muted); }
+.lv .own-balance .ledger-entries tbody :is(th, td) { background: var(--bg); font-weight: 400; }
+.lv .own-balance .ledger-entries tbody + tbody tr:first-child > * { border-top: 6px solid var(--paper); }
+.lv .own-balance .ledger-entries tfoot { border-top: 1px solid var(--line); color: var(--accent); font-weight: 750; }
+.lv .own-balance .extra-leave { margin: 0; padding: 4px 6px; background: var(--bg); }
+.lv .own-balance .extra-leave > div { display: flex; justify-content: space-between; gap: 8px; padding-block: 6px; font-weight: 400; }
+.lv .own-balance .extra-leave dd { margin: 0; text-align: right; white-space: nowrap; }
+.lv .own-balance .balance-notes { display: grid; gap: 4px; word-break: keep-all; }
+.lv :is(.ledger-bar, .ledger-event-link).former { background: #e5e7eb; color: #4b5563; }
+.lv :is(.ledger-bar, .ledger-event-link).former .dot { background: #6b7280; }
+.lv .ledger-bar { border: 0; text-align: left; }
+.lv .ledger-bar:not(.last) { margin-right: calc(-1px - var(--bar-overhang, 6px)); }
+.lv .ledger-bar:not(.first):not(.last) { border-radius: 0; }
+.lv .ledger-bar:focus-visible { z-index: 2; }
+@media (min-width: 1200px) {
+  .lv .ledger-personal .own-balance { position: sticky; top: 72px; }
+}
+@media (max-width: 767px) {
+  .lv .ledger-drawer .lg-summary { grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .lv .ledger-staff .staff-balance-heading { overflow-wrap: anywhere; }
+  .lv .ledger-staff .staff-balance-heading h3 { white-space: normal; }
+}
+
+.lv .leave-rules h2[id] { scroll-margin-top: 72px; }
+.lv .leave-rules .card { min-width: 0; }
+.lv .leave-rules .tablebox { overflow-x: auto; }
+.lv .leave-rules .tablebox table { min-width: 420px; }
+.lv .leave-rules .tablebox :is(th, td) { white-space: normal; vertical-align: top; }
+.lv .leave-rules .tablebox th[scope="row"] { text-align: left; }
+.lv .leave-rules .rules-toc { display: grid; gap: 8px 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); }
+.lv .leave-rules .rules-flow { list-style: decimal; padding-inline-start: 1.5rem; }
+
+.lv :is(.content, .title > *, .row > *, .between > *, .grid > *, .stack > *, .facts dd, .choice > *) { min-width: 0; }
+.lv :is(h1, h2, h3, .big, .btn, .badge, .choice, .facts dt, .facts dd, .ledger-controls label) { word-break: keep-all; }
+.lv :is(.num, .history-date, .date-row) { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.lv :is(.facts dd, .private-reason, .mail-open, .queue-row > *, .history-event > *) { overflow-wrap: anywhere; }
+.lv :is(.title, .actions, .legend) { flex-wrap: wrap; }
+.lv .btn { max-width: 100%; white-space: normal; text-align: center; }
+.lv :is(.calendar-dialog, .cancel-dialog) { max-width: calc(100% - 32px); max-height: calc(100dvh - 32px); overflow: auto; overscroll-behavior: contain; }
+.lv .calendar-dialog.ledger-drawer { max-width: 100%; }
+.lv .ledger-drawer .between { align-items: flex-start; }
+.lv .ledger-drawer .between .btn { flex: none; }
+
+@media (min-width: 768px) and (max-width: 1023px) {
+  .lv .shell { grid-template-columns: 164px minmax(0, 1fr); }
+  .lv .side { padding-inline: 8px; }
+  .lv .nav a { padding-inline: 8px; }
+  .lv :is(.content, .top) { padding-inline: 16px; }
+  .lv :is(.split, .confirm-layout, .review) { grid-template-columns: minmax(0, 1fr); }
+  .lv .columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 1023px) {
+  .lv .queue-head { display: none; }
+  .lv .queue-row { grid-template-columns: minmax(0, 1fr); }
+  .lv .queue-row .btn { justify-self: start; }
+}
+@media (max-width: 767px) {
+  .lv :is(button, select, input:not([type=checkbox],[type=radio],[type=file]), textarea, .btn, .text-link, .ledger-view-tabs a),
+  .lv :is(.method, .options) label { min-height: 44px; }
+  .lv :is(button, .btn, .ledger-view-tabs a) { min-width: 44px; }
+  .lv :is(.day.selcal, .compact .day.selcal, .btn.month-button) { min-height: 44px; }
+  .lv .text-link { display: inline-flex; align-items: center; min-width: 44px; }
+  .lv .history-tabs { flex-wrap: wrap; gap: 4px 8px; }
+  .lv .history-tabs button { flex: 0 0 auto; padding: 4px; }
+  .lv .history-tabs a { display: inline-flex; align-items: center; min-height: 44px; }
+  .lv .queue-row .badge { justify-self: start; }
+  .lv .leave-rules .tablebox table { min-width: 0; }
+  .lv .leave-rules .tablebox :is(th, td) { padding: 6px; overflow-wrap: anywhere; }
+  .lv .overview :is(.ledger-bar, .bar.spacer, .more-events) { min-height: 44px; }
+  .lv .overview :is(.ledger-bar, .more-events) { min-width: 0; }
+  .lv .day.today .date-row { flex-direction: column; gap: 2px; }
+  .lv .overview .day { padding-inline: 0; }
+  .lv .overview .day > :is(.date, .date-row, .small) { margin-inline: 3px; }
+  .lv .overview .day .ledger-bar { margin-inline: 0; }
+  .lv .overview .more-events { align-self: stretch; }
+  .lv .cancel-dialog { margin: auto; }
+}
+
+.lv .application-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-block-start: 24px; }
+.lv .application-footer .actions { margin-inline-start: auto; }
+
+.lv .calendar-dialog.ledger-detail-wide { width: min(640px, calc(100% - 32px)); container-type: inline-size; }
+.lv .weekend-detail-steps { flex-wrap: wrap; gap: 8px 6px; margin-bottom: 12px; }
+.lv .weekend-detail-steps > span > span:not(.line) { display: inline-flex; align-items: center; gap: 4px; min-width: max-content; white-space: nowrap; }
+.lv .weekend-detail-steps .line { flex: 0 0 8px; }
+
+@container (max-width: 540px) {
+  .lv .weekend-detail-steps { flex-direction: column; align-items: flex-start; }
+  .lv .weekend-detail-steps .line { display: none; }
+}
+
+.lv :is(.calendar-dialog, .cancel-dialog) :is(button, a[href], select, input:not([type="hidden"]), textarea) {
+  min-block-size: 44px;
+  min-inline-size: 44px;
+}
+.lv :is(.calendar-dialog, .cancel-dialog) a[href] { display: inline-flex; align-items: center; }
+.lv :is(.calendar-dialog, .cancel-dialog) :is(.row, .between, .actions) { flex-wrap: wrap; }
+.lv :is(.calendar-dialog, .cancel-dialog) :is(.facts dd, .field, .details) { min-width: 0; max-width: 100%; }
+
+.lv :is(.btn, .field, .review .input, .text-link.back) { min-height: 44px; min-width: 44px; }
+.lv .text-link.back { display: inline-flex; align-items: center; }
+.lv label:has(> input:is([type="radio"], [type="checkbox"])) { min-height: 44px; min-width: 44px; }
+
+.lv .actions { align-items: center; }
+.lv .notice + .history-tabs { margin-top: 16px; }
+.lv .ledger-result-actions { gap: 12px; margin-top: 16px; }
+.lv :is(.ledger-result-actions .btn, .ledger-nowrap) { white-space: nowrap; }
+.lv .ledger-nowrap { flex: none; }
+.lv .review .rule > .row { flex: 1 1 180px; }
+.lv .review :is(.between, .row):has(.badge) { flex-wrap: wrap; }
+.lv .review .badge, .lv .queue-row .badge { white-space: normal; width: fit-content; }
+
+.lv .facts .change-dates { flex-wrap: nowrap; align-items: baseline; }
+.lv .change-dates dt { flex: none; }
+.lv .change-dates dd { white-space: nowrap; overflow-x: auto; }
+@media (min-width: 768px) {
+  .lv .complete.inbox-four-steps { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (max-width: 767px) {
+  .lv .history-tabs.inbox-tabs { flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; }
+  .lv .inbox-tabs button { flex: 0 0 auto; min-height: 44px; }
+}

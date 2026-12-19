@@ -1,0 +1,122 @@
+.lv .ledger-view-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0 0 20px;
+  border-bottom: 1px solid var(--line);
+}
+.lv .ledger-view-tabs a {
+  padding: 10px 8px;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  font-weight: 650;
+  white-space: nowrap;
+}
+.lv .ledger-view-tabs a[aria-current="page"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.lv .company-ledger { min-width: 0; }
+.lv .company-ledger-filters { gap: 12px; }
+.lv .company-ledger-filters label { min-width: 0; }
+.lv .company-ledger-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.lv .company-ledger-table :is(th, td) {
+  padding: 10px 8px;
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.lv .company-ledger-table :is(th, td):first-child { white-space: nowrap; }
+.lv .company-ledger-table thead {
+  background: var(--bg);
+  color: var(--muted);
+}
+.lv .company-ledger-table tbody { border-bottom: 1px solid var(--line); }
+.lv .company-ledger-table tbody th { font-weight: 750; }
+.lv .company-ledger-weekend thead th:nth-last-child(7) { width: 29%; }
+.lv .company-ledger-weekend thead:has(.weekend-action) th:nth-last-child(7) { width: calc(29% - 62px); }
+.lv .company-ledger-weekend thead .weekend-action { width: 62px; }
+.lv .weekend-action button { border: 1px solid #cbd5e1; border-radius: 6px; background: white; color: #475569; font-weight: 650; width: 46px; padding: 3px 0; }
+.lv .weekend-action button:hover { background: var(--tint); }
+.lv .calendar-dialog:has(.weekend-edit) { width: min(560px, calc(100% - 24px)); padding: 24px; }
+.lv .calendar-dialog:has(.weekend-edit) > .between button { display: none; }
+.lv .weekend-edit { display: grid; gap: 14px; }
+.lv .weekend-edit fieldset { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; min-width: 0; }
+.lv .weekend-edit label { display: grid; gap: 4px; min-width: 0; align-content: end; font-size: 13px; }
+.lv .weekend-edit label > span { display: flex; justify-content: space-between; gap: 6px; align-items: baseline; }
+.lv .weekend-edit label b { flex: none; }
+.lv .weekend-edit small { color: #64748b; overflow-wrap: anywhere; white-space: pre-wrap; }
+.lv .weekend-edit .field { width: 100%; font-size: 14px; padding: 8px 12px; }
+.lv .weekend-edit .full { grid-column: 1 / -1; }
+.lv .weekend-edit .locked { background: #f1f3f5; color: #64748b; border-radius: 8px; padding: 10px 12px; }
+.lv .weekend-edit .summary { margin: 0; background: #f8fafc; border: 1px solid var(--line); padding: 8px 12px; border-radius: 8px; font-size: 13px; }
+.lv .weekend-edit .summary strong { color: var(--accent); }
+.lv .weekend-edit .actions { display: flex; justify-content: flex-end; gap: 8px; }
+.lv .weekend-edit .actions button { min-width: 86px; }
+@media (max-width: 540px) {
+  .lv .calendar-dialog:has(.weekend-edit) { padding: 16px; }
+  .lv .weekend-edit fieldset { grid-template-columns: minmax(0, 1fr); }
+  .lv .weekend-action button { min-height: 44px; }
+}
+.lv .company-ledger-weekend thead th:last-child { width: calc(24ch + 16px); }
+.lv .company-ledger-sick thead th:nth-child(3) { width: 16%; }
+.lv .company-ledger-sick thead th:nth-child(5) { width: 10%; }
+.lv .company-ledger-sick thead th:nth-child(6) { width: 15%; }
+.lv .company-ledger-sick thead th:last-child { width: 17%; }
+.lv .company-ledger-sick tbody td:last-child { white-space: pre-wrap; }
+.lv .company-ledger-table .company-ledger-note td {
+  padding-top: 2px;
+  padding-bottom: 14px;
+  white-space: pre-wrap;
+}
+.lv .company-ledger-note strong { margin-right: 6px; color: var(--muted); }
+.lv .company-ledger-mobile-label { display: none; }
+.lv .company-ledger-date,
+.lv .company-ledger-sick .ledger-link-button { white-space: nowrap; }
+
+@media (min-width: 901px) {
+  .lv .company-ledger-weekend tbody td:nth-last-child(7) { word-break: keep-all; }
+  .lv .company-ledger-weekend tbody td:last-child { white-space: nowrap; }
+}
+
+@media (max-width: 900px) {
+  .lv .company-ledger-table,
+  .lv .company-ledger-table tbody { display: block; }
+  .lv .company-ledger-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .lv .company-ledger-table tbody {
+    margin-bottom: 12px;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+  }
+  .lv .company-ledger-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .lv .company-ledger-table tbody :is(th, td) { padding: 0; }
+  .lv .company-ledger-table tbody th { grid-column: 1 / -1; font-size: 16px; }
+  .lv .company-ledger-weekend tbody td:nth-last-child(7),
+  .lv .company-ledger-weekend tbody td:last-child,
+  .lv .company-ledger-sick tbody td:last-child,
+  .lv .company-ledger-table .company-ledger-note td { grid-column: 1 / -1; }
+  .lv .company-ledger-mobile-label { display: block; color: var(--muted); }
+  .lv .company-ledger-table .company-ledger-note td {
+    margin-top: 10px;
+    padding: 10px 0 0;
+    border-top: 1px solid var(--line);
+  }
+}
+
+.lv .company-ledger-reason { color: var(--muted); font-size: 0.92em; }

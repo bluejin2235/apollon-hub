@@ -3,7 +3,23 @@
   "installCommand": "npm install",
   "buildCommand": "npm run build",
   "devCommand": "npm run dev",
+  "regions": ["hnd1"],
   "crons": [
+    { "path": "/api/cron/leave-birthday-auto", "schedule": "0 0 1 1 *" },
+    { "path": "/api/cron/leave-birthday-auto", "schedule": "0 0 24 12 *" },
+    { "path": "/api/cron/leave-refresh-expiry", "schedule": "0 0 * * *" },
+    {
+      "path": "/api/cron/leave-sick-cert",
+      "schedule": "0 0 * * *"
+    },
+    {
+      "path": "/api/cron/leave-weekend-report",
+      "schedule": "0 0 * * *"
+    },
+    {
+      "path": "/api/cron/leave-promotion",
+      "schedule": "0 0 1 1,7 *"
+    },
     {
       "path": "/api/cron/daily-digest",
       "schedule": "0 0 * * *"

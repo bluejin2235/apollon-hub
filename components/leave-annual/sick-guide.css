@@ -1,0 +1,65 @@
+.lv .sick-form { min-width: 0; }
+.lv .sick-form form { min-width: 0; }
+.lv .sick-form .sick-kind-selected { border-color: var(--accent); background: var(--tint); }
+
+.lv .sick-guide {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  background: var(--paper);
+}
+
+.lv .sick-guide :is(th, td) {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.lv .sick-guide :is(thead th, th[scope="row"]) { background: var(--bg); }
+.lv .sick-guide th:first-child { width: 66px; }
+.lv .sick-guide [data-selected="true"] { background: var(--tint); }
+.lv .sick-guide thead [data-selected="true"] { color: var(--accent); box-shadow: inset 0 3px var(--accent); }
+.lv .sick-common { display: grid; gap: 4px; }
+
+@media (max-width: 767px) {
+  .lv .sick-guide [data-selected="false"] { display: none; }
+  .lv .sick-guide :is(th, td) { padding: 8px; }
+  .lv .sick-guide th:first-child { width: 48px; }
+}
+
+.lv .steps.sick-history-steps { flex-wrap: wrap; gap: 8px 12px; }
+.lv .sick-history-steps > span { white-space: nowrap; }
+
+.lv .sick-history-embedded { container-type: inline-size; }
+
+.lv .sick-history-embedded .sick-history-steps {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  gap: 6px;
+  margin-bottom: 0;
+}
+
+.lv .sick-history-embedded .sick-history-steps > span {
+  position: relative;
+  padding-top: 4px;
+  border-top: 2px solid var(--line);
+  font-size: 10px;
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.lv .sick-history-embedded .sick-history-steps > :is(.done, .current) { border-top-color: currentColor; }
+.lv .sick-history-embedded .sick-history-steps svg { width: 11px; height: 11px; vertical-align: -2px; }
+
+@container (min-width: 360px) {
+  .lv .sick-history-embedded .sick-history-steps {
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.35fr);
+  }
+  .lv .sick-history-embedded .sick-history-steps > span { padding-top: 16px; }
+  .lv .sick-history-embedded .sick-history-steps svg { position: absolute; top: 3px; left: 0; }
+}

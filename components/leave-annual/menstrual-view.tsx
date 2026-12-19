@@ -1,0 +1,120 @@
+"use client";
+
+import { useSubmitLock } from "@/hooks/use-submit-lock";
+import { ApplicationFooter } from "./base";
+import { fetchReadJson } from "@/components/leave-annual/fetch-timeout";
+import { useEffect, useState, type FormEvent } from "react";
+import { addDays } from "@/lib/leave/calc";
+import { MENSTRUAL_LIMIT as HEALTH_LIMIT, MENSTRUAL_PORTIONS, type MenstrualPortion } from "@/lib/leave/menstrual";
+import "./menstrual-view.css";
+
+const MENSTRUAL_LIMIT = HEALTH_LIMIT.replace("보건 휴가", "생리 휴가");
+
+const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
+const PORTIONS = Object.entries(MENSTRUAL_PORTIONS) as [MenstrualPortion, string][];
+
+export function MenstrualView({ today, onBack, onSuccess }: { today: string; onBack: () => void; onSuccess: (id: string) => void }) {
+  const tomorrow = addDays(today, 1);
+  const [date, setDate] = useState(today);
+  const [portion, setPortion] = useState<MenstrualPortion>("full");
+  const [usage, setUsage] = useState<{ month: string; remaining: number | null }>();
+  const [attempt, setAttempt] = useState(0);
+  const { pending: saving, run } = useSubmitLock();
+  const [error, setError] = useState("");
+  const month = date.slice(0, 7);
+  const remaining = usage?.month === month ? usage.remaining : undefined;
+  const isCurrentMonth = month === today.slice(0, 7);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    async function load() {
+      try {
+        const data = await fetchReadJson<{ remaining: number }>("/api/leave/requests?" + new URLSearchParams({ menstrualDate: date }), { signal: controller.signal });
+        if (!controller.signal.aborted) setUsage({ month, remaining: data.remaining });
+      } catch {
+        if (!controller.signal.aborted) setUsage({ month, remaining: null });
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [date, month, attempt]);
+
+  function pickDate(value: string) {
+    setDate(value);
+    setError("");
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (remaining !== 1) return;
+    void run(send);
+  }
+
+  async function send() {
+    setError("");
+    try {
+      const response = await fetch("/api/leave/requests", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ leaveType: "menstrual", startOn: date, portion })
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        if (data.code === "menstrual_limit") setUsage({ month, remaining: 0 });
+        else setError(data.error?.replace("보건 휴가", "생리 휴가") ?? "신청하지 못했습니다. 다시 시도해 주세요.");
+        return;
+      }
+      onSuccess(data.id);
+    } catch {
+      setError("신청 결과를 확인하지 못했습니다. 내 연차에서 먼저 확인해 주세요.");
+    }
+  }
+
+  const weekday = new Date(date + "T00:00:00Z").getUTCDay();
+  const week = WEEKDAYS.map((_, index) => addDays(date, index - weekday));
+  return (
+    <>
+      <div className="menstrual-layout">
+        <form id="menstrual-application" className="card stack" onSubmit={submit} aria-labelledby="menstrual-title">
+          <div className="menstrual-title">
+            <h1 id="menstrual-title">생리 휴가 신청</h1>
+            <span className="badge tint" role="status">
+              {typeof remaining === "number" ? `${isCurrentMonth ? "이번 달" : Number(month.slice(5)) + "월"} 남음 ${remaining}일` : remaining === null ? "잔여 확인 실패" : "잔여 확인 중"}
+            </span>
+          </div>
+          <fieldset className="menstrual-field" disabled={saving}>
+            <legend className="input-label">날짜</legend>
+            <div className="menstrual-options">
+              <button className="btn alt" type="button" aria-pressed={date === today} onClick={() => pickDate(today)}>오늘</button>
+              <button className="btn alt" type="button" aria-pressed={date === tomorrow} onClick={() => pickDate(tomorrow)}>내일</button>
+            </div>
+          </fieldset>
+          <fieldset className="menstrual-field" disabled={saving}>
+            <legend className="input-label">시간</legend>
+            <div className="menstrual-options">
+              {PORTIONS.map(([value, label]) => <button className="btn alt" type="button" key={value} aria-pressed={portion === value} onClick={() => setPortion(value)}>{label}</button>)}
+            </div>
+          </fieldset>
+          <p className="menstrual-note muted small">오늘 또는 내일에 한해 한 달에 한 번, 종일 또는 반일로 쓸 수 있습니다. 무급이며 다음 달로 넘어가지 않습니다. 증빙은 받지 않습니다.</p>
+          {remaining === null ? <button className="text-link menstrual-date-link" type="button" onClick={() => { setUsage(undefined); setAttempt(attempt + 1); }}>잔여 다시 확인</button> : null}
+          {error || remaining === 0 ? <p role="alert">{error || MENSTRUAL_LIMIT}</p> : null}
+          <div className="menstrual-submit">
+            <p className="muted small">승인과 알림 없이 바로 확정됩니다.</p>
+          </div>
+        </form>
+        <aside className="card stack menstrual-preview" aria-labelledby="menstrual-preview-title">
+          <h2 id="menstrual-preview-title">다른 직원 달력에는 이렇게 보입니다</h2>
+          <table aria-label={date + "이 포함된 주"}>
+            <thead><tr>{WEEKDAYS.map((day) => <th key={day} scope="col">{day}</th>)}</tr></thead>
+            <tbody><tr>{week.map((day) => (
+              <td key={day} aria-current={day === today ? "date" : undefined}>
+                {day === today ? <span className="menstrual-today"><strong>{Number(day.slice(8))}</strong>오늘</span> : Number(day.slice(8))}
+                {day === date ? <span className="menstrual-off">보건 휴가</span> : null}
+              </td>
+            ))}</tr></tbody>
+          </table>
+        </aside>
+      </div>
+      <ApplicationFooter onBack={onBack} onReset={onBack} form="menstrual-application" busy={saving} disabled={remaining !== 1} />
+    </>
+  );
+}

@@ -8,6 +8,7 @@ import { PortalHeader } from "@/components/portal/portal-header";
 import { HubBoardDetailModal } from "@/components/hub/hub-board-detail-modal";
 import { HubPostWriteModal } from "@/components/hub/hub-post-write-modal";
 import { signOutAndRedirectToLogin } from "@/lib/auth/logout";
+import { canAccessLeave } from "@/lib/leave/preview";
 import { useRequirePortalSession } from "@/lib/auth/use-require-portal-session";
 import { useHasLunaAccess } from "@/lib/luna/use-has-luna-access";
 import { formatPortalHeaderUserInfo } from "@/lib/portal/profile";
@@ -193,14 +194,17 @@ function todayLabel() {
   return `${n.getFullYear()}년 ${n.getMonth() + 1}월 ${n.getDate()}일 ${days[n.getDay()]}요일`;
 }
 
-const SERVICES = [
+const SHOW_HUB_EXTRAS = false;
+const SERVICES: { label: string; sub: string; icon: string; color: string; href: string; leaveFallback?: string }[] = [
   { label: "라이선스", sub: "Manager", icon: "ti-key", color: "#EF9F27", href: "/licenses" },
   { label: "홈페이지", sub: "Website", icon: "ti-world", color: "#2D6BE4", href: "/website" },
   { label: "트렌드 레이더", sub: "Radar", icon: "ti-radar", color: "#EF9F27", href: "/research" },
   { label: "AI비용관리", sub: "Arte", icon: "ti-chart-bar", color: "#EF9F27", href: "/agents" },
   { label: "물품창고", sub: "Supplies", icon: "ti-package", color: "#1D9E75", href: "/supplies" },
   { label: "아슐랭", sub: "Restaurant", icon: "ti-tools-kitchen-2", color: "#D85A30", href: "/restaurants" },
-  { label: "문의 게시판", sub: "Issues", icon: "ti-message-report", color: "#4f46e5", href: "/issues" }
+  { label: "문의 게시판", sub: "Issues", icon: "ti-message-report", color: "#4f46e5", href: "/issues" },
+  { label: "연차대장", sub: "연차 · 휴일근무", icon: "ti-calendar-event", color: "#00D6E8", href: "/leave/annual", leaveFallback: "/leave/annual/inbox" },
+  { label: "프로젝트 관리", sub: "프로젝트 코드", icon: "ti-folder", color: "#EF9F27", href: "/projects" }
 ];
 
 function weatherIcon(condition: string) {
@@ -224,6 +228,7 @@ const C = {
 
 export default function ServiceHubPage() {
   const { status, profile } = useRequirePortalSession();
+  const leaveAccess = canAccessLeave(profile);
   const lunaAccess = useHasLunaAccess(profile?.id, profile?.role);
 
   const [clock, setClock] = useState(clockStr());
@@ -548,8 +553,8 @@ export default function ServiceHubPage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2 pb-5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-              <Link
+            <div className="grid grid-cols-2 gap-2 pb-5 md:grid-cols-4">
+              {SHOW_HUB_EXTRAS && <Link
                 href={lunaRoomHref}
                 className="col-span-2 flex flex-col rounded-xl px-3 py-3.5 sm:col-span-1 md:px-3.5 md:py-3"
                 style={{
@@ -565,13 +570,13 @@ export default function ServiceHubPage() {
                 <div className="mt-1 text-[10px] md:text-xs" style={{ color: "#7F77DD" }}>
                   채팅방 바로가기 →
                 </div>
-              </Link>
+              </Link>}
 
-              {SERVICES.map((s) => (
+              {SERVICES.filter(s => (SHOW_HUB_EXTRAS || !["/research", "/issues"].includes(s.href))).map((s) => (
                 <Link
                   key={s.href}
-                  href={s.href}
-                  className="flex flex-col rounded-xl px-3 py-3.5 md:px-3.5 md:py-3"
+                  href={!leaveAccess && s.leaveFallback ? s.leaveFallback : s.href}
+                  className="flex flex-col rounded-xl px-3 py-3.5 last:odd:col-span-2 md:px-3.5 md:py-3"
                   style={{
                     background: "rgba(255,255,255,0.05)",
                     border: "0.5px solid rgba(255,255,255,0.09)",
@@ -587,7 +592,7 @@ export default function ServiceHubPage() {
                   </div>
                 </Link>
               ))}
-              {profile?.role === "슈퍼관리자" ? (
+              {SHOW_HUB_EXTRAS && profile?.role === "슈퍼관리자" ? (
                 <Link
                   href="/devnote"
                   className="flex flex-col rounded-xl px-3 py-3.5 md:px-3.5 md:py-3"
@@ -611,6 +616,7 @@ export default function ServiceHubPage() {
 
           {/* ── 라이트 영역 ── */}
           <div className="grid grid-cols-1 gap-4 p-5 md:grid-cols-2" style={{ background: C.surface0 }}>
+            {SHOW_HUB_EXTRAS && <>
             <div>
               <div
                 className="mb-2 text-xs font-medium tracking-wider"
@@ -737,6 +743,7 @@ export default function ServiceHubPage() {
               </div>
             </div>
 
+            </>}
             <div className="md:col-span-2">
               <div
                 className="mb-2 text-xs font-medium tracking-wider"
