@@ -50,6 +50,7 @@ export function PortalHeader({
   const [orgOpen, setOrgOpen] = useState(false);
   const [viewerId, setViewerId] = useState<string | null>(null);
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
+  const [email, setEmail] = useState<string | null>(null);
   const { directory, loading, error } = useOrgDirectory(orgOpen);
 
   const parts = useMemo(() => userInfoLine.split(" / "), [userInfoLine]);
@@ -66,6 +67,7 @@ export function PortalHeader({
       const id = session?.user?.id;
       if (!id || cancelled) return;
       setViewerId(id);
+      setEmail(session?.user?.email ?? null);
       // 사진 칸이 아직 없으면 오류가 나므로 조용히 넘어간다.
       const { data, error: photoError } = await supabase.from("profiles").select("photo_url").eq("id", id).maybeSingle();
       if (!cancelled && !photoError) setPhotoUrl((data?.photo_url as string | null | undefined) ?? null);
@@ -112,7 +114,7 @@ export function PortalHeader({
 
           {showHubNotifications ? <HubNotifications /> : null}
 
-          <UserMenu name={name} photoUrl={photoUrl} isSuper={isSuper} onLogout={onLogout} />
+          <UserMenu name={name} email={email} photoUrl={photoUrl} isSuper={isSuper} onLogout={onLogout} />
         </div>
       </div>
 
