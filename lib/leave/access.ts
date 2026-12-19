@@ -2,7 +2,7 @@ import { isSuperAdminUser } from "@/lib/luna/auth";
 import { isActiveStaff } from "./staff-status";
 import { NextRequest, NextResponse } from "next/server";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
-import { canAccessLeave, LEAVE_DEFAULT_PREVIEW_EMAILS } from "./preview";
+import { canAccessLeave, canOpenLeave, LEAVE_DEFAULT_PREVIEW_EMAILS } from "./preview";
 import { getApiUser, getServiceSupabase } from "@/lib/auth/get-api-user";
 import { getProfileRole, isWebsiteTesterRole } from "@/lib/auth/website-tester";
 import { kstToday } from "./ledger-db";
@@ -26,7 +26,8 @@ export function isLeavePreviewEmail(email: string | null | undefined): boolean {
 }
 
 export function canAccessLeaveOnServer(user: User): boolean {
-  return canAccessLeave(user, process.env.VERCEL_ENV ?? "", leavePreviewEmails());
+  // 오픈(12-19): 대표 메일 한정을 풀고 로그인 계정 모두 허용. 재직 여부는 checkLeaveAccess 가 본다.
+  return !user.is_anonymous && canOpenLeave(user);
 }
 
 type LeaveScope = "weekend-ledger" | "ledger" | "ceo" | "projects" | "weekend-review";

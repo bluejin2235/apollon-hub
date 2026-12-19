@@ -7,7 +7,7 @@ import { PortalHeader } from "@/components/portal/portal-header";
 import { signOutAndRedirectToLogin } from "@/lib/auth/logout";
 import { useRequirePortalSession } from "@/lib/auth/use-require-portal-session";
 import { formatPortalHeaderUserInfo } from "@/lib/portal/profile";
-import { canAccessLeave } from "@/lib/leave/preview";
+import { canAccessLeave, canOpenLeave } from "@/lib/leave/preview";
 
 export default function LeaveLayout({ children }: { children: ReactNode }) {
   const { status, profile } = useRequirePortalSession();
@@ -19,7 +19,7 @@ export default function LeaveLayout({ children }: { children: ReactNode }) {
   const personalHistory = pathname === "/leave/annual/history";
   const guardedLedger = pathname === "/leave/annual" || pathname === "/leave/annual/sick";
   const representativePage = pathname === "/leave/admin";
-  const leaveAccess = representativePage ? canAccessLeave(profile, "production") : canAccessLeave(profile);
+  const leaveAccess = representativePage ? canAccessLeave(profile, "production") : canOpenLeave(profile);
   return (
     <div className="min-h-screen bg-slate-50">
       <PortalHeader userInfoLine={userInfoLine} onLogout={() => void signOutAndRedirectToLogin()} role={profile?.role} />
