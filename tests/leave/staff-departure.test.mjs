@@ -94,7 +94,7 @@ test("퇴사한 담당자의 이름과 재지정 표시를 보존하고 새 담�
 
 test("퇴사한 직원의 접근 및 대리 신청을 거부한다", async () => {
   const access = loadTs("lib/leave/access.ts", {
-    "next/server": mocks["next/server"], "./preview": { canAccessLeave: () => true, LEAVE_DEFAULT_PREVIEW_EMAILS: [] },
+    "next/server": mocks["next/server"], "./preview": { canAccessLeave: () => true, canOpenLeave: () => true, LEAVE_DEFAULT_PREVIEW_EMAILS: [] },
     "@/lib/auth/get-api-user": { getApiUser: async () => ({ id: former }), getServiceSupabase: () => admin },
     "@/lib/auth/website-tester": {}, "./ledger-db": ledger, "./staff-status": status, "./rules": rules, "./weekend-approver": weekend
   });
@@ -102,6 +102,15 @@ test("퇴사한 직원의 접근 및 대리 신청을 거부한다", async () =>
   const db = fakeDb({ leave_staff: tables.leave_staff, profiles: [current, tester].map(id => ({ id, status: "퇴사" })) });
   assert.equal((await access.checkLeaveAccess(db, { id: current }, undefined, true)).error.status, 403);
   assert.equal((await access.checkLeaveAccess(db, { id: tester }, undefined, true)).error.status, 403);
+  // 직원 표나 프로필 행이 없는 계정은 재직이 아니다 · 익명 로그인은 어느 문에서도 401
+  const empty = fakeDb({ leave_staff: [], profiles: [] });
+  assert.equal((await access.checkLeaveAccess(empty, { id: "없는계정" }, undefined, true)).error.status, 403);
+  const anon = loadTs("lib/leave/access.ts", {
+    "next/server": mocks["next/server"], "./preview": { canAccessLeave: () => true, canOpenLeave: () => true, LEAVE_DEFAULT_PREVIEW_EMAILS: [] },
+    "@/lib/auth/get-api-user": { getApiUser: async () => ({ id: current, is_anonymous: true }), getServiceSupabase: () => admin },
+    "@/lib/auth/website-tester": {}, "./ledger-db": ledger, "./staff-status": status, "./rules": rules, "./weekend-approver": weekend
+  });
+  for (const scope of [undefined, "ledger", "weekend-ledger", "ceo", "projects", "weekend-review"]) assert.equal((await anon.requireLeaveUser({}, scope)).error.status, 401);
   assert.ok((await status.departedIds(db, [current])).has(current));
   const directory = loadTs("app/api/leave/staff/route.ts", {
     ...mocks, "@/lib/leave/access": { requireLeaveUser: async () => ({ admin: db }) }
