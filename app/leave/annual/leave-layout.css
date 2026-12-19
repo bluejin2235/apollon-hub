@@ -160,3 +160,29 @@
   .lv .history-tabs.inbox-tabs { flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; }
   .lv .inbox-tabs button { flex: 0 0 auto; min-height: 44px; }
 }
+
+/* 전 직원 연차 현황 · 휴대폰 카드 시안 B (12-20 블루진 「B로」). 글꼴 하나 · 크기 3단계(22 · 15 · 13) · 숫자 오른쪽 정렬 · 0은 흐리게 · 가는 선 */
+.lv .staff-cards-b{gap:12px;font-variant-numeric:tabular-nums}
+.lv .staff-cards-b > li{display:block;padding:0;border:1px solid #e5e7eb;border-radius:17px;background:#fff;box-shadow:0 2px 5px #18204506;overflow:hidden;font-size:15px;color:#181c30;letter-spacing:-.02em}
+.lv .staff-cards-b small{display:block;font-size:13px;font-weight:500;color:#60697d}
+.lv .staff-cards-b svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.lv .staff-card-summary{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:12px 16px 16px}
+.lv .staff-card-who{min-width:0}
+.lv .staff-cards-b .staff-card-name{display:flex;align-items:center;gap:5px;min-height:44px;min-width:44px;padding:0;border:0;background:none;color:#181c30;font:inherit;font-size:22px;font-weight:700;line-height:1.22;letter-spacing:-.035em;text-align:left;overflow-wrap:anywhere}
+.lv .staff-card-name svg{color:#60697d}
+.lv .staff-card-balance{text-align:right;padding-top:5px;white-space:nowrap}
+.lv .staff-card-balance strong{display:block;margin-top:4px;font-size:22px;line-height:1.22;font-weight:800;letter-spacing:-.015em;color:var(--accent,#4f46e5)}
+.lv .staff-card-balance strong.negative{color:#cf303d}
+.lv .staff-cards-b .staff-card-fold{display:flex;justify-content:space-between;align-items:center;width:100%;min-height:44px;padding:0 16px;border:0;border-top:1px solid #e5e7eb;border-radius:0;background:none;font:inherit;font-size:13px;font-weight:550;color:#60697d}
+.lv .staff-card-usage{display:flex;align-items:center;gap:8px}
+.lv .staff-card-usage b{font-size:15px;color:#181c30}
+.lv .staff-card-action{display:flex;align-items:center;gap:4px;color:var(--accent,#4f46e5);font-weight:650}
+.lv .staff-card-fold[aria-expanded=true] svg{transform:rotate(180deg)}
+.lv .staff-card-table{width:100%;border-collapse:collapse;table-layout:fixed;white-space:nowrap;font-size:15px}
+.lv .staff-card-table :is(th,td){height:44px;padding:0 0 0 2px;border:0;border-top:1px solid #e5e7eb;text-align:right;font-weight:550}
+.lv .staff-card-table :is(th,td):first-child{width:34%;padding-left:16px;text-align:left}
+.lv .staff-card-table :is(th,td):last-child{width:24%;padding-right:16px}
+.lv .staff-card-table thead th{height:34px;font-size:13px;font-weight:600;color:#60697d;background:#f8f9fc}
+.lv .staff-card-table tbody td:last-child{font-weight:720}
+.lv .staff-card-table th small{margin-bottom:2px}
+.lv .staff-card-table :is(.zero,.empty){color:#6b7280;font-weight:450}@media (max-width:767px){.lv .ledger-staff.card{padding:0;border:0;background:transparent;box-shadow:none}.lv .ledger-staff.card > .between{padding:0 3px}}

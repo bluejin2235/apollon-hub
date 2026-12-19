@@ -141,13 +141,6 @@ const STAFF_METRICS = [
   ["사용", "used"],
   ["남은 연차", "remaining"]
 ] as const;
-const MOBILE_STAFF_METRICS = [
-  ["이월", "carryGiven"],
-  ["부여", "grant"],
-  ["리프레시", "refreshGiven"],
-  ["보건 휴가", "healthDays"],
-  ["사용", "used"]
-] as const;
 
 function StaffBalances({ team, current, year, onYear, onPerson }: {
   team: AnnualTeam;
@@ -156,7 +149,14 @@ function StaffBalances({ team, current, year, onYear, onPerson }: {
   onYear: (year: number) => void;
   onPerson: (row: StaffBalance) => void;
 }) {
-  const people = visibleStaff(team.everyone, team.formerStaff ?? [], year, current);
+  // 퇴사자는 이 목록(PC 표 · 휴대폰 카드)에 보이지 않는다 (12-20 블루진). 자료는 그대로, 표시만 뺀다.
+  const people = visibleStaff(team.everyone, team.formerStaff ?? [], year, current).filter((person) => !person.departed);
+  const [openCards, setOpenCards] = useState<Set<string>>(() => new Set());
+  const toggleCard = (userId: string) => setOpenCards((prev) => {
+    const next = new Set(prev);
+    if (next.has(userId)) next.delete(userId); else next.add(userId);
+    return next;
+  });
   const rows = people.map((person) => {
     if (year === current) return { person, ...person };
     const history = team.records?.[person.userId]?.years.find((entry) => entry.year === year);
@@ -187,32 +187,60 @@ function StaffBalances({ team, current, year, onYear, onPerson }: {
             </thead>
             <tbody>
               {rows.map((row) => (
-                <tr key={row.userId} className={row.departed && row.lastYear === year ? "departed-row" : undefined}>
-                  <th scope="row"><button type="button" className="text-link ledger-link-button" aria-haspopup="dialog" onClick={() => onPerson(row.person)}>{row.name}{row.departed && <DepartureBadge />}</button></th>
+                <tr key={row.userId}>
+                  <th scope="row"><button type="button" className="text-link ledger-link-button" aria-haspopup="dialog" onClick={() => onPerson(row.person)}>{row.name}</button></th>
                   <td>{row.dept || "미등록"}</td>
                   {STAFF_METRICS.map(([label, key]) => <td key={label}>{renderMetric(row, key)}</td>)}
                 </tr>
               ))}
             </tbody>
           </table>
-          <ul className="staff-balances-cards staff-balances-current">
-            {rows.map((row) => (
-              <li key={row.userId} className={row.departed && row.lastYear === year ? "departed-row" : undefined}>
-                <div className="staff-balance-heading">
-                  <h3><button type="button" className="text-link ledger-link-button" aria-haspopup="dialog" onClick={() => onPerson(row.person)}>{row.name}{row.departed && <DepartureBadge />}</button></h3>
-                  <span>{row.dept || "미등록"}</span>
-                </div>
-                <dl className="staff-balance-metrics muted">
-                  {MOBILE_STAFF_METRICS.map(([label, key]) => (
-                    <div key={key}><dt>{label}</dt><dd>{renderMetric(row, key)}</dd></div>
-                  ))}
-                </dl>
-                <div className="staff-balance-remaining">
-                  <span className="muted">남은 연차</span>
-                  <strong className="num">{displayDays(row.remaining)}</strong>
-                </div>
-              </li>
-            ))}
+          <ul className="staff-balances-cards staff-cards-b">
+            {rows.map((row) => {
+              const open = openCards.has(row.userId);
+              const now = year === current;
+              const health = row.healthDays ? row.healthDays[year] ?? 0 : null;
+              const detail: [ReactNode, number | null | undefined, number | null | undefined, number | null | undefined][] = [
+                [<>이월{row.carryGiven ? <small>6/30 만료</small> : null}</>, row.carryGiven, now ? row.carryUsed : null, now ? row.carryRemain : null],
+                ["부여", row.grant, now ? row.grantUsed : null, now ? row.grantRemain : null],
+                ["리프레시", row.refreshGiven, null, now ? row.refreshRemaining : null],
+                ["보건 휴가", null, health, null]
+              ];
+              const panelId = `staff-card-${row.userId}`;
+              return (
+                <li key={row.userId}>
+                  <div className="staff-card-summary">
+                    <div className="staff-card-who">
+                      <button type="button" className="staff-card-name" aria-haspopup="dialog" onClick={() => onPerson(row.person)}>
+                        {row.name}<svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" /></svg>
+                      </button>
+                      <small>{row.dept || "미등록"}</small>
+                    </div>
+                    <div className="staff-card-balance">
+                      <small>남은 연차</small>
+                      <strong className={(row.remaining ?? 0) < 0 ? "negative" : undefined}>{displayDays(row.remaining)}</strong>
+                    </div>
+                  </div>
+                  <button type="button" className="staff-card-fold" aria-expanded={open} aria-controls={panelId} onClick={() => toggleCard(row.userId)}>
+                    <span className="staff-card-usage">사용 합계 <b>{displayDays(row.used)}</b></span>
+                    <span className="staff-card-action">{open ? "상세 접기" : "상세 보기"}<svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg></span>
+                  </button>
+                  <div id={panelId} hidden={!open}>
+                    <table className="staff-card-table" aria-label={`${row.name} 연차 내역`}>
+                      <thead><tr><th scope="col">항목 (일)</th><th scope="col">부여</th><th scope="col">사용</th><th scope="col">남음</th></tr></thead>
+                      <tbody>
+                        {detail.map(([label, ...nums], index) => (
+                          <tr key={index}>
+                            <th scope="row" className={nums.every((n) => !n) ? "zero" : undefined}>{label}</th>
+                            {nums.map((n, cell) => <td key={cell} className={n == null ? "empty" : n === 0 ? "zero" : undefined}>{n == null ? "-" : n.toFixed(2)}</td>)}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         </>
       )}
