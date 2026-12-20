@@ -1,6 +1,5 @@
 "use client";
 
-import { DepartureBadge } from "./departure-badge";
 import { visibleStaff } from "@/lib/leave/staff-list";
 
 // 연차·반차 화면 12장 (시안: Z:\13 Working\연차대장\UI설계\01_연차반차). 화면은 자료를 받아 그리기만 한다.
@@ -71,7 +70,7 @@ const EVENT_LABEL = {
 } satisfies Record<Exclude<TeamEvent["kind"], "refresh"> | "birthday", string>;
 type EventKind = keyof typeof EVENT_LABEL;
 const EVENT_ORDER = Object.keys(EVENT_LABEL) as EventKind[];
-type CalItem = { departed?: boolean; requestId?: string; fullName: string; days: number | null; key: string; start: string; end: string; lane: number; cls: EventKind; name: string; title: string };
+type CalItem = { requestId?: string; fullName: string; days: number | null; key: string; start: string; end: string; lane: number; cls: EventKind; name: string; title: string };
 /** 같은 신청의 날짜를 한 막대로 묶고, 기간이 겹치는 막대에 각각 줄을 배정한다. */
 function buildCalItems(team: AnnualTeam, ym: [number, number], hol: Map<string, string | null>, filters: { dept: string; person: string; kind: string }): CalItem[] {
   const departed = new Map(team.formerStaff?.map((row) => [row.userId, row.lastYear]));
@@ -80,7 +79,8 @@ function buildCalItems(team: AnnualTeam, ym: [number, number], hol: Map<string, 
     (!filters.dept || departments.get(userId) === filters.dept) && (!filters.person || userId === filters.person) && (!filters.kind || kind === filters.kind);
   const groups = new Map<string, (TeamEvent & { kind: Exclude<EventKind, "birthday"> })[]>();
   for (const [index, event] of team.team.entries()) {
-    if (departed.has(event.userId) && departed.get(event.userId) !== ym[0]) continue;
+    // 퇴사자 일정은 달력에 보이지 않는다 (12-20 블루진 「아예 안 보이게」). 자료는 그대로.
+    if (departed.has(event.userId)) continue;
     if (event.kind === "refresh" || !matches(event.userId, event.kind) || (!event.startOn && event.kind === "whole" && hol.has(event.date))) continue;
     const key = event.requestId ? event.requestId + event.kind : event.kind === "whole" ? event.userId + event.kind : String(index);
     const group = groups.get(key) ?? [];
@@ -97,7 +97,7 @@ function buildCalItems(team: AnnualTeam, ym: [number, number], hol: Map<string, 
       const range = kind === "whole" ? workdayRange(startOn, endOn, holidays) : { first: startOn, last: endOn, days };
       if (!range) continue;
       const calendarDays = kind === "whole" && days != null && days % 1 === 0 ? range.days : days;
-      raw.push({ requestId: events[0].requestId, departed: departed.has(events[0].userId), fullName: name, days: calendarDays ?? null, key, start: range.first, end: range.last, cls: kind, name: givenName(name), title: name + " " + EVENT_LABEL[kind] });
+      raw.push({ requestId: events[0].requestId, fullName: name, days: calendarDays ?? null, key, start: range.first, end: range.last, cls: kind, name: givenName(name), title: name + " " + EVENT_LABEL[kind] });
       continue;
     }
     const dates = [...new Set(events.map((event) => event.date))].sort();
@@ -105,7 +105,7 @@ function buildCalItems(team: AnnualTeam, ym: [number, number], hol: Map<string, 
     const add = (endIndex: number) => {
       const start = dates[startIndex];
       const end = dates[endIndex];
-      raw.push({ departed: departed.has(events[0].userId), fullName: name, days: days ?? (kind === "morning" || kind === "afternoon" || kind === "birthday_half" ? 0.5 : endIndex - startIndex + 1), key: key + start, start, end, cls: kind, name: givenName(name), title: name + " " + EVENT_LABEL[kind] });
+      raw.push({ fullName: name, days: days ?? (kind === "morning" || kind === "afternoon" || kind === "birthday_half" ? 0.5 : endIndex - startIndex + 1), key: key + start, start, end, cls: kind, name: givenName(name), title: name + " " + EVENT_LABEL[kind] });
     };
     for (let i = 1; i < dates.length; i++) {
       let next = addDays(dates[i - 1], 1);
@@ -298,9 +298,9 @@ export function OverviewView({ data, team, teamError, onRetryTeam, ym, onMonth, 
               <button
                 key={it.key}
                 type="button"
-                className={`bar ledger-bar ${it.departed ? "former" : it.cls}${first ? " first" : ""}${last ? " last" : ""}`}
+                className={`bar ledger-bar ${it.cls}${first ? " first" : ""}${last ? " last" : ""}`}
                 title={it.title}
-                aria-label={it.title + (it.departed ? " 퇴사" : "")}
+                aria-label={it.title}
                 aria-haspopup="dialog"
                 tabIndex={first ? 0 : -1}
                 onClick={() => setDetail(it)}
@@ -308,7 +308,7 @@ export function OverviewView({ data, team, teamError, onRetryTeam, ym, onMonth, 
                 {first ? (
                   <span className="bar-label">
                     <i className="dot" aria-hidden="true" />
-                    {it.name} {EVENT_LABEL[it.cls]}{it.departed && <DepartureBadge />}
+                    {it.name} {EVENT_LABEL[it.cls]}
                   </span>
                 ) : null}
               </button>
@@ -378,9 +378,9 @@ export function OverviewView({ data, team, teamError, onRetryTeam, ym, onMonth, 
               <ul className="stack">
                 {expanded?.items.map((it) => (
                   <li key={it.key}>
-                    <button type="button" className={"event ledger-event-link " + (it.departed ? "former" : it.cls)} onClick={() => setDetail(it)}>
+                    <button type="button" className={"event ledger-event-link " + it.cls} onClick={() => setDetail(it)}>
                       <i className="dot" aria-hidden="true" />
-                      {it.title}{it.departed && <DepartureBadge />}
+                      {it.title}
                     </button>
                   </li>
                 ))}
@@ -397,12 +397,6 @@ export function OverviewView({ data, team, teamError, onRetryTeam, ym, onMonth, 
             </div>
           </section>
         {team ? <StaffBalances team={team} current={current} year={year} onYear={setYear} onPerson={setSelected} /> : null}
-        {team?.formerStaff?.length ? <details className="card">
-          <summary>퇴직 직원 기록</summary>
-          <ul className="history-list stack">{team.formerStaff.map((row) => (
-            <li key={row.userId}><button type="button" className="text-link ledger-link-button" aria-haspopup="dialog" onClick={() => setSelected(row)}>{row.name}<DepartureBadge />{row.dept ? " · " + row.dept : ""}</button></li>
-          ))}</ul>
-        </details> : null}
       </div>
       {detail ? (
         <CalendarDetail key={detail.key} detail={detail} onClose={() => setDetail(null)} />
@@ -439,7 +433,7 @@ function CalendarDetail({ detail, onClose }: { detail: CalItem; onClose: () => v
       .catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => controller.abort();
   }, [requestId]);
-  const rows: [string, ReactNode][] = [["이름", <span key="name">{detail.fullName}{detail.departed && <DepartureBadge />}</span>], [detail.cls === "off" ? "상태" : "종류", EVENT_LABEL[detail.cls]], ["기간", <NoBreakRange key="range" text={rangeFull(detail.start, detail.end)} />]];
+  const rows: [string, ReactNode][] = [["이름", <span key="name">{detail.fullName}</span>], [detail.cls === "off" ? "상태" : "종류", EVENT_LABEL[detail.cls]], ["기간", <NoBreakRange key="range" text={rangeFull(detail.start, detail.end)} />]];
   if (detail.cls !== "off") rows.push(["일수", detail.days == null ? "해당 없음" : fmt(detail.days)]);
   if (reason) rows.push(["사유", reason]);
   return (
