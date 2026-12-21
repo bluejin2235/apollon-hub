@@ -5,6 +5,7 @@ import { AUTO_BIRTHDAY_REASON, birthdayOn, birthdayRuleDate, staffBirthday } fro
 import { loadLedgerHolidays, loadLedgerStaff } from "./ledger-db";
 import { findLeaveOverlap } from "./request-overlap";
 import { LEAVE_TEST_USER_IDS } from "./rules";
+import { notifyAllStaff } from "./all-mail";
 
 function allStaffEnabled() {
   const deployment = process.env.VERCEL_ENV;
@@ -83,7 +84,10 @@ async function insertBirthday(admin: SupabaseClient, plan: BirthdayPlan, asOf: s
     start_on: plan.startOn, end_on: plan.startOn, event_on: plan.eventOn,
     days: 0.5, annual_days: 0, reason: AUTO_BIRTHDAY_REASON
   });
-  if (!error) return "created";
+  if (!error) {
+    await notifyAllStaff(admin, { source: "req", id, userId: plan.userId, type: "birthday_half", startOn: plan.startOn, endOn: plan.startOn, days: 0.5, action: "등록" });
+    return "created";
+  }
   if (error.code === "23505" && await birthdayExists(admin, plan.userId, plan.eventOn)) return "skipped";
   throw error;
 }

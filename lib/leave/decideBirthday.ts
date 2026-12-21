@@ -4,6 +4,7 @@ import { matchesApproval } from "./mail-action";
 import { getCalendarSink } from "@/lib/leave/notion-sink";
 import { isLeaveMailPreview, sendBirthdayDecisionMail } from "@/lib/leave/mail";
 import { LEAVE_TYPE_LABEL } from "@/lib/leave/rules";
+import { notifyAllStaff } from "@/lib/leave/all-mail";
 
 export async function decideBirthday(gate: { admin: SupabaseClient; user: User }, body: Record<string, unknown>, version?: string) {
   const id = String(body.id ?? "");
@@ -47,5 +48,6 @@ export async function decideBirthday(gate: { admin: SupabaseClient; user: User }
     }
   }
   const mailSent = await sendBirthdayDecisionMail(gate.admin, String(cur.user_id), id, String(cur.start_on), approve, note, notion).catch(() => false);
+  if (approve) await notifyAllStaff(gate.admin, { source: "req", id, userId: String(cur.user_id), type: "birthday_half", startOn: String(cur.start_on), endOn: String(cur.end_on), days: cur.days, action: "등록" });
   return NextResponse.json({ ok: true, status: approve ? "confirmed" : "rejected", notion, mailPreview: isLeaveMailPreview(), mailSent });
 }

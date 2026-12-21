@@ -4,6 +4,7 @@ import { activeWeekendStatus, canRequestChange, changeRequestUnavailable, validL
 import { weekendCarryWarning } from "./carry";
 import { isMissingLeaveColumn, kstToday, loadLedgerHolidays } from "./ledger-db";
 import { getCalendarSink } from "./notion-sink";
+import { holdWeekendRegistration, notifyAllStaff, weekendNotice } from "@/lib/leave/all-mail";
 import { isWeekend } from "./rules";
 
 export async function changeWeekend(admin: SupabaseClient, actor: string, ceo: boolean, id: string, body: Record<string, unknown>, cancel: boolean, changeRequestId?: string) {
@@ -61,6 +62,17 @@ export async function changeWeekend(admin: SupabaseClient, actor: string, ceo: b
     else {
       const profile = await admin.from("profiles").select("name").eq("id", row.user_id).maybeSingle();
       await getCalendarSink().update(row.notion_page_id, { title: `${profile.data?.name ?? ""} 휴일 근무`, start: workOn, leaveType: "weekend_work" }).catch(() => undefined);
+    }
+  }
+  // 사전 승인으로 전사에 알린 휴일 근무가 취소되거나 근무일이 바뀌면 한 번 더 알린다.
+  // 근무일 변경 뒤 다시 사전 승인될 때는 이미 변경 메일이 나갔으므로 등록 메일을 다시 보내지 않는다.
+  if (["approved", "reported", "done"].includes(String(row.status)) && (cancel || dateChanged)) {
+    const userId = String(row.user_id);
+    const stamp = String(row.leader_approved_at ?? row.work_on);
+    if (cancel) await notifyAllStaff(admin, { ...weekendNotice(id, userId, String(row.work_on), "취소"), stamp });
+    else {
+      await holdWeekendRegistration(admin, id, userId, workOn); // 재승인이 먼저 와도 등록이 중복되지 않게 먼저 잡는다
+      await notifyAllStaff(admin, { ...weekendNotice(id, userId, workOn, "수정"), stamp });
     }
   }
   return NextResponse.json({ ok: true, warning, status: cancel ? "cancelled" : dateChanged ? "requested" : row.status });
