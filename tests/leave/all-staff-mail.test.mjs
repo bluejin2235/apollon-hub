@@ -277,3 +277,46 @@ test("발송이 늦어져도 정해진 시간 안에 돌아온다", async (t) =>
   t.mock.timers.tick(all.ALL_STAFF_WAIT_MS);
   assert.equal(await pending, false);
 });
+test("본문 한 문장(블루진 확정 문구): 등록", () => {
+  const s = (extra) => all.allStaffSentence(notice(extra), "이택진");
+  const tail = " 업무에 참고해 주세요.";
+  assert.equal(s({ type: "annual", startOn: "2026-12-24", endOn: "2026-12-28", days: 3 }), "이택진님이 12/24(목)부터 12/28(월)까지 연차를 사용합니다." + tail);
+  assert.equal(s({ type: "annual", days: 1 }), "이택진님이 12/21(월) 연차를 사용합니다." + tail);
+  assert.equal(s({ type: "half_am" }), "이택진님이 12/21(월) 오전에 반차를 사용합니다." + tail);
+  assert.equal(s({ type: "half_pm" }), "이택진님이 12/21(월) 오후에 반차를 사용합니다." + tail);
+  assert.equal(s({ type: "birthday_half" }), "이택진님이 12/21(월) 생일 반차를 사용합니다." + tail);
+  assert.equal(s({ type: "menstrual", days: 1 }), "이택진님이 12/21(월) 보건 휴가를 사용합니다." + tail);
+  assert.equal(s({ source: "wk", type: "weekend_work", endOn: undefined, days: undefined, startOn: "2026-12-26" }), "이택진님이 12/26(토) 휴일 근무를 합니다." + tail);
+  assert.equal(s({ type: "congrats", startOn: "2026-12-21", endOn: "2026-12-23", days: 3 }), "이택진님이 12/21(월)부터 12/23(수)까지 경조 휴가를 사용합니다." + tail);
+  assert.equal(s({ type: "congrats", days: 1 }), "이택진님이 12/21(월) 경조 휴가를 사용합니다." + tail);
+  assert.equal(s({ type: "sick_other", startOn: "2026-12-21", endOn: "2026-12-22", days: 2 }), "이택진님이 12/21(월)부터 12/22(화)까지 병가입니다." + tail);
+  assert.equal(s({ type: "sick_work", days: 1 }), "이택진님이 12/21(월) 병가입니다." + tail);
+});
+
+test("본문 한 문장: 취소 · 변경", () => {
+  const s = (extra) => all.allStaffSentence(notice(extra), "이택진");
+  const tail = " 업무에 참고해 주세요.";
+  assert.equal(s({ type: "annual", days: 1, action: "취소" }), "이택진님이 12/21(월) 연차를 취소하였습니다." + tail);
+  assert.equal(s({ type: "half_pm", action: "취소" }), "이택진님이 12/21(월) 오후 반차를 취소하였습니다." + tail);
+  assert.equal(s({ type: "menstrual", action: "취소" }), "이택진님이 12/21(월) 보건 휴가를 취소하였습니다." + tail);
+  assert.equal(s({ type: "sick_other", action: "취소", endOn: "2026-12-22" }), "이택진님이 12/21(월)~12/22(화) 병가를 취소하였습니다." + tail);
+  assert.equal(s({ source: "wk", type: "weekend_work", endOn: undefined, action: "취소", startOn: "2026-12-26" }), "이택진님이 12/26(토) 휴일 근무를 취소하였습니다." + tail);
+  assert.equal(s({ type: "annual", action: "수정", startOn: "2026-12-22", endOn: "2026-12-22" }), "이택진님이 연차를 12/22(화)로 변경하였습니다." + tail);
+  assert.equal(s({ type: "congrats", action: "수정", startOn: "2026-12-22", endOn: "2026-12-24" }), "이택진님이 경조 휴가를 12/22(화)~12/24(목)로 변경하였습니다." + tail);
+  assert.equal(s({ type: "half_am", action: "수정" }), "이택진님이 오전 반차를 12/21(월)로 변경하였습니다." + tail);
+});
+
+test("메일 안에는 큰 제목·작은 글씨 반복 없이 한 문장 + 내 연차 기록 버튼만, 제목줄은 그대로", async (t) => {
+  env(t, PROD);
+  assert.equal(await all.notifyAllStaff(fakeAdmin(), notice({ startOn: "2026-12-21", endOn: "2026-12-21" })), true);
+  const [mailSent] = sent;
+  assert.equal(mailSent.subject, "[오후 반차] 가상직원 — 12/21(월) 0.5일 · 등록");
+  assert.doesNotMatch(mailSent.html, /<h1/);
+  const sentence = "가상직원님이 12/21(월) 오후에 반차를 사용합니다. 업무에 참고해 주세요.";
+  assert.equal(mailSent.html.split(sentence).length - 1, 1);
+  assert.doesNotMatch(mailSent.html, /가상직원 — |\[오후 반차\]|가상직원 · /);
+  assert.match(mailSent.html, /href="https:\/\/[^"]+\/leave\/annual\/history"[^>]*>연차대장 보기</);
+  assert.doesNotMatch(mailSent.html, /href="[^"]+\/leave\/annual"/);
+  assert.match(mailSent.text, new RegExp("^" + sentence.replace(/[()]/g, "\\$&")));
+  assert.doesNotMatch(mailSent.html + mailSent.text, /생리|사유|진단|증빙|010-/);
+});

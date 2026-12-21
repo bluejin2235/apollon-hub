@@ -7,6 +7,8 @@ import { claimMail, hasLeaveMailSender, leaveMailLive, releaseMail, sendLeaveMai
 import { escapeHtml } from "@/lib/mail/hub-email";
 
 export const ALL_STAFF_EMAIL = "all@apollonworks.com";
+/** 「연차대장 보기」 버튼: 받는 사람 본인의 연차 기록 */
+export const ALL_STAFF_CTA_PATH = "/leave/annual/history";
 
 export type AllStaffAction = "등록" | "수정" | "취소";
 export type AllStaffNotice = {
@@ -40,6 +42,23 @@ export function allStaffSummary(n: AllStaffNotice, name: string): string {
   const when = n.endOn && n.endOn !== n.startOn ? `${shortDate(n.startOn)}~${shortDate(n.endOn)}` : shortDate(n.startOn);
   const days = n.days === null || n.days === undefined || n.days === "" || !Number.isFinite(Number(n.days)) ? "" : ` ${Number(n.days)}일`;
   return `[${allStaffKind(n.type)}] ${name} — ${when}${days} · ${n.action}`;
+}
+
+/** 메일 본문 한 문장(블루진 확정 문구 12-21). 하루짜리는 날짜 하나, 기간이면 「부터 ~ 까지」. */
+export function allStaffSentence(n: AllStaffNotice, name: string): string {
+  const start = shortDate(n.startOn);
+  const multi = !!n.endOn && n.endOn !== n.startOn;
+  const range = multi ? `${start}~${shortDate(n.endOn as string)}` : start;
+  const kind = allStaffKind(n.type);
+  const who = `${name}님이`;
+  let body: string;
+  if (n.action === "취소") body = `${who} ${range} ${kind}를 취소하였습니다.`;
+  else if (n.action === "수정") body = `${who} ${kind}를 ${range}로 변경하였습니다.`;
+  else if (n.type === "half_am" || n.type === "half_pm") body = `${who} ${start} ${n.type === "half_am" ? "오전" : "오후"}에 반차를 사용합니다.`;
+  else if (n.type === "weekend_work") body = `${who} ${start} 휴일 근무를 합니다.`;
+  else if (n.type === "sick_work" || n.type === "sick_other") body = multi ? `${who} ${start}부터 ${shortDate(n.endOn as string)}까지 병가입니다.` : `${who} ${start} 병가입니다.`;
+  else body = multi ? `${who} ${start}부터 ${shortDate(n.endOn as string)}까지 ${kind}를 사용합니다.` : `${who} ${start} ${kind}를 사용합니다.`;
+  return `${body} 업무에 참고해 주세요.`;
 }
 
 /** 휴일 근무 알림. 등록은 건 · 근무일마다 한 번(같은 날로 다시 승인돼도 중복 없음). */
@@ -79,14 +98,14 @@ async function deliver(admin: SupabaseClient, n: AllStaffNotice): Promise<boolea
   if (!(await claimMail(admin, key))) return false;
   let sent = false;
   try {
-    const line = allStaffSummary(n, name);
+    // 제목줄은 요약, 메일 안에는 큰 제목·작은 글씨 없이 한 문장 + 버튼만
     sent = await sendLeaveMail(
       { email: ALL_STAFF_EMAIL, name: "전 직원" },
-      line,
-      `${name} · ${allStaffKind(n.type)} ${n.action}`,
-      line.replace(/^\[[^\]]+\] /, ""),
-      `<p>${escapeHtml(line)}</p>`,
-      "/leave/annual",
+      allStaffSummary(n, name),
+      "",
+      "",
+      `<p style="margin:0;font-size:15px;line-height:1.7;word-break:keep-all;">${escapeHtml(allStaffSentence(n, name))}</p>`,
+      ALL_STAFF_CTA_PATH,
       "연차대장 보기"
     );
   } catch {

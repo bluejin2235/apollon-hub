@@ -129,7 +129,7 @@ function leaveShell(params: HubEmailShellParams, actions: HubEmailAction[]) {
   <table role="presentation" align="center" width="100%" cellpadding="0" cellspacing="0" bgcolor="#ffffff" style="max-width:600px;margin:auto;table-layout:fixed;border:1px solid #e4e4ec;border-top:5px solid ${purple};border-radius:14px;font-family:Pretendard,-apple-system,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;color:#242438;overflow-wrap:anywhere;">
     <tr><td style="padding:24px 20px 18px;">
       <div style="font-size:13px;font-weight:700;color:${purple};">아폴론 허브 &nbsp; / &nbsp; ${escapeHtml(params.headerLabel ?? "연차대장")}</div>
-      <h1 style="font-size:22px;line-height:1.4;letter-spacing:-0.5px;margin:14px 0 0;word-break:keep-all;">${escapeHtml(params.title)}</h1>
+      ${params.title ? `<h1 style="font-size:22px;line-height:1.4;letter-spacing:-0.5px;margin:14px 0 0;word-break:keep-all;">${escapeHtml(params.title)}</h1>` : ""}
       ${params.subtitle ? `<p style="margin:6px 0 0;font-size:14px;line-height:1.6;color:#626277;word-break:keep-all;">${escapeHtml(params.subtitle)}</p>` : ""}
     </td></tr>
     <tr><td style="padding:0 20px 24px;font-size:14px;line-height:1.6;">${params.bodyHtml}${actionTable(actions, purple)}</td></tr>
