@@ -110,6 +110,8 @@ type HubEmailShellParams = {
   headerLabel?: string;
   cta?: HubEmailAction | HubEmailAction[];
   variant?: "leave";
+  /** 연차 메일 카드 윗띠 색 (없으면 보라) */
+  accent?: string;
 };
 
 function actionTable(actions: HubEmailAction[], color: string) {
@@ -126,7 +128,7 @@ function actionTable(actions: HubEmailAction[], color: string) {
 function leaveShell(params: HubEmailShellParams, actions: HubEmailAction[]) {
   const purple = "#5942cb";
   return `<!--[if mso]><table role="presentation" width="600" align="center"><tr><td><![endif]-->
-  <table role="presentation" align="center" width="100%" cellpadding="0" cellspacing="0" bgcolor="#ffffff" style="max-width:600px;margin:auto;table-layout:fixed;border:1px solid #e4e4ec;border-top:5px solid ${purple};border-radius:14px;font-family:Pretendard,-apple-system,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;color:#242438;overflow-wrap:anywhere;">
+  <table role="presentation" align="center" width="100%" cellpadding="0" cellspacing="0" bgcolor="#ffffff" style="max-width:600px;margin:auto;table-layout:fixed;border:1px solid #e4e4ec;border-top:5px solid ${params.accent ?? purple};border-radius:14px;font-family:Pretendard,-apple-system,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;color:#242438;overflow-wrap:anywhere;">
     <tr><td style="padding:24px 20px 18px;">
       <div style="font-size:13px;font-weight:700;color:${purple};">아폴론 허브 &nbsp; / &nbsp; ${escapeHtml(params.headerLabel ?? "연차대장")}</div>
       ${params.title ? `<h1 style="font-size:22px;line-height:1.4;letter-spacing:-0.5px;margin:14px 0 0;word-break:keep-all;">${escapeHtml(params.title)}</h1>` : ""}

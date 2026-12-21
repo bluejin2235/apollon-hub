@@ -61,6 +61,49 @@ export function allStaffSentence(n: AllStaffNotice, name: string): string {
   return `${body} 업무에 참고해 주세요.`;
 }
 
+// ── 메일 카드(안1 · 제목 확장형, 12-21 블루진 확정) ──
+const CHIP: Record<string, { fg: string; bg: string }> = {
+  annual: { fg: "#5737c6", bg: "#eee9ff" },
+  half_am: { fg: "#076641", bg: "#d9f5e7" }, half_pm: { fg: "#076641", bg: "#d9f5e7" }, birthday_half: { fg: "#076641", bg: "#d9f5e7" },
+  menstrual: { fg: "#a02965", bg: "#fce4f0" },
+  weekend_work: { fg: "#994407", bg: "#ffebd5" },
+  congrats: { fg: "#2159af", bg: "#e0edff" },
+  sick_work: { fg: "#475267", bg: "#e8ebf1" }, sick_other: { fg: "#475267", bg: "#e8ebf1" }
+};
+const CANCEL_CHIP = { fg: "#b52535", bg: "#ffe4e6" };
+export const ALL_STAFF_ACCENT = { normal: "#573cca", cancel: "#c83b47" };
+
+/** 카드 셋째 줄(동사). 확정 문구와 뜻이 같게: 칩이 종류를, 큰 날짜가 날짜를 맡는다. */
+export function allStaffVerb(n: AllStaffNotice): string {
+  if (n.action === "취소") return "취소하였습니다.";
+  if (n.action === "수정") return "위 날짜로 변경하였습니다.";
+  if (n.type === "weekend_work") return "휴일 근무를 합니다.";
+  if (n.type === "sick_work" || n.type === "sick_other") return "병가입니다.";
+  return "사용합니다.";
+}
+
+const formatDays = (days: AllStaffNotice["days"]) =>
+  days === null || days === undefined || days === "" || !Number.isFinite(Number(days)) ? "" : `${Number(days)}일`;
+
+/** 메일 카드 본문(표 + 인라인 CSS). 이름 / 큰 날짜 + 종류 칩 + 일수 / 동사 + 「업무에 참고해 주세요.」 */
+export function allStaffCardHtml(n: AllStaffNotice, name: string): string {
+  const cancel = n.action === "취소";
+  const multi = !!n.endOn && n.endOn !== n.startOn;
+  const chip = cancel ? CANCEL_CHIP : CHIP[n.type] ?? CHIP.annual;
+  const strike = cancel ? "text-decoration:line-through;" : "";
+  const dateStyle = `display:inline-block;vertical-align:middle;font-size:${multi ? 24 : 34}px;line-height:${multi ? 37 : 47}px;font-weight:700;letter-spacing:-1px;color:#242438;white-space:nowrap;${strike}`;
+  const date = multi
+    ? `${escapeHtml(shortDate(n.startOn))}<span style="font-weight:400;color:#74748b;"> ~ </span>${escapeHtml(shortDate(n.endOn as string))}`
+    : escapeHtml(shortDate(n.startOn));
+  const days = cancel || n.type === "weekend_work" ? "" : formatDays(n.days);
+  const sentence = escapeHtml(allStaffSentence(n, name));
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-spacing:0;border-collapse:separate;word-break:keep-all;" aria-label="${sentence}" title="${sentence}">
+<tr><td style="padding:4px 0 0;font-size:21px;line-height:30px;font-weight:500;letter-spacing:-0.7px;color:#242438;">${escapeHtml(name)}님이</td></tr>
+<tr><td style="padding:5px 0 10px;font-size:1px;line-height:47px;"><span style="${dateStyle}">${date}</span><span style="display:inline-block;vertical-align:middle;width:12px;">&nbsp;</span><span style="display:inline-block;vertical-align:middle;white-space:nowrap;"><span style="display:inline-block;vertical-align:middle;padding:0 11px;border-radius:7px;color:${chip.fg};background-color:${chip.bg};font-size:16px;line-height:32px;font-weight:700;letter-spacing:-0.4px;white-space:nowrap;">${escapeHtml(allStaffKind(n.type))}</span>${days ? `<span style="display:inline-block;vertical-align:middle;font-size:15px;font-weight:600;line-height:24px;letter-spacing:-0.35px;margin-left:9px;color:#626277;">${escapeHtml(days)}</span>` : ""}</span></td></tr>
+<tr><td style="font-size:16px;line-height:26px;font-weight:600;letter-spacing:-0.5px;color:#242438;">${escapeHtml(allStaffVerb(n))} <span style="color:#626277;font-weight:400;">업무에 참고해 주세요.</span></td></tr>
+</table>`;
+}
+
 /** 휴일 근무 알림. 등록은 건 · 근무일마다 한 번(같은 날로 다시 승인돼도 중복 없음). */
 export const weekendNotice = (id: string, userId: string, workOn: string, action: AllStaffAction): AllStaffNotice =>
   ({ source: "wk", id, userId, type: "weekend_work", startOn: workOn, action });
@@ -104,9 +147,12 @@ async function deliver(admin: SupabaseClient, n: AllStaffNotice): Promise<boolea
       allStaffSummary(n, name),
       "",
       "",
-      `<p style="margin:0;font-size:15px;line-height:1.7;word-break:keep-all;">${escapeHtml(allStaffSentence(n, name))}</p>`,
+      allStaffCardHtml(n, name),
       ALL_STAFF_CTA_PATH,
-      "연차대장 보기"
+      "연차대장 보기",
+      undefined,
+      undefined,
+      { accent: n.action === "취소" ? ALL_STAFF_ACCENT.cancel : ALL_STAFF_ACCENT.normal, text: allStaffSentence(n, name) }
     );
   } catch {
     sent = false;

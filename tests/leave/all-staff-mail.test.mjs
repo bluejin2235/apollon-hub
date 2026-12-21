@@ -306,17 +306,66 @@ test("본문 한 문장: 취소 · 변경", () => {
   assert.equal(s({ type: "half_am", action: "수정" }), "이택진님이 오전 반차를 12/21(월)로 변경하였습니다." + tail);
 });
 
-test("메일 안에는 큰 제목·작은 글씨 반복 없이 한 문장 + 내 연차 기록 버튼만, 제목줄은 그대로", async (t) => {
+test("안1 카드: 이름 / 큰 날짜 + 종류 칩 + 일수 / 동사, 제목줄·버튼 주소 그대로, 반복 없음", async (t) => {
   env(t, PROD);
-  assert.equal(await all.notifyAllStaff(fakeAdmin(), notice({ startOn: "2026-12-21", endOn: "2026-12-21" })), true);
+  assert.equal(await all.notifyAllStaff(fakeAdmin(), notice()), true);
   const [mailSent] = sent;
   assert.equal(mailSent.subject, "[오후 반차] 가상직원 — 12/21(월) 0.5일 · 등록");
-  assert.doesNotMatch(mailSent.html, /<h1/);
+  const html = mailSent.html;
+  assert.doesNotMatch(html, /<h1/);
+  assert.match(html, /border-top:5px solid #573cca/);
+  assert.match(html, />가상직원님이</);
+  assert.match(html, /font-size:34px[^>]*>12\/21\(월\)</);
+  assert.match(html, /color:#076641;background-color:#d9f5e7;[^>]*>오후 반차</);
+  assert.match(html, />0\.5일</);
+  assert.match(html, />사용합니다\. <span[^>]*>업무에 참고해 주세요\.</);
   const sentence = "가상직원님이 12/21(월) 오후에 반차를 사용합니다. 업무에 참고해 주세요.";
-  assert.equal(mailSent.html.split(sentence).length - 1, 1);
-  assert.doesNotMatch(mailSent.html, /가상직원 — |\[오후 반차\]|가상직원 · /);
-  assert.match(mailSent.html, /href="https:\/\/[^"]+\/leave\/annual\/history"[^>]*>연차대장 보기</);
-  assert.doesNotMatch(mailSent.html, /href="[^"]+\/leave\/annual"/);
-  assert.match(mailSent.text, new RegExp("^" + sentence.replace(/[()]/g, "\\$&")));
-  assert.doesNotMatch(mailSent.html + mailSent.text, /생리|사유|진단|증빙|010-/);
+  assert.match(html, new RegExp(`aria-label="${sentence.replace(/[().]/g, "\\$&")}"`));
+  assert.doesNotMatch(html, /가상직원 — |\[오후 반차\]/); // 제목줄 반복 없음
+  assert.match(html, /href="https:\/\/[^"]+\/leave\/annual\/history"[^>]*>연차대장 보기</);
+  assert.match(mailSent.text, new RegExp("^" + sentence.replace(/[().]/g, "\\$&") + "\\n\\n연차대장 보기\\n"));
+  assert.match(html, /<table[^>]+role="presentation"/);
+  assert.doesNotMatch(html + mailSent.text, /생리|사유|진단|증빙|010-|<script|<img|@import|url\(/);
+});
+
+test("안1 카드: 종류별 칩 색 · 기간 날짜 · 취소(빨강 윗띠·취소선·빨강 칩) · 변경", () => {
+  const card = (extra) => all.allStaffCardHtml(notice(extra), "가");
+  const chip = (fg, bg, label) => new RegExp(`color:${fg};background-color:${bg};[^>]*>${label}<`);
+  assert.match(card({ type: "annual", days: 1 }), chip("#5737c6", "#eee9ff", "연차"));
+  assert.match(card({ type: "half_am" }), chip("#076641", "#d9f5e7", "오전 반차"));
+  assert.match(card({ type: "birthday_half" }), chip("#076641", "#d9f5e7", "생일 반차"));
+  assert.match(card({ type: "menstrual", days: 1 }), chip("#a02965", "#fce4f0", "보건 휴가"));
+  assert.match(card({ source: "wk", type: "weekend_work", days: undefined, endOn: undefined }), chip("#994407", "#ffebd5", "휴일 근무"));
+  assert.match(card({ type: "congrats", days: 1 }), chip("#2159af", "#e0edff", "경조 휴가"));
+  assert.match(card({ type: "sick_other", days: 1 }), chip("#475267", "#e8ebf1", "병가"));
+  assert.match(card({ type: "sick_work", days: 1 }), />병가입니다\. </);
+  const weekend = card({ source: "wk", type: "weekend_work", days: undefined, endOn: undefined });
+  assert.match(weekend, />휴일 근무를 합니다\. </);
+  assert.doesNotMatch(weekend, /\d일</);
+
+  const range = card({ type: "annual", startOn: "2026-12-22", endOn: "2026-12-24", days: 3 });
+  assert.match(range, /font-size:24px[^>]*>12\/22\(화\)<span[^>]*> ~ <\/span>12\/24\(목\)</);
+  assert.match(range, />3일</);
+
+  const cancel = card({ type: "annual", days: 1, action: "취소" });
+  assert.match(cancel, /text-decoration:line-through;[^>]*>12\/21\(월\)</);
+  assert.match(cancel, chip("#b52535", "#ffe4e6", "연차"));
+  assert.match(cancel, />취소하였습니다\. </);
+  assert.doesNotMatch(cancel, />1일</);
+  assert.match(card({ type: "annual", action: "수정", startOn: "2026-12-22", endOn: "2026-12-22", days: 1 }), />위 날짜로 변경하였습니다\. </);
+  assert.doesNotMatch(card({ type: "annual", action: "수정" }), /line-through/);
+});
+
+test("취소 메일은 카드 윗띠가 빨강, 버튼은 보라 그대로", async (t) => {
+  env(t, PROD);
+  assert.equal(await all.notifyAllStaff(fakeAdmin({ r1: "cancelled" }), notice({ action: "취소" })), true);
+  assert.match(sent[0].html, /border-top:5px solid #c83b47/);
+  assert.match(sent[0].html, /bgcolor="#5942cb"[\s\S]*연차대장 보기/);
+  assert.equal(sent[0].subject, "[오후 반차] 가상직원 — 12/21(월) 0.5일 · 취소");
+});
+
+test("다른 연차 메일 틀은 그대로(윗띠 보라, 큰 제목)", () => {
+  const shell = loadTs("lib/mail/hub-email.ts", common).buildHubEmailShell({ variant: "leave", title: "제목", subtitle: "", bodyHtml: "", cta: [] });
+  assert.match(shell, /border-top:5px solid #5942cb/);
+  assert.match(shell, /<h1[^>]*>제목</);
 });
