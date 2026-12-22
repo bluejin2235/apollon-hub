@@ -1,6 +1,5 @@
 "use client";
 
-import { DepartureBadge } from "./departure-badge";
 import { visibleStaff } from "@/lib/leave/staff-list";
 
 // 연차·반차 화면 12장 (시안: Z:\13 Working\연차대장\UI설계\01_연차반차). 화면은 자료를 받아 그리기만 한다.
@@ -71,7 +70,7 @@ const EVENT_LABEL = {
 } satisfies Record<Exclude<TeamEvent["kind"], "refresh"> | "birthday", string>;
 type EventKind = keyof typeof EVENT_LABEL;
 const EVENT_ORDER = Object.keys(EVENT_LABEL) as EventKind[];
-type CalItem = { departed?: boolean; requestId?: string; fullName: string; days: number | null; key: string; start: string; end: string; lane: number; cls: EventKind; name: string; title: string };
+type CalItem = { requestId?: string; fullName: string; days: number | null; key: string; start: string; end: string; lane: number; cls: EventKind; name: string; title: string };
 /** 같은 신청의 날짜를 한 막대로 묶고, 기간이 겹치는 막대에 각각 줄을 배정한다. */
 function buildCalItems(team: AnnualTeam, ym: [number, number], hol: Map<string, string | null>, filters: { dept: string; person: string; kind: string }): CalItem[] {
   const departed = new Map(team.formerStaff?.map((row) => [row.userId, row.lastYear]));
@@ -80,7 +79,8 @@ function buildCalItems(team: AnnualTeam, ym: [number, number], hol: Map<string, 
     (!filters.dept || departments.get(userId) === filters.dept) && (!filters.person || userId === filters.person) && (!filters.kind || kind === filters.kind);
   const groups = new Map<string, (TeamEvent & { kind: Exclude<EventKind, "birthday"> })[]>();
   for (const [index, event] of team.team.entries()) {
-    if (departed.has(event.userId) && departed.get(event.userId) !== ym[0]) continue;
+    // 퇴사자 일정은 달력에 보이지 않는다 (12-20 블루진 「아예 안 보이게」). 자료는 그대로.
+    if (departed.has(event.userId)) continue;
     if (event.kind === "refresh" || !matches(event.userId, event.kind) || (!event.startOn && event.kind === "whole" && hol.has(event.date))) continue;
     const key = event.requestId ? event.requestId + event.kind : event.kind === "whole" ? event.userId + event.kind : String(index);
     const group = groups.get(key) ?? [];
@@ -97,7 +97,7 @@ function buildCalItems(team: AnnualTeam, ym: [number, number], hol: Map<string, 
       const range = kind === "whole" ? workdayRange(startOn, endOn, holidays) : { first: startOn, last: endOn, days };
       if (!range) continue;
       const calendarDays = kind === "whole" && days != null && days % 1 === 0 ? range.days : days;
-      raw.push({ requestId: events[0].requestId, departed: departed.has(events[0].userId), fullName: name, days: calendarDays ?? null, key, start: range.first, end: range.last, cls: kind, name: givenName(name), title: name + " " + EVENT_LABEL[kind] });
+      raw.push({ requestId: events[0].requestId, fullName: name, days: calendarDays ?? null, key, start: range.first, end: range.last, cls: kind, name: givenName(name), title: name + " " + EVENT_LABEL[kind] });
       continue;
     }
     const dates = [...new Set(events.map((event) => event.date))].sort();
@@ -105,7 +105,7 @@ function buildCalItems(team: AnnualTeam, ym: [number, number], hol: Map<string, 
     const add = (endIndex: number) => {
       const start = dates[startIndex];
       const end = dates[endIndex];
-      raw.push({ departed: departed.has(events[0].userId), fullName: name, days: days ?? (kind === "morning" || kind === "afternoon" || kind === "birthday_half" ? 0.5 : endIndex - startIndex + 1), key: key + start, start, end, cls: kind, name: givenName(name), title: name + " " + EVENT_LABEL[kind] });
+      raw.push({ fullName: name, days: days ?? (kind === "morning" || kind === "afternoon" || kind === "birthday_half" ? 0.5 : endIndex - startIndex + 1), key: key + start, start, end, cls: kind, name: givenName(name), title: name + " " + EVENT_LABEL[kind] });
     };
     for (let i = 1; i < dates.length; i++) {
       let next = addDays(dates[i - 1], 1);
@@ -141,13 +141,6 @@ const STAFF_METRICS = [
   ["사용", "used"],
   ["남은 연차", "remaining"]
 ] as const;
-const MOBILE_STAFF_METRICS = [
-  ["이월", "carryGiven"],
-  ["부여", "grant"],
-  ["리프레시", "refreshGiven"],
-  ["보건 휴가", "healthDays"],
-  ["사용", "used"]
-] as const;
 
 function StaffBalances({ team, current, year, onYear, onPerson }: {
   team: AnnualTeam;
@@ -156,7 +149,14 @@ function StaffBalances({ team, current, year, onYear, onPerson }: {
   onYear: (year: number) => void;
   onPerson: (row: StaffBalance) => void;
 }) {
-  const people = visibleStaff(team.everyone, team.formerStaff ?? [], year, current);
+  // 퇴사자는 이 목록(PC 표 · 휴대폰 카드)에 보이지 않는다 (12-20 블루진). 자료는 그대로, 표시만 뺀다.
+  const people = visibleStaff(team.everyone, team.formerStaff ?? [], year, current).filter((person) => !person.departed);
+  const [openCards, setOpenCards] = useState<Set<string>>(() => new Set());
+  const toggleCard = (userId: string) => setOpenCards((prev) => {
+    const next = new Set(prev);
+    if (next.has(userId)) next.delete(userId); else next.add(userId);
+    return next;
+  });
   const rows = people.map((person) => {
     if (year === current) return { person, ...person };
     const history = team.records?.[person.userId]?.years.find((entry) => entry.year === year);
@@ -187,32 +187,60 @@ function StaffBalances({ team, current, year, onYear, onPerson }: {
             </thead>
             <tbody>
               {rows.map((row) => (
-                <tr key={row.userId} className={row.departed && row.lastYear === year ? "departed-row" : undefined}>
-                  <th scope="row"><button type="button" className="text-link ledger-link-button" aria-haspopup="dialog" onClick={() => onPerson(row.person)}>{row.name}{row.departed && <DepartureBadge />}</button></th>
+                <tr key={row.userId}>
+                  <th scope="row"><button type="button" className="text-link ledger-link-button" aria-haspopup="dialog" onClick={() => onPerson(row.person)}>{row.name}</button></th>
                   <td>{row.dept || "미등록"}</td>
                   {STAFF_METRICS.map(([label, key]) => <td key={label}>{renderMetric(row, key)}</td>)}
                 </tr>
               ))}
             </tbody>
           </table>
-          <ul className="staff-balances-cards staff-balances-current">
-            {rows.map((row) => (
-              <li key={row.userId} className={row.departed && row.lastYear === year ? "departed-row" : undefined}>
-                <div className="staff-balance-heading">
-                  <h3><button type="button" className="text-link ledger-link-button" aria-haspopup="dialog" onClick={() => onPerson(row.person)}>{row.name}{row.departed && <DepartureBadge />}</button></h3>
-                  <span>{row.dept || "미등록"}</span>
-                </div>
-                <dl className="staff-balance-metrics muted">
-                  {MOBILE_STAFF_METRICS.map(([label, key]) => (
-                    <div key={key}><dt>{label}</dt><dd>{renderMetric(row, key)}</dd></div>
-                  ))}
-                </dl>
-                <div className="staff-balance-remaining">
-                  <span className="muted">남은 연차</span>
-                  <strong className="num">{displayDays(row.remaining)}</strong>
-                </div>
-              </li>
-            ))}
+          <ul className="staff-balances-cards staff-cards-b">
+            {rows.map((row) => {
+              const open = openCards.has(row.userId);
+              const now = year === current;
+              const health = row.healthDays ? row.healthDays[year] ?? 0 : null;
+              const detail: [ReactNode, number | null | undefined, number | null | undefined, number | null | undefined][] = [
+                [<>이월{row.carryGiven ? <small>6/30 만료</small> : null}</>, row.carryGiven, now ? row.carryUsed : null, now ? row.carryRemain : null],
+                ["부여", row.grant, now ? row.grantUsed : null, now ? row.grantRemain : null],
+                ["리프레시", row.refreshGiven, null, now ? row.refreshRemaining : null],
+                ["보건 휴가", null, health, null]
+              ];
+              const panelId = `staff-card-${row.userId}`;
+              return (
+                <li key={row.userId}>
+                  <div className="staff-card-summary">
+                    <div className="staff-card-who">
+                      <button type="button" className="staff-card-name" aria-haspopup="dialog" onClick={() => onPerson(row.person)}>
+                        {row.name}<svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" /></svg>
+                      </button>
+                      <small>{row.dept || "미등록"}</small>
+                    </div>
+                    <div className="staff-card-balance">
+                      <small>남은 연차</small>
+                      <strong className={(row.remaining ?? 0) < 0 ? "negative" : undefined}>{displayDays(row.remaining)}</strong>
+                    </div>
+                  </div>
+                  <button type="button" className="staff-card-fold" aria-expanded={open} aria-controls={panelId} onClick={() => toggleCard(row.userId)}>
+                    <span className="staff-card-usage">사용 합계 <b>{displayDays(row.used)}</b></span>
+                    <span className="staff-card-action">{open ? "상세 접기" : "상세 보기"}<svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg></span>
+                  </button>
+                  <div id={panelId} hidden={!open}>
+                    <table className="staff-card-table" aria-label={`${row.name} 연차 내역`}>
+                      <thead><tr><th scope="col">항목 (일)</th><th scope="col">부여</th><th scope="col">사용</th><th scope="col">남음</th></tr></thead>
+                      <tbody>
+                        {detail.map(([label, ...nums], index) => (
+                          <tr key={index}>
+                            <th scope="row" className={nums.every((n) => !n) ? "zero" : undefined}>{label}</th>
+                            {nums.map((n, cell) => <td key={cell} className={n == null ? "empty" : n === 0 ? "zero" : undefined}>{n == null ? "-" : n.toFixed(2)}</td>)}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         </>
       )}
@@ -247,19 +275,11 @@ export function OverviewView({ data, team, teamError, onRetryTeam, ym, onMonth, 
   }, [team, monthEvents, monthYear, month, hol, dept, person, kind]);
   const departments = [...new Set((team?.everyone ?? []).flatMap((row) => row.dept ? [row.dept] : []) ?? [])].sort();
   const staff = team ? team.everyone.filter((row) => !dept || row.dept === dept) : [];
-  const dialog = useRef<HTMLDialogElement>(null);
-  const moreButton = useRef<HTMLButtonElement>(null);
-  const [expanded, setExpanded] = useState<{ date: string; items: CalItem[] } | null>(null);
-  useEffect(() => {
-    const element = dialog.current;
-    if (expanded && element && !element.open) element.showModal();
-  }, [expanded]);
   const cell = (c: { date: string }): CellView => {
+    // 하루에 일정이 몇 개든 줄여 두지 않고 모두 보인다(칸이 세로로 길어지면 같은 주의 칸도 함께 늘어난다).
+    // 기간 막대는 같은 줄 번호를 쓰므로 이어지는 모양이 유지되고, 빈 줄은 빈 칸(spacer)으로 채운다.
     const bars = items.filter((it) => it.start <= c.date && c.date <= it.end);
-    const here = bars;
-    const lanes0 = [0, 1].map((ln) => bars.find((it) => it.lane === ln));
-    const lanes = lanes0.slice(0, lanes0[1] ? 2 : lanes0[0] ? 1 : 0);
-    const hidden = here.filter((it) => it.lane >= 2).sort((a, b) => a.lane - b.lane);
+    const lanes = Array.from({ length: bars.reduce((most, it) => Math.max(most, it.lane + 1), 0) }, (_, ln) => bars.find((it) => it.lane === ln));
     return {
       content: (
         <>
@@ -270,9 +290,9 @@ export function OverviewView({ data, team, teamError, onRetryTeam, ym, onMonth, 
               <button
                 key={it.key}
                 type="button"
-                className={`bar ledger-bar ${it.departed ? "former" : it.cls}${first ? " first" : ""}${last ? " last" : ""}`}
+                className={`bar ledger-bar ${it.cls}${first ? " first" : ""}${last ? " last" : ""}`}
                 title={it.title}
-                aria-label={it.title + (it.departed ? " 퇴사" : "")}
+                aria-label={it.title}
                 aria-haspopup="dialog"
                 tabIndex={first ? 0 : -1}
                 onClick={() => setDetail(it)}
@@ -280,26 +300,12 @@ export function OverviewView({ data, team, teamError, onRetryTeam, ym, onMonth, 
                 {first ? (
                   <span className="bar-label">
                     <i className="dot" aria-hidden="true" />
-                    {it.name} {EVENT_LABEL[it.cls]}{it.departed && <DepartureBadge />}
+                    {it.name} {EVENT_LABEL[it.cls]}
                   </span>
                 ) : null}
               </button>
             );
           })}
-          {hidden.length > 0 ? (
-            <button
-              type="button"
-              className="more-events"
-              aria-haspopup="dialog"
-              aria-label={dateShort(c.date) + " 일정 " + here.length + "건 모두 보기"}
-              onClick={(event) => {
-                moreButton.current = event.currentTarget;
-                setExpanded({ date: c.date, items: here });
-              }}
-            >
-              +{hidden.length}
-            </button>
-          ) : null}
         </>
       )
     };
@@ -339,25 +345,6 @@ export function OverviewView({ data, team, teamError, onRetryTeam, ym, onMonth, 
                 <div><button type="button" className="btn alt" onClick={onRetryTeam}>다시 불러오기</button></div>
               </div>
             ) : <p role="status">전사 연차 자료를 불러오는 중</p>}
-            <dialog ref={dialog} className="calendar-dialog" aria-labelledby="calendar-dialog-title" onClose={() => {
-              setExpanded(null);
-              moreButton.current?.focus();
-            }}>
-              <div className="between">
-                <h2 id="calendar-dialog-title">{expanded ? dateFull(expanded.date) + " 일정" : "일정"}</h2>
-                <form method="dialog"><button type="submit" className="btn alt">닫기</button></form>
-              </div>
-              <ul className="stack">
-                {expanded?.items.map((it) => (
-                  <li key={it.key}>
-                    <button type="button" className={"event ledger-event-link " + (it.departed ? "former" : it.cls)} onClick={() => setDetail(it)}>
-                      <i className="dot" aria-hidden="true" />
-                      {it.title}{it.departed && <DepartureBadge />}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </dialog>
             <div className="calnote row muted small" aria-label="연차 종류">
               {EVENT_ORDER.map((kind) => (
                 <span className={`event ${kind}`} key={kind}>
@@ -369,12 +356,6 @@ export function OverviewView({ data, team, teamError, onRetryTeam, ym, onMonth, 
             </div>
           </section>
         {team ? <StaffBalances team={team} current={current} year={year} onYear={setYear} onPerson={setSelected} /> : null}
-        {team?.formerStaff?.length ? <details className="card">
-          <summary>퇴직 직원 기록</summary>
-          <ul className="history-list stack">{team.formerStaff.map((row) => (
-            <li key={row.userId}><button type="button" className="text-link ledger-link-button" aria-haspopup="dialog" onClick={() => setSelected(row)}>{row.name}<DepartureBadge />{row.dept ? " · " + row.dept : ""}</button></li>
-          ))}</ul>
-        </details> : null}
       </div>
       {detail ? (
         <CalendarDetail key={detail.key} detail={detail} onClose={() => setDetail(null)} />
@@ -411,7 +392,7 @@ function CalendarDetail({ detail, onClose }: { detail: CalItem; onClose: () => v
       .catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => controller.abort();
   }, [requestId]);
-  const rows: [string, ReactNode][] = [["이름", <span key="name">{detail.fullName}{detail.departed && <DepartureBadge />}</span>], [detail.cls === "off" ? "상태" : "종류", EVENT_LABEL[detail.cls]], ["기간", <NoBreakRange key="range" text={rangeFull(detail.start, detail.end)} />]];
+  const rows: [string, ReactNode][] = [["이름", <span key="name">{detail.fullName}</span>], [detail.cls === "off" ? "상태" : "종류", EVENT_LABEL[detail.cls]], ["기간", <NoBreakRange key="range" text={rangeFull(detail.start, detail.end)} />]];
   if (detail.cls !== "off") rows.push(["일수", detail.days == null ? "해당 없음" : fmt(detail.days)]);
   if (reason) rows.push(["사유", reason]);
   return (

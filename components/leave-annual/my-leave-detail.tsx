@@ -232,7 +232,7 @@ export function MyLeaveDetail({ item, today, remaining, holidays, initialMode, o
   }
 
   return (
-    <LedgerDialog wide={Boolean(item.weekend)} title={(item.sick ? "병가" : leaveLabel(item.kind)) + " 상세"} onClose={onClose} closeDisabled={busy}>
+    <LedgerDialog wide={Boolean(item.weekend)} title={(item.sick ? "병가" : leaveLabel(item.kind)) + " 상세"} onClose={onClose} closeDisabled={busy} closeAtBottom>
       {item.sick ? <SickHistory items={[uploaded && (!item.sick.cert_uploaded_at || uploaded.at >= item.sick.cert_uploaded_at) ? {
         ...item.sick, cert_path: uploaded.path, cert_name: uploaded.name, cert_uploaded_at: uploaded.at
       } : { ...item.sick, cert_name: certName ?? (cert && cert.path === certPath ? cert.name : undefined) }]} today={today} onUpload={upload} uploading={busy ? item.id : null} message={null} embedded /> : item.weekend ? <>
@@ -258,11 +258,6 @@ export function MyLeaveDetail({ item, today, remaining, holidays, initialMode, o
       {message ? <p role="status" className="toast">{message}</p> : null}
       {error && !(canReport && report) ? <p role="alert" className="notice warn">{error}</p> : null}
       {changeRequested && !message ? <p className="notice">대표가 수정 요청을 확인하고 있습니다.</p> : null}
-      <div className="actions">
-        {canEdit ? <button type="button" className="btn alt" onClick={() => { setReport(false); setStart(item.startOn); setEnd(item.endOn); setNeedsConsent(false); setConsent(false); setError(null); setMode(mode === "edit" ? null : "edit"); }} disabled={busy} aria-expanded={mode === "edit"}>수정</button> : null}
-        {canCancel && !item.weekend ? <button type="button" className="btn danger-outline" onClick={() => setMode(mode === "cancel" ? null : "cancel")} disabled={busy} aria-expanded={mode === "cancel"}>취소</button> : null}
-        {canRequest ? <button type="button" className="btn" onClick={() => { setReport(false); setError(null); setStart(item.startOn); setEnd(item.endOn); setMode(mode === "request" ? null : "request"); }} disabled={busy} aria-expanded={mode === "request"}>수정 요청</button> : null}
-      </div>
       {mode === "edit" && canEdit ? <form className="details stack" onSubmit={(event) => { event.preventDefault(); edit(); }}>
         <label className="stack input-label">{item.weekend ? "근무일" : item.kind === "congrats" && !item.birthSpouse ? "경조사일" : "시작일"}<input className="field" type="date" required min={today} value={start} onChange={(event) => { setStart(event.target.value); setNeedsConsent(false); setConsent(false); }} /></label>
         {multipleDays ? <label className="stack input-label">마지막 날<input className="field" type="date" required min={start || today} value={end} onChange={(event) => { setEnd(event.target.value); setNeedsConsent(false); setConsent(false); }} /></label> : null}

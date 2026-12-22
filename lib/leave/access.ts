@@ -2,7 +2,7 @@ import { isSuperAdminUser } from "@/lib/luna/auth";
 import { isActiveStaff } from "./staff-status";
 import { NextRequest, NextResponse } from "next/server";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
-import { canAccessLeave, LEAVE_DEFAULT_PREVIEW_EMAILS } from "./preview";
+import { canAccessLeave, canOpenLeave, LEAVE_DEFAULT_PREVIEW_EMAILS } from "./preview";
 import { getApiUser, getServiceSupabase } from "@/lib/auth/get-api-user";
 import { getProfileRole, isWebsiteTesterRole } from "@/lib/auth/website-tester";
 import { kstToday } from "./ledger-db";
@@ -26,7 +26,8 @@ export function isLeavePreviewEmail(email: string | null | undefined): boolean {
 }
 
 export function canAccessLeaveOnServer(user: User): boolean {
-  return canAccessLeave(user, process.env.VERCEL_ENV ?? "", leavePreviewEmails());
+  // 오픈(12-19): 대표 메일 한정을 풀고 로그인 계정 모두 허용. 재직 여부는 checkLeaveAccess 가 본다.
+  return !user.is_anonymous && canOpenLeave(user);
 }
 
 type LeaveScope = "weekend-ledger" | "ledger" | "ceo" | "projects" | "weekend-review";
@@ -37,10 +38,10 @@ export async function requireLeaveUser(
 ): Promise<{ user: User; admin: SupabaseClient } | { error: NextResponse }> {
   const ledger = scope === "ledger" || scope === "weekend-ledger";
   const user = await getApiUser(request);
-  if (scope === "projects" && (!user || user.is_anonymous)) {
-    return { error: NextResponse.json({ error: "로그인이 필요합니다." }, { status: 401 }) };
+  // 모든 연차대장 문은 로그인 계정만. 익명 로그인은 어느 scope 에서도 들이지 않는다 (12-19 코덱스 검토 2).
+  if (!user || user.is_anonymous) {
+    return { error: NextResponse.json({ error: ledger || scope === "projects" ? "로그인이 필요합니다." : "Unauthorized" }, { status: 401 }) };
   }
-  if (!user) return { error: NextResponse.json({ error: ledger ? "로그인이 필요합니다." : "Unauthorized" }, { status: 401 }) };
   const allowed = scope === "projects" || scope === "weekend-review" || (scope === "ceo" ? isLeavePreviewEmail(user.email) : canAccessLeaveOnServer(user));
   if (!allowed && !ledger) return { error: NextResponse.json({ error: "Forbidden" }, { status: 403 }) };
   const admin = getServiceSupabase();
@@ -53,8 +54,12 @@ export async function checkLeaveAccess(admin: SupabaseClient, user: User, scope:
     admin.from("leave_staff").select("hire_date, leave_date").eq("user_id", user.id).maybeSingle(),
     admin.from("profiles").select("status").eq("id", user.id).maybeSingle()
   ]);
-  const employment = { ...employee.data, status: profile.data?.status };
-  if (employee.error || profile.error || !isActiveStaff(employment, kstToday())) {
+  // 직원 표(leave_staff)나 프로필 행이 없으면 재직으로 보지 않는다 (12-19 코덱스 검토 1).
+  if (employee.error || profile.error || !employee.data || !profile.data) {
+    return { error: NextResponse.json({ error: "재직 여부를 확인해 주세요." }, { status: 403 }) };
+  }
+  const employment = { ...employee.data, status: profile.data.status };
+  if (!isActiveStaff(employment, kstToday())) {
     return { error: NextResponse.json({ error: "재직 여부를 확인해 주세요." }, { status: 403 }) };
   }
   if (scope === "projects" && (!employee.data?.hire_date || !(await isProjectStaff(admin, user.id)))) {

@@ -4,13 +4,6 @@
 .lv .ledger-staff .staff-balance-metrics dd { text-align: right; }
 .lv .ledger-staff .staff-balances-table :is(th, td):last-child { background: var(--tint); color: var(--accent); font-weight: 750; }
 .lv .ledger-staff .staff-balance-remaining strong { color: var(--accent); }
-/* 퇴사자는 그해만 줄 전체를 회색으로 (블루진 결정 12-15) */
-.lv .ledger-staff .staff-balances-table tr.departed-row :is(th, td),
-.lv .ledger-staff .staff-balances-cards > li.departed-row { background: #f1f2f4; color: #6b7280; }
-.lv .ledger-staff .staff-balances-table tr.departed-row :is(th, td):last-child,
-.lv .ledger-staff .staff-balances-cards > li.departed-row .staff-balance-remaining strong { color: #6b7280; }
-.lv .ledger-staff .departed-row .text-link,
-.lv .ledger-staff .departed-row .muted { color: inherit; }
 .lv .ledger-staff h2 { scroll-margin-top: 72px; }
 .lv button.ledger-link-button { border: 0; padding: 0; min-height: 44px; min-width: 44px; background: transparent; text-align: left; font-weight: 700; overflow-wrap: anywhere; }
 .lv button.ledger-event-link { border: 0; }
@@ -46,8 +39,6 @@
 .lv .own-balance .extra-leave > div { display: flex; justify-content: space-between; gap: 8px; padding-block: 6px; font-weight: 400; }
 .lv .own-balance .extra-leave dd { margin: 0; text-align: right; white-space: nowrap; }
 .lv .own-balance .balance-notes { display: grid; gap: 4px; word-break: keep-all; }
-.lv :is(.ledger-bar, .ledger-event-link).former { background: #e5e7eb; color: #4b5563; }
-.lv :is(.ledger-bar, .ledger-event-link).former .dot { background: #6b7280; }
 .lv .ledger-bar { border: 0; text-align: left; }
 .lv .ledger-bar:not(.last) { margin-right: calc(-1px - var(--bar-overhang, 6px)); }
 .lv .ledger-bar:not(.first):not(.last) { border-radius: 0; }
@@ -106,13 +97,12 @@
   .lv .queue-row .badge { justify-self: start; }
   .lv .leave-rules .tablebox table { min-width: 0; }
   .lv .leave-rules .tablebox :is(th, td) { padding: 6px; overflow-wrap: anywhere; }
-  .lv .overview :is(.ledger-bar, .bar.spacer, .more-events) { min-height: 44px; }
-  .lv .overview :is(.ledger-bar, .more-events) { min-width: 0; }
+  .lv .overview :is(.ledger-bar, .bar.spacer) { min-height: 44px; }
+  .lv .overview .ledger-bar { min-width: 0; }
   .lv .day.today .date-row { flex-direction: column; gap: 2px; }
   .lv .overview .day { padding-inline: 0; }
   .lv .overview .day > :is(.date, .date-row, .small) { margin-inline: 3px; }
   .lv .overview .day .ledger-bar { margin-inline: 0; }
-  .lv .overview .more-events { align-self: stretch; }
   .lv .cancel-dialog { margin: auto; }
 }
 
@@ -160,3 +150,30 @@
   .lv .history-tabs.inbox-tabs { flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; }
   .lv .inbox-tabs button { flex: 0 0 auto; min-height: 44px; }
 }
+
+/* 전 직원 연차 현황 · 휴대폰 카드 시안 B (12-20 블루진 「B로」). 글꼴 하나 · 크기 3단계(22 · 15 · 13) · 숫자 오른쪽 정렬 · 0은 흐리게 · 가는 선 */
+.lv .staff-cards-b{gap:12px;font-variant-numeric:tabular-nums}
+.lv .staff-cards-b > li{display:block;padding:0;border:1px solid #e5e7eb;border-radius:17px;background:#fff;box-shadow:0 2px 5px #18204506;overflow:hidden;font-size:15px;color:#181c30;letter-spacing:-.02em}
+.lv .staff-cards-b small{display:block;font-size:13px;font-weight:500;color:#60697d}
+.lv .staff-cards-b svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.lv .staff-card-summary{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:12px 16px 16px}
+.lv .staff-card-who{min-width:0}
+.lv .staff-cards-b .staff-card-name{display:flex;align-items:center;gap:5px;min-height:44px;min-width:44px;padding:0;border:0;background:none;color:#181c30;font:inherit;font-size:22px;font-weight:700;line-height:1.22;letter-spacing:-.035em;text-align:left;overflow-wrap:anywhere}
+.lv .staff-card-name svg{color:#60697d}
+.lv .staff-card-balance{text-align:right;padding-top:5px;white-space:nowrap}
+.lv .staff-card-balance strong{display:block;margin-top:4px;font-size:22px;line-height:1.22;font-weight:800;letter-spacing:-.015em;color:var(--accent,#4f46e5)}
+.lv .staff-card-balance strong.negative{color:#cf303d}
+.lv .staff-cards-b .staff-card-fold{display:flex;justify-content:space-between;align-items:center;width:100%;min-height:44px;padding:0 16px;border:0;border-top:1px solid #e5e7eb;border-radius:0;background:none;font:inherit;font-size:13px;font-weight:550;color:#60697d}
+.lv .staff-card-usage{display:flex;align-items:center;gap:8px}
+.lv .staff-card-usage b{font-size:15px;color:#181c30}
+.lv .staff-card-action{display:flex;align-items:center;gap:4px;color:var(--accent,#4f46e5);font-weight:650}
+.lv .staff-card-fold[aria-expanded=true] svg{transform:rotate(180deg)}
+.lv .staff-card-table{width:100%;border-collapse:collapse;table-layout:fixed;white-space:nowrap;font-size:15px}
+.lv .staff-card-table :is(th,td){height:44px;padding:0 0 0 2px;border:0;border-top:1px solid #e5e7eb;text-align:right;font-weight:550}
+.lv .staff-card-table :is(th,td):first-child{width:34%;padding-left:16px;text-align:left}
+.lv .staff-card-table :is(th,td):last-child{width:24%;padding-right:16px}
+.lv .staff-card-table thead th{height:34px;font-size:13px;font-weight:600;color:#60697d;background:#f8f9fc}
+.lv .staff-card-table tbody td:last-child{font-weight:720}
+.lv .staff-card-table th small{margin-bottom:2px}
+.lv .staff-card-table :is(.zero,.empty){color:#6b7280;font-weight:450}@media (max-width:767px){.lv .ledger-staff.card{padding:0;border:0;background:transparent;box-shadow:none}.lv .ledger-staff.card > .between{padding:0 3px}}
+.lv .ledger-dialog-foot { display: flex; justify-content: center; margin-top: 16px; }

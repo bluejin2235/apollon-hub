@@ -138,6 +138,8 @@ export function WeekendLedger({ current, staff }: { current: number; staff: Pick
   const { result, retry } = useLedgerList<WeekendPage>("/api/leave/weekend/ledger?" + params);
   const employees = [...new Map(staff.filter(row => !row.departed).map(({ userId, name }) => [userId, name])).entries()]
     .sort((a, b) => a[1].localeCompare(b[1], "ko"));
+  // 퇴사자 기록은 이 대장 화면에 보이지 않는다 (12-20 블루진 「아예 안 보이게」). 자료는 그대로.
+  const weekendRows = result?.data?.rows.filter((row) => !row.departed) ?? [];
   return (
     <section className="card stack company-ledger" aria-labelledby="company-weekend-title">
       <h2 id="company-weekend-title">휴일근무 대장</h2>
@@ -150,8 +152,9 @@ export function WeekendLedger({ current, staff }: { current: number; staff: Pick
           </select>
         </label>
       </div>
-      {!result?.data ? <LedgerMessage error={result?.error} retry={retry} /> : result.data.rows.length
-        ? <WeekendLedgerTable rows={result.data.rows} onEdit={result.data.canEdit ? setEditing : undefined} /> : <p className="muted">해당하는 휴일근무 기록이 없습니다.</p>}
+      {!result?.data ? <LedgerMessage error={result?.error} retry={retry} /> : weekendRows.length
+        ? <WeekendLedgerTable rows={weekendRows} onEdit={result.data.canEdit ? setEditing : undefined} />
+        : <p className="muted">{result.data.rows.length ? "이 쪽에는 보여 줄 휴일근무 기록이 없습니다." : "해당하는 휴일근무 기록이 없습니다."}</p>}
       {editing && <WeekendEditor row={editing} onClose={() => setEditing(null)} onSaved={() => {
         setEditing(null);
         retry();
@@ -170,6 +173,8 @@ export function WeekendLedger({ current, staff }: { current: number; staff: Pick
 export function SickLedger({ today }: { today: string }) {
   const { result, retry } = useLedgerList<{ sick: SickLedgerRow[] }>("/api/leave/admin/sick");
   const [error, setError] = useState("");
+  // 퇴사자 기록은 이 대장 화면에 보이지 않는다 (12-20 블루진). 자료는 그대로.
+  const sickRows = result?.data?.sick.filter((row) => !row.departed) ?? [];
   async function openCertificate(id: string) {
     setError("");
     try {
@@ -183,8 +188,8 @@ export function SickLedger({ today }: { today: string }) {
     <section className="card stack company-ledger" aria-labelledby="company-sick-title">
       <h2 id="company-sick-title">병가 대장</h2>
       {error ? <p role="alert">{error}</p> : null}
-      {!result?.data ? <LedgerMessage error={result?.error} retry={retry} /> : result.data.sick.length
-        ? <SickLedgerTable rows={result.data.sick} today={today} onCertificate={(id) => void openCertificate(id)} />
+      {!result?.data ? <LedgerMessage error={result?.error} retry={retry} /> : sickRows.length
+        ? <SickLedgerTable rows={sickRows} today={today} onCertificate={(id) => void openCertificate(id)} />
         : <p className="muted">등록된 병가 기록이 없습니다.</p>}
     </section>
   );

@@ -45,11 +45,37 @@ export async function PUT(request: NextRequest) {
   const titleRes = await svc.from("profiles").update(leader === null ? { job_title: jobTitle } : { job_title: jobTitle, is_unit_leader: leader }).eq("id", actor.id);
   if (titleRes.error) warnings.push("직책 칸이 아직 준비되지 않아 직책은 저장하지 못했습니다.");
 
-  const contactRes = await svc
-    .from("profile_contacts")
-    // 모든 직원의 휴대폰 번호는 공개 (2026-12-16 블루진). 숨기는 것은 슈퍼관리자가 구성원 관리에서만
-    .upsert({ user_id: actor.id, phone, phone_public: Boolean(phone), updated_at: new Date().toISOString() });
-  if (contactRes.error) warnings.push("휴대폰 칸이 아직 준비되지 않아 휴대폰은 저장하지 못했습니다.");
+  // 모든 직원의 휴대폰 번호는 공개 (2026-12-16 블루진). 숨기는 것은 슈퍼관리자가 구성원 관리에서만.
+  // 관리자가 이미 숨긴 번호(번호 있음 + phone_public=false)는 본인 저장으로 다시 공개되지 않게 그대로 둔다 (12-19 코덱스 검토 3).
+  const current = await svc.from("profile_contacts").select("phone, phone_public").eq("user_id", actor.id).maybeSingle();
+  if (current.error) {
+    // 지금 공개 설정을 모르면 덮어쓰지 않는다 (숨김이 풀리는 일 방지)
+    warnings.push("휴대폰 칸이 아직 준비되지 않아 휴대폰은 저장하지 못했습니다.");
+  } else {
+    const now = new Date().toISOString();
+    // 공개 여부는 「번호를 처음 넣을 때」에만 정한다. 이미 번호가 있으면 phone_public 을 건드리지 않아
+    // 조회와 저장 사이에 관리자가 숨겨도 다시 공개되지 않는다 (12-19 코덱스 재검토).
+    // 이미 있는 행 저장: 번호가 비어 있던 행에 새 번호면(그사이 번호가 생기지 않았을 때만) 공개로 넣고, 아니면 번호만 바꾼다
+    const saveExisting = async (): Promise<unknown> => {
+      if (phone) {
+        const filled = await svc.from("profile_contacts").update({ phone, phone_public: true, updated_at: now }).eq("user_id", actor.id).is("phone", null).select("user_id");
+        if (filled.error) return filled.error;
+        if ((filled.data ?? []).length > 0) return null;
+      }
+      const changed = await svc.from("profile_contacts").update({ phone, updated_at: now }).eq("user_id", actor.id).select("user_id");
+      if (changed.error) return changed.error;
+      return (changed.data ?? []).length > 0 ? null : "행 없음";
+    };
+    let contactError: unknown = null;
+    if (!current.data) {
+      const inserted = await svc.from("profile_contacts").insert({ user_id: actor.id, phone, phone_public: Boolean(phone), updated_at: now });
+      // 그사이 다른 요청이 행을 만든 경우(중복 키)만 기존 행 저장으로 넘어간다
+      if (inserted.error) contactError = inserted.error.code === "23505" ? await saveExisting() : inserted.error;
+    } else {
+      contactError = await saveExisting();
+    }
+    if (contactError) warnings.push("휴대폰 칸이 아직 준비되지 않아 휴대폰은 저장하지 못했습니다.");
+  }
 
   return NextResponse.json({ ok: true, warnings });
 }

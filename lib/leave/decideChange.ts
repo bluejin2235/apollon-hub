@@ -11,6 +11,7 @@ import { changeHalfFor, readChangeTarget, shiftChangeEnd, validateChangeDates, t
 import { cancelLeave, editLeave } from "@/lib/leave/request-edit";
 import { requestDays } from "@/lib/leave/rules";
 import { getCalendarSink } from "@/lib/leave/notion-sink";
+import { notifyAllStaff } from "@/lib/leave/all-mail";
 
 export async function decideChange(gate: { admin: SupabaseClient; user: User }, b: Record<string, unknown>, version?: string) {
   const id = String(b.id ?? "");
@@ -99,6 +100,8 @@ export async function decideChange(gate: { admin: SupabaseClient; user: User }, 
           await sink.update(orig.notion_page_id, { title: (profile?.name ?? "") + " 생일 반차", start: newStartOn, end: newStartOn, leaveType: "birthday_half" }).catch(() => undefined);
         }
       }
+      const day = cancel ? String(orig.start_on) : newStartOn;
+      await notifyAllStaff(gate.admin, { source: "req", id: String(orig.id), userId: String(cur.user_id), type: "birthday_half", startOn: day, endOn: day, days: 0.5, action: cancel ? "취소" : "수정", stamp: id });
     } else if (cur.weekend_id && result !== "rejected") {
       const cancel = result === "cancelled";
       const alreadyApplied = cancel ? orig.status === "cancelled" : orig.work_on === newStartOn;

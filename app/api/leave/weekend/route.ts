@@ -8,6 +8,7 @@ import { projectLabel } from "@/components/leave-annual/project-codes";
 import { changeRequestUnavailable, loadOwnChangeResults } from "@/lib/leave/edit";
 import { isLeaveStaffId, isWeekend, SV_POSITIONS } from "@/lib/leave/rules";
 import { isLeaveMailPreview, notifyWeekendRequest } from "@/lib/leave/mail";
+import { notifyAllStaff, weekendNotice } from "@/lib/leave/all-mail";
 import { LEAVE_PAGE_SIZE, leaveYearPage } from "@/lib/leave/annual";
 import { isMissingLeaveColumn, kstToday, loadLedgerHolidays, loadLeaveProjectLabels } from "@/lib/leave/ledger-db";
 
@@ -134,6 +135,8 @@ export async function POST(request: NextRequest) {
   if (error?.code === "23503") return NextResponse.json({ error: "프로젝트 또는 담당자가 변경됐습니다. 다시 골라 주세요." }, { status: 409 });
   if (error?.code === "23505") return NextResponse.json({ error: "같은 날 이미 신청했습니다." }, { status: 409 });
   if (error || !data) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
+  // 승인자 없이 바로 사전 승인된 건은 지금 전사에 알린다(그 밖의 건은 decideWeekend 의 사전 승인 때)
+  if (autoApproved) await notifyAllStaff(gate.admin, weekendNotice(String(data.id), gate.user.id, workOn, "등록"));
   const mailSent = autoApproved ? false : await notifyWeekendRequest(gate.admin, {
     ...linkedRow, id: String(data.id)
   }, reason).catch(() => false);

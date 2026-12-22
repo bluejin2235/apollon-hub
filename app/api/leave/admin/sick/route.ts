@@ -4,6 +4,7 @@ import { isLeaveStaffId } from "@/lib/leave/rules";
 import { NextRequest, NextResponse } from "next/server";
 import { canReadSickLedger, requireLeaveCeo, requireLeaveUser } from "@/lib/leave/access";
 import { getCalendarSink } from "@/lib/leave/notion-sink";
+import { notifyAllStaff } from "@/lib/leave/all-mail";
 import { nameMap } from "@/lib/leave/names";
 import { certObjectExists } from "@/lib/leave/cert";
 import { recalcCarryAfter } from "@/lib/leave/carry";
@@ -88,6 +89,7 @@ export async function PATCH(request: NextRequest) {
     const carry = await recalc();
     const sink = getCalendarSink();
     if (sink.mode === "notion" && r.notion_page_id) await sink.cancel(String(r.notion_page_id)).catch(() => undefined);
+    await notifyAllStaff(gate.admin, { source: "req", id, userId: String(r.user_id), type: String(r.leave_type), startOn: String(r.start_on), endOn: String(r.end_on), days: r.days, action: "취소" });
     const mailSent = await sendLeaveRejectionMail(gate.admin, r.user_id, id, r.leave_type, r.start_on, note).catch(() => false);
     return NextResponse.json({ ok: true, status: "rejected", mailPreview: isLeaveMailPreview(), mailSent, ...carry });
   }

@@ -10,6 +10,7 @@ import { isMenstrualDateAllowed, isMenstrualPortion, MENSTRUAL_DATE_RANGE, MENST
 import { activeLeaveStatus, canRequestChange, changeRequestUnavailable, validLeaveDate } from "@/lib/leave/edit";
 import { changeWeekend } from "@/lib/leave/weekend-edit";
 import { getCalendarSink } from "@/lib/leave/notion-sink";
+import { notifyAllStaff } from "@/lib/leave/all-mail";
 import { isMissingLeaveColumn, kstToday, loadLedger, sickAnnualDays } from "@/lib/leave/ledger-db";
 import { recalcCarryAfter } from "@/lib/leave/carry";
 import { accruedMonthly, addDays } from "@/lib/leave/calc";
@@ -280,6 +281,9 @@ export async function editLeave(admin: SupabaseClient, user: Pick<User, "id" | "
     }
     if (!changeRequestId) await mailConfirmed(admin, targetId, id, kind, startOn, endOn, days, true, notion, warnNegative);
   }
+  if (cur.status === "confirmed") await notifyAllStaff(admin, { source: "req", id, userId: targetId, type: kind, startOn, endOn, days, action: "수정",
+    // 직접 수정은 위의 조건부 저장이 한 번만 성공하므로 처리 시각으로 구분한다(같은 날짜로 되돌리는 재수정도 알림)
+    stamp: changeRequestId ?? new Date().toISOString() });
   return NextResponse.json({ ok: true, id, days, startOn, endOn, warnNegative, notion, mail: leaveMailLive() ? "sent" : "off" });
 }
 
@@ -309,5 +313,6 @@ export async function cancelLeave(admin: SupabaseClient, user: Pick<User, "id">,
   if (!cancelled.data) return NextResponse.json({ error: "휴가가 이미 변경되었습니다. 다시 불러와 주세요." }, { status: 409 });
   if (cur.start_on < `${today.slice(0, 4)}-01-01`) await recalcCarryAfter(admin, cur.user_id, cur.start_on, today);
   if (cur.notion_page_id) await getCalendarSink().cancel(cur.notion_page_id).catch(() => undefined);
+  if (cur.status === "confirmed") await notifyAllStaff(admin, { source: "req", id, userId: cur.user_id, type: cur.leave_type, startOn: cur.start_on, endOn: cur.end_on, days: cur.days, action: "취소" });
   return NextResponse.json({ ok: true });
 }

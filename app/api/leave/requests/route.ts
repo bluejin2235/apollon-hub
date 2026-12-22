@@ -6,6 +6,7 @@ import { after, NextRequest, NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { leaveMailLive, notifyNegativeRequest, sendOwnLeaveStatusMail } from "@/lib/leave/mail";
 import { createNotionEvent, mailConfirmed } from "@/lib/leave/request-confirmation";
+import { notifyAllStaff } from "@/lib/leave/all-mail";
 import { isMenstrualDateAllowed, isMenstrualPortion, MENSTRUAL_DATE_RANGE, MENSTRUAL_LIMIT } from "@/lib/leave/menstrual";
 import { LEAVE_PAGE_SIZE, leaveYearPage } from "@/lib/leave/annual";
 import { activeLeaveStatus, changeRequestUnavailable, loadOwnChangeResults, validLeaveDate } from "@/lib/leave/edit";
@@ -49,6 +50,7 @@ async function confirmMenstrual(admin: SupabaseClient, userId: string, body: Rec
   }
   if (error || !data) return NextResponse.json({ error: "신청을 저장하지 못했습니다." }, { status: 500 });
   after(() => sendOwnLeaveStatusMail(admin, userId, String(data.id), "menstrual", date, date, "신청 확정").then(() => undefined).catch(() => undefined));
+  after(() => notifyAllStaff(admin, { source: "req", id: String(data.id), userId, type: "menstrual", startOn: date, endOn: date, days, action: "등록" }).then(() => undefined));
   return NextResponse.json({ id: data.id, status: "confirmed", days, mail: "off" });
 }
 
@@ -340,6 +342,7 @@ export async function POST(request: NextRequest) {
   // 노션 일정 (실패해도 신청은 확정. 나중에 다시 보낼 수 있게 notion_page_id 가 비어 있음으로 남는다)
   const notion = await createNotionEvent(gate.admin, targetId, gate.user.email, type, startOn, endOn, String(row.id));
   await mailConfirmed(gate.admin, targetId, String(row.id), type, startOn, endOn, days, false, notion);
+  await notifyAllStaff(gate.admin, { source: "req", id: String(row.id), userId: targetId, type, startOn, endOn, days, action: "등록" });
   return NextResponse.json({ ok: true, id: row.id, status: "confirmed", days, startOn, endOn, warnNegative, notion, mail: leaveMailLive() ? "sent" : "off" });
 }
 

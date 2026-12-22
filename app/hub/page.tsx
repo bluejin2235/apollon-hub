@@ -8,7 +8,7 @@ import { PortalHeader } from "@/components/portal/portal-header";
 import { HubBoardDetailModal } from "@/components/hub/hub-board-detail-modal";
 import { HubPostWriteModal } from "@/components/hub/hub-post-write-modal";
 import { signOutAndRedirectToLogin } from "@/lib/auth/logout";
-import { canAccessLeave } from "@/lib/leave/preview";
+import { canOpenLeave } from "@/lib/leave/preview";
 import { useOfficeAccess } from "@/lib/office/client";
 import { useRequirePortalSession } from "@/lib/auth/use-require-portal-session";
 import { useHasLunaAccess } from "@/lib/luna/use-has-luna-access";
@@ -230,7 +230,7 @@ const C = {
 
 export default function ServiceHubPage() {
   const { status, profile } = useRequirePortalSession();
-  const leaveAccess = canAccessLeave(profile);
+  const leaveAccess = canOpenLeave(profile);
   const officeAccess = useOfficeAccess(!!profile?.id);
   const lunaAccess = useHasLunaAccess(profile?.id, profile?.role);
 

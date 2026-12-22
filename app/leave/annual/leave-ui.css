@@ -117,7 +117,7 @@
 .lv .overview .day{min-height:70px;padding:6px}
 .lv .calnote{flex-wrap:wrap;gap:10px}
 .lv .event{display:inline-flex;width:max-content;max-width:100%;font-size:11px;line-height:1.4;padding:2px 4px;border-radius:4px;color:var(--accent);background:var(--tint)}
-.lv .more-events{min-height:24px;max-width:100%;padding:0 4px;border:0;background:transparent;color:var(--accent);font-size:11px;cursor:pointer}
+
 .lv .calendar-dialog{box-sizing:border-box;position:fixed;inset:0;margin:auto;width:min(360px,calc(100% - 32px));max-height:80vh;overflow:auto;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--paper);color:var(--ink);box-shadow:var(--shadow)}
 .lv .calendar-dialog::backdrop{background:#0005}
 .lv .calendar-dialog ul{margin:12px 0 0;padding:0;list-style:none}

@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { matchesApproval } from "./mail-action";
 import { changeWeekend } from "@/lib/leave/weekend-edit";
 import { getCalendarSink } from "@/lib/leave/notion-sink";
+import { notifyAllStaff, weekendNotice } from "@/lib/leave/all-mail";
 import { isMissingLeaveColumn, kstToday } from "@/lib/leave/ledger-db";
 import { refreshDaysForHours, refreshExpiresOn } from "@/lib/leave/calc";
 import { completeWeekend } from "@/lib/leave/rules";
@@ -54,6 +55,8 @@ export async function decideWeekend(gate: { admin: SupabaseClient; user: User },
     if (!decided) return NextResponse.json({ error: "이미 처리된 신청입니다." }, { status: 409 });
     const mailSent = await claimMail(admin, `wk:${id}:${approved ? "approve" : "reject"}`) &&
       await sendWeekendDecisionMail(admin, mailRow, approved, approved ? null : note, me).catch(() => false);
+    // 전사 알림은 사전 승인 때 한 번(신청·반려·근무 후 최종 승인 때는 보내지 않음)
+    if (approved) await notifyAllStaff(admin, weekendNotice(id, String(w.user_id), String(w.work_on), "등록"));
     return NextResponse.json({ ok: true, status, mailPreview: isLeaveMailPreview(), mailSent });
   }
 

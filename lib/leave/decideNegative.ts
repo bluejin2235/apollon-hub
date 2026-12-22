@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { matchesApproval, NEGATIVE_TYPES } from "./mail-action";
 import { kstToday, loadLedger } from "@/lib/leave/ledger-db";
 import { createNotionEvent, mailConfirmed } from "@/lib/leave/request-confirmation";
+import { notifyAllStaff } from "@/lib/leave/all-mail";
 import { isLeaveMailPreview, sendLeaveRejectionMail } from "@/lib/leave/mail";
 import { findLeaveOverlap } from "@/lib/leave/request-overlap";
 import { recalcCarryAfter } from "@/lib/leave/carry";
@@ -60,5 +61,6 @@ export async function decideNegative(gate: { admin: SupabaseClient; user: User }
   if (row.start_on < today.slice(0, 4) + "-01-01") await recalcCarryAfter(admin, row.user_id, row.start_on, today);
   const notion = await createNotionEvent(admin, row.user_id, null, row.leave_type, row.start_on, row.end_on, id);
   const mailSent = await mailConfirmed(admin, row.user_id, id, row.leave_type, row.start_on, row.end_on, Number(row.days), false, notion, true, balance);
+  await notifyAllStaff(admin, { source: "req", id, userId: row.user_id, type: row.leave_type, startOn: row.start_on, endOn: row.end_on, days: row.days, action: "등록" });
   return NextResponse.json({ ok: true, status, notion, mailPreview: isLeaveMailPreview(), mailSent });
 }

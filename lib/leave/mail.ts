@@ -47,7 +47,9 @@ function plainMailBody(html: string): string {
     .trim();
 }
 
-export type LeaveMailMessage = [recipient: MailRecipient, subject: string, title: string, subtitle: string, bodyHtml: string, ctaPath: string, ctaLabel: string, copies?: Pick<CreateEmailOptions, "cc" | "bcc">, approvalPath?: string];
+/** 메일 겉모양 선택: accent = 카드 윗띠 색, text = 글자만 보이는 메일 앱용 본문(없으면 bodyHtml 에서 만든다) */
+export type LeaveMailLook = { accent?: string; text?: string };
+export type LeaveMailMessage = [recipient: MailRecipient, subject: string, title: string, subtitle: string, bodyHtml: string, ctaPath: string, ctaLabel: string, copies?: Pick<CreateEmailOptions, "cc" | "bcc">, approvalPath?: string, look?: LeaveMailLook];
 
 function mailRecipient(recipient: MailRecipient) {
   return typeof recipient === "string" ? { email: recipient } : recipient;
@@ -63,15 +65,15 @@ function previewDelivery([recipient, subject]: LeaveMailMessage): LeaveMailDeliv
   };
 }
 
-function renderLeaveMail([, , title, subtitle, bodyHtml, ctaPath, ctaLabel, , approvalPath]: LeaveMailMessage) {
+function renderLeaveMail([, , title, subtitle, bodyHtml, ctaPath, ctaLabel, , approvalPath, look]: LeaveMailMessage) {
   const href = leaveMailUrl(ctaPath);
   const actions = approvalPath ? [
     { href: leaveMailUrl(approvalPath), label: "승인" },
     { href, label: "반려 · 의견 쓰기 →", secondary: true }
   ] : [{ href, label: ctaLabel }];
   return {
-    html: buildHubEmailShell({ variant: "leave", headerLabel: ctaPath === "/projects" ? "프로젝트 관리" : "연차대장", title, subtitle, bodyHtml, cta: actions }),
-    text: [title, subtitle, plainMailBody(bodyHtml), ...actions.map(a => a.label + "\n" + a.href)].filter(Boolean).join("\n\n")
+    html: buildHubEmailShell({ variant: "leave", headerLabel: ctaPath === "/projects" ? "프로젝트 관리" : "연차대장", title, subtitle, bodyHtml, cta: actions, accent: look?.accent }),
+    text: [title, subtitle, look?.text ?? plainMailBody(bodyHtml), ...actions.map(a => a.label + "\n" + a.href)].filter(Boolean).join("\n\n")
   };
 }
 
@@ -177,7 +179,8 @@ type Fact = [string, string | null | undefined];
 type State = "등록" | "수정" | "승인 대기" | "승인" | "완료" | "반려" | "알림";
 type Person = { name?: string; dept?: string; position?: string };
 const display = (value?: string | null) => value?.trim() || "-";
-const person = (p: Person) => [p.name, p.dept, p.position].map(display).filter(value => value !== "-").join(" · ");
+// 소속과 직위가 같은 글자(예: 대표 · 대표)면 한 번만 쓴다.
+const person = (p: Person) => [...new Set([p.name, p.dept, p.position].map(display).filter(value => value !== "-"))].join(" · ");
 const daysText = (days?: number | null) => days != null && Number.isFinite(Number(days)) ? Number(days).toFixed(2) + "일" : "-";
 const periodOf = (start?: string, end?: string) => !start ? "-" : !end || start === end ? fmtMailDate(start) : fmtMailDate(start) + " ~ " + fmtMailDate(end);
 const timeOf = (value?: string) => value && Number.isFinite(Date.parse(value)) ? toKstDateTimeString(Date.parse(value)) : "-";
