@@ -9,6 +9,7 @@ import { YearSelect, leaveResponse } from "./ledger-ui";
 import type { WeekendValues } from "@/lib/leave/weekend-ledger";
 import { WeekendEditor } from "./weekend-editor";
 import { useAnnual } from "./base";
+import { openFetchedUrl } from "./open-url";
 
 export type WeekendLedgerRow = WeekendValues & {
   id: string;
@@ -178,8 +179,7 @@ export function SickLedger({ today }: { today: string }) {
   async function openCertificate(id: string) {
     setError("");
     try {
-      const { url } = await leaveResponse<{ url: string }>("/api/leave/sick-cert?" + new URLSearchParams({ id }), { cache: "no-store" });
-      window.open(url, "_blank", "noopener");
+      await openFetchedUrl(async () => (await leaveResponse<{ url: string }>("/api/leave/sick-cert?" + new URLSearchParams({ id }), { cache: "no-store" })).url);
     } catch {
       setError("진단서를 열지 못했습니다.");
     }

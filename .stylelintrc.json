@@ -1,0 +1,14 @@
+{
+  "$comment": "허브 공통 디자인 토큰 지키기 (12-22). 색 · 글자 크기 · 모서리 · 그림자는 app/hub-tokens.css 의 var(--…) 만. 검사 범위는 package.json 의 lint:css 에 적힌 파일 — 토큰으로 옮긴 파일을 하나씩 더한다.",
+  "ignoreFiles": ["app/hub-tokens.css"],
+  "rules": {
+    "declaration-property-value-allowed-list": {
+      "/^(color|background-color|border-color|outline-color|fill|stroke)$/": ["/var\\(--/", "transparent", "currentColor", "currentcolor", "inherit", "none", "initial", "unset"],
+      "font-size": ["/var\\(--/", "inherit", "initial", "unset"],
+      "border-radius": ["/var\\(--/", "0", "50%", "inherit"],
+      "box-shadow": ["/var\\(--/", "none", "inherit"]
+    },
+    "color-no-hex": [true, { "message": "색은 app/hub-tokens.css 의 var(--color-…) 를 쓰세요." }],
+    "color-named": ["never", { "message": "색은 app/hub-tokens.css 의 var(--color-…) 를 쓰세요." }]
+  }
+}

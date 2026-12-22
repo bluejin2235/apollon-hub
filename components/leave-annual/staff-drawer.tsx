@@ -7,6 +7,8 @@ import { fmt, type StaffBalance } from "@/lib/leave/annual";
 import type { LegacyDaily, LegacyRefreshRow, LegacyResponse, PublicLegacyResponse } from "@/lib/leave/legacy";
 import { LedgerDialog, LotBalanceDetail, YearSelect, displayDays, leaveLabel, leaveResponse, shortPeriod, TimelineDate } from "./ledger-ui";
 import { useLegacyRecords } from "./legacy-views";
+import { openFetchedUrl } from "./open-url";
+import { Num } from "@/components/hub-ui";
 
 export function StaffDrawer({ person, current, year, onClose }: {
   person: Pick<StaffBalance, "userId" | "name" | "dept" | "departed">;
@@ -20,8 +22,7 @@ export function StaffDrawer({ person, current, year, onClose }: {
     if (!id) return;
     setError("");
     try {
-      const { url } = await leaveResponse<{ url: string }>("/api/leave/sick-cert?" + new URLSearchParams({ id }));
-      window.open(url, "_blank", "noopener");
+      await openFetchedUrl(async () => (await leaveResponse<{ url: string }>("/api/leave/sick-cert?" + new URLSearchParams({ id }))).url);
     } catch {
       setError("사후 진단서를 열지 못했습니다.");
     }
@@ -48,7 +49,7 @@ export function StaffDrawer({ person, current, year, onClose }: {
             <div className="card" key={label}>
               <dt className="small muted">{label}</dt>
               <dd>
-                <strong>{displayDays(value)}</strong>
+                <strong><Num value={value}>{displayDays(value)}</Num></strong>
                 {label === "이월" ? <LotBalanceDetail used={summary?.carryUsed} remaining={summary?.carryRemain} expired={summary?.carryExpired} expiry={value ? "6/30" : undefined} /> : null}
                 {label === "부여" ? <LotBalanceDetail used={summary?.grantUsed} remaining={summary?.grantRemain} /> : null}
               </dd>

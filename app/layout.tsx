@@ -3,7 +3,9 @@ import Script from "next/script";
 import { Noto_Sans_KR } from "next/font/google";
 import { LunaLearnButton } from "@/components/luna/LunaLearnButton";
 import { APP_TITLE } from "@/lib/portal/app-title";
+import "./hub-tokens.css";
 import "./globals.css";
+import "@/components/hub-ui/hub-ui.css";
 import "@/components/luna-admin/admin.css";
 
 const notoSansKr = Noto_Sans_KR({

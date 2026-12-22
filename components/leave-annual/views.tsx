@@ -300,7 +300,7 @@ export function OverviewView({ data, team, teamError, onRetryTeam, ym, onMonth, 
                 {first ? (
                   <span className="bar-label">
                     <i className="dot" aria-hidden="true" />
-                    {it.name} {EVENT_LABEL[it.cls]}
+                    {it.name}<span className="bar-kind"> {EVENT_LABEL[it.cls]}</span>
                   </span>
                 ) : null}
               </button>

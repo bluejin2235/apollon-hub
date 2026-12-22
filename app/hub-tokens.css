@@ -1,0 +1,54 @@
+/* 허브 공통 디자인 토큰 (12-22 22팀 · 근거: 09 AX 디자인스킬 리포트 §5).
+   화면 CSS 는 글자 크기 · 간격 · 색 · 모서리 · 그림자를 여기 값(var(--…))으로만 쓴다. 새 값이 필요하면 이 파일에 먼저 더한다.
+   값은 지금 연차대장 화면 값 그대로 옮긴 것 — 겉모양은 바뀌지 않는다. 디자인 기준 문서(2. UI 디자인)와 맞춘다.
+   검사: npm run lint:css (Stylelint, .stylelintrc.json 의 범위 안 파일만) */
+:root {
+  /* 글자 크기 — 휴대폰 최소는 --font-xs(12px, 2. UI 디자인 12-22). --font-2xs(11px)는 PC 전용, 2단계에서 없앤다. */
+  --font-2xs: 11px;
+  --font-xs: 12px;
+  --font-sm: 13px;
+  --font-md: 14px;
+  --font-lg: 16px;
+  --font-xl: 18px;
+  --font-2xl: 20px;
+  --font-3xl: 24px;
+  --font-4xl: 28px;
+  --font-5xl: 32px;
+  --font-6xl: 40px;
+
+  /* 간격 (4px 단위) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* 색 */
+  --color-ink: #20202b;
+  --color-muted: #666674;
+  --color-line: #e5e5ed;
+  --color-bg: #f7f7fa;
+  --color-paper: #fff;
+  --color-soft: #efeff4;
+  --color-accent: #5942cb;
+  --color-accent-tint: #efebff;
+  --color-success: #18714e;
+  --color-success-tint: #e8f5ee;
+  --color-warning: #9a421f;
+  --color-warning-tint: #fff1e9;
+  --color-danger: #c83b47;
+  --color-danger-tint: #ffe4e6;
+  --color-holiday-bg: #eaf4ff;
+
+  /* 모서리 */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+
+  /* 그림자 */
+  --shadow-sm: 0 2px 5px #18204506;
+  --shadow-md: 0 8px 24px #20202b0a;
+}

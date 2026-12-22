@@ -1,0 +1,28 @@
+/* 허브 공통 부품 (숫자 · 배지 · 구역 · 표). 값은 app/hub-tokens.css 토큰만 쓴다. */
+
+/* 숫자: 고정폭 + 줄바꿈 없음 (숫자 칸이 두 줄로 깨지는 원인이 줄바꿈). 연차대장의 .lv .num(leave-ui.css:18 ·
+   leave-layout.css:75)과 같은 규칙을 허브 전체용으로 하나 둔 것. 「num」 이름은 루나 관리·통계 화면이 다른 뜻으로
+   쓰고 있어 hub-num 으로 나눴다. 연차대장 쪽은 main 과 합친 뒤 이 부품으로 옮기고 .lv .num 을 지운다. */
+.hub-num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hub-num-negative { color: var(--color-danger); }
+
+/* 배지 */
+.hub-badge { display: inline-flex; align-items: center; gap: var(--space-1); padding: 2px var(--space-2); border-radius: var(--radius-pill); font-size: var(--font-xs); font-weight: 650; line-height: 1.5; white-space: nowrap; color: var(--color-muted); background: var(--color-soft); }
+.hub-badge-accent { color: var(--color-accent); background: var(--color-accent-tint); }
+.hub-badge-success { color: var(--color-success); background: var(--color-success-tint); }
+.hub-badge-warning { color: var(--color-warning); background: var(--color-warning-tint); }
+.hub-badge-danger { color: var(--color-danger); background: var(--color-danger-tint); }
+
+/* 구역: 제목 + 내용. 카드 안 카드를 만들지 않도록 테두리 · 그림자는 구역 하나에만. */
+.hub-section { display: grid; gap: var(--space-3); padding: var(--space-6); border: 1px solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-paper); box-shadow: var(--shadow-sm); }
+.hub-section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.hub-section-title { margin: 0; font-size: var(--font-xl); font-weight: 700; color: var(--color-ink); }
+@media (max-width: 767px) { .hub-section { padding: var(--space-4); } }
+
+/* 표: 좁은 화면에서는 가로로 밀어서 본다. 숫자 칸은 오른쪽 정렬. */
+.hub-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.hub-table { width: 100%; border-collapse: collapse; font-size: var(--font-sm); color: var(--color-ink); }
+.hub-table :is(th, td) { padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--color-line); text-align: left; }
+.hub-table th { font-size: var(--font-xs); font-weight: 650; color: var(--color-muted); white-space: nowrap; }
+.hub-table .hub-cell-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hub-table-empty { margin: 0; color: var(--color-muted); font-size: var(--font-sm); }

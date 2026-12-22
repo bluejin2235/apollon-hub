@@ -42,7 +42,8 @@
 @keyframes of-sway { 0%,100% { transform: translateX(-2px); } 50% { transform: translateX(2px); } }
 @keyframes of-step { 0% { transform: translateY(0); } 100% { transform: translateY(-5px); } }
 @keyframes of-float { 0%,100% { transform: translateY(0); opacity: 1; } 50% { transform: translateY(-6px); opacity: .5; } }
-@media (prefers-reduced-motion: reduce) { .of-char, .of-body, .of-zzz { animation: none !important; transition: none !important; } }
+/* 움직임 줄이기: 실제로 움직이는 부품(걷기 · 타자 · 흔들림 · 물음표 · 잠 · 말풍선 · 날아가는 종이)을 모두 멈춘다. 그림 넘김은 office-stage.tsx 에서 멈춘다. */
+@media (prefers-reduced-motion: reduce) { .of-char, .of-over, .of-sprite, .of-question, .of-zzz, .of-bubble, .of-paper { animation: none !important; transition: none !important; } }
 
 .of-bubble { position: absolute; left: 50%; bottom: 100%; transform: translateX(-50%); margin-bottom: 4px; white-space: nowrap; background: #fff; color: #1f2937; border: 3px solid #1f2937; border-radius: 8px; padding: 3px 9px; font-size: 15px; line-height: 1.3; z-index: 5; animation: of-pop .2s ease-out; }
 .of-bubble::after { content: ""; position: absolute; left: 50%; top: 100%; margin-left: -5px; border: 5px solid transparent; border-top-color: #1f2937; }

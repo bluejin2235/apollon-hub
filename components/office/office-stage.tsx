@@ -1,7 +1,7 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element -- 픽셀 그림 조각은 크기를 그대로 써야 해서 일반 img 를 쓴다 */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { relativeTime } from "@/lib/office/client";
 import { CHAR_H, CHAR_W, STAGE_H, STAGE_W, layoutOffice, placeEveryone, type Point } from "@/lib/office/layout";
 import { emptyBubbleState, stepBubbles, type BubbleState } from "@/lib/office/bubbles";
@@ -18,6 +18,16 @@ function pileLevel(n: number): number {
   if (n <= 2) return 1;
   if (n <= 5) return 2;
   return 3;
+}
+
+// 기기 설정 「움직임 줄이기」를 따른다. 켜져 있으면 그림 넘김(걷기·타자)과 날아가는 종이를 멈춘다 (CSS 쪽은 office.css).
+const REDUCE_QUERY = "(prefers-reduced-motion: reduce)";
+function useReducedMotion() {
+  return useSyncExternalStore(
+    (onChange) => { const query = window.matchMedia(REDUCE_QUERY); query.addEventListener("change", onChange); return () => query.removeEventListener("change", onChange); },
+    () => window.matchMedia(REDUCE_QUERY).matches,
+    () => false
+  );
 }
 
 export function OfficeStage({ rooms, first, now, lastReportAt }: { rooms: OfficeRoom[]; first: boolean; now: number; lastReportAt: string | null }) {
@@ -82,11 +92,12 @@ export function OfficeStage({ rooms, first, now, lastReportAt }: { rooms: Office
   // 걷는 방이 있으면 빠르게(걷기 그림 넘김), 일하는 방만 있으면 느리게(타자 그림 번갈아) 그림을 넘긴다
   const anyWalking = Object.keys(walking).length > 0;
   const anyWorking = rooms.some((r) => r.state === "일함");
+  const reduceMotion = useReducedMotion();
   useEffect(() => {
-    if (!anyWalking && !anyWorking) return;
+    if (reduceMotion || (!anyWalking && !anyWorking)) return;
     const t = setInterval(() => setFrame((f) => f + 1), anyWalking ? 160 : 320);
     return () => clearInterval(t);
-  }, [anyWalking, anyWorking]);
+  }, [anyWalking, anyWorking, reduceMotion]);
 
   // 말풍선을 받는 방(bubble_to)이 있으면 그 방 책상 앞까지 걸어가 말하고 돌아온다 (약 7초). 한 번 걸은 말풍선(bubble_at)은 다시 걷지 않는다.
   const seenReports = useRef<Set<string>>(new Set());
@@ -125,13 +136,13 @@ export function OfficeStage({ rooms, first, now, lastReportAt }: { rooms: Office
       shownFlights.current.add(key);
       const from = places.get(b.roomId)?.point;
       const to = places.get(b.to)?.point;
-      if (!from || !to) continue;
+      if (!from || !to || reduceMotion) continue;
       flightId.current += 1;
       const id = flightId.current;
       setFlights((f) => [...f, { id, from, to }]);
       setTimeout(() => setFlights((f) => f.filter((x) => x.id !== id)), 1500);
     }
-  }, [bubbles.visible, places]);
+  }, [bubbles.visible, places, reduceMotion]);
 
   const activeRoom = active ? byId.get(active) ?? null : null;
   const stale = lastReportAt ? now - Date.parse(lastReportAt) > STALE_MS : true;

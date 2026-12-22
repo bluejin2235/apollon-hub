@@ -7,9 +7,9 @@
 .lv .top{height:52px;padding:0 16px}
 .lv .top .row{display:none}
 .lv .content{padding:20px 16px calc(52px + 24px + env(safe-area-inset-bottom,0px))}
-.lv h1{font-size:28px}
-.lv h2{font-size:20px}
-.lv .big{font-size:32px}
+.lv h1{font-size:var(--font-4xl)}
+.lv h2{font-size:var(--font-2xl)}
+.lv .big{font-size:var(--font-5xl)}
 .lv .title{flex-wrap:wrap;align-items:flex-start;margin-bottom:20px}
 .lv .card{padding:16px}
 .lv .split,.lv .columns,.lv .comparison,.lv .confirm-layout,.lv .review,.lv .units,.lv .approval-fields,.lv .completion-summary,.lv .balance-calculation,.lv .range-math,.lv .leave-tables{grid-template-columns:minmax(0,1fr)}
@@ -37,14 +37,14 @@
 .lv .day{min-height:44px;padding:4px}
 .lv .overview .day{min-height:52px;padding:3px}
 .lv .day.selcal{min-height:44px}
-.lv .event{max-width:100%;overflow:hidden;text-overflow:ellipsis;font-size:10px;padding:1px 3px}
+.lv .event{max-width:100%;overflow:hidden;text-overflow:ellipsis;font-size:var(--font-xs);padding:1px 3px}
 .lv .choice{min-height:auto}
 .lv .cancel-dialog{width:calc(100vw - 32px)}
 .lv .options,.lv .date-controls{grid-template-columns:minmax(0,1fr)}
 .lv .mail-toolbar{padding:0 16px;height:52px}
 .lv .mail-workspace{grid-template-columns:minmax(0,1fr);min-height:0}
 .lv .mail-inbox{border-right:0;border-bottom:1px solid var(--line)}
-.lv .mail-inbox h1{font-size:20px;padding:16px}
+.lv .mail-inbox h1{font-size:var(--font-2xl);padding:16px}
 .lv .mail-selected{padding:12px 16px}
 .lv .mail-open{padding:20px 16px}
 .lv .facts div{flex-wrap:wrap;gap:4px 16px}
@@ -58,12 +58,12 @@
 .lv .staff-balances-cards > li:last-child{border-bottom:0}
 .lv .staff-balance-heading{min-width:0}
 .lv .staff-balance-heading :is(h3,span){display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.lv .staff-balance-heading h3{font-size:16px}
-.lv .staff-balance-heading span{font-size:13px}
-.lv .staff-balance-metrics{display:grid;grid-template-columns:repeat(4,auto);gap:4px;margin:0;text-align:center;white-space:nowrap;font-size:10px}
+.lv .staff-balance-heading h3{font-size:var(--font-lg)}
+.lv .staff-balance-heading span{font-size:var(--font-sm)}
+.lv .staff-balance-metrics{display:grid;grid-template-columns:repeat(4,auto);gap:4px;margin:0;text-align:center;white-space:nowrap;font-size:var(--font-xs)}
 .lv .staff-balance-metrics dd{margin:0;font-variant-numeric:tabular-nums}
-.lv .staff-balance-remaining{display:grid;text-align:right;white-space:nowrap;font-size:11px}
-.lv .staff-balance-remaining strong{font-size:18px}
+.lv .staff-balance-remaining{display:grid;text-align:right;white-space:nowrap;font-size:var(--font-xs)}
+.lv .staff-balance-remaining strong{font-size:var(--font-xl)}
 .lv .staff-balances-current > li{grid-template-columns:minmax(0,1fr) auto;row-gap:6px}
 .lv .staff-balances-current .staff-balance-metrics{grid-column:1 / -1;grid-row:2;grid-template-columns:repeat(5,minmax(0,1fr));white-space:normal;overflow-wrap:anywhere}
 .lv .staff-balances-current .staff-balance-remaining{grid-column:2;grid-row:1}
@@ -77,7 +77,7 @@
 .lv .lg-refresh-card > div:nth-child(2),.lv .lg-refresh-card > div:last-child{grid-column:1 / -1}
 }
 
-/* 팀 달력 막대(모바일) */
-@media (max-width:767px){.lv .bar{--bar-overhang:3px;min-height:30px;font-size:9px;margin:0 -3px;padding:2px 1px}.lv .overview .bar.first.last{margin-inline:-2px}.lv .overview .bar-label .dot{display:none}}
+/* 팀 달력 막대(모바일): 최소 글자 12px(2. UI 디자인 12-22). 칸이 좁아 「이름 + 종류 점」만 보이고 종류 글자는 숨긴다 — 막대 색 · 점 모양 · 누르면 뜨는 상세에 종류가 있다. +N 없이 모두 보인다(블루진 12-22). */
+@media (max-width:767px){.lv .bar{--bar-overhang:3px;min-height:30px;font-size:var(--font-xs);margin:0 -3px;padding:2px 1px}.lv .overview .bar.first.last{margin-inline:-2px}.lv .overview .bar-kind{display:none}}
 
-@media (max-width:359px){.lv .bar{font-size:9px;padding-inline:0}}
+@media (max-width:359px){.lv .bar{font-size:var(--font-xs);padding-inline:0}}
