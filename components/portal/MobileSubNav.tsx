@@ -168,7 +168,7 @@ function MobileSubNavInner({ items, onNavigate }: Props) {
         <ul
           id={moreId}
           className="absolute bottom-full right-2 mb-2 min-w-[168px] overflow-hidden rounded-[8px] border border-[#E4E2DA] bg-white py-1"
-          style={{ boxShadow: "0 8px 24px rgba(32,32,43,.12)" }}
+          style={{ boxShadow: "var(--shadow-float)" }}
         >
           {extra.map((item) => {
             const active = activeHref === item.href;
