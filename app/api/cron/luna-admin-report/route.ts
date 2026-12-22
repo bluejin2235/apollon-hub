@@ -10,6 +10,9 @@ export const maxDuration = 60;
  * 매일 07:00 KST (UTC 22:00) — 아침 리포트 메일.
  * 수신 LUNA_ADMIN_REPORT_TO · Resend.
  * 아무 일 없어도 한 줄로 보낸다.
+ *
+ * 2026-12-23 블루진 지시(12-22 「매일 아침 이 리포트 내일부터 보내지마」)로 기본 꺼짐.
+ * 다시 켜기: Vercel Production 환경변수 LUNA_ADMIN_REPORT_ENABLED=true 추가 → 재배포.
  */
 export async function GET(request: NextRequest) {
   const cronSecret = process.env.CRON_SECRET;
@@ -19,6 +22,11 @@ export async function GET(request: NextRequest) {
   const authHeader = request.headers.get("authorization") ?? "";
   if (authHeader !== `Bearer ${cronSecret}`) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  if (process.env.LUNA_ADMIN_REPORT_ENABLED?.trim() !== "true") {
+    console.log("[luna-admin-report] skipped: disabled (LUNA_ADMIN_REPORT_ENABLED != true)");
+    return NextResponse.json({ ok: true, skipped: "disabled" });
   }
 
   const admin = getServiceSupabase();
