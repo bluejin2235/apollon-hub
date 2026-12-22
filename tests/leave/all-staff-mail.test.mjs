@@ -322,7 +322,7 @@ test("안1 카드: 이름 / 큰 날짜 + 종류 칩 + 일수 / 동사, 제목줄
   const sentence = "가상직원님이 12/21(월) 오후에 반차를 사용합니다. 업무에 참고해 주세요.";
   assert.match(html, new RegExp(`aria-label="${sentence.replace(/[().]/g, "\\$&")}"`));
   assert.doesNotMatch(html, /가상직원 — |\[오후 반차\]/); // 제목줄 반복 없음
-  assert.match(html, /href="https:\/\/[^"]+\/leave\/annual\/history"[^>]*>연차대장 보기</);
+  assert.match(html, /href="https:\/\/[^"]+\/leave\/annual"[^>]*>연차대장 보기</);
   assert.match(mailSent.text, new RegExp("^" + sentence.replace(/[().]/g, "\\$&") + "\\n\\n연차대장 보기\\n"));
   assert.match(html, /<table[^>]+role="presentation"/);
   assert.doesNotMatch(html + mailSent.text, /생리|사유|진단|증빙|010-|<script|<img|@import|url\(/);

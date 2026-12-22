@@ -7,8 +7,8 @@ import { claimMail, hasLeaveMailSender, leaveMailLive, releaseMail, sendLeaveMai
 import { escapeHtml } from "@/lib/mail/hub-email";
 
 export const ALL_STAFF_EMAIL = "all@apollonworks.com";
-/** 「연차대장 보기」 버튼: 받는 사람 본인의 연차 기록 */
-export const ALL_STAFF_CTA_PATH = "/leave/annual/history";
+/** 「연차대장 보기」 버튼: 전사 연차대장(달력) */
+export const ALL_STAFF_CTA_PATH = "/leave/annual";
 
 export type AllStaffAction = "등록" | "수정" | "취소";
 export type AllStaffNotice = {
