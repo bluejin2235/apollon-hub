@@ -295,3 +295,5 @@
 .lv .staff-balances-table th,.lv .staff-balances-table td{padding:8px 4px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 .lv .staff-balances-cards{display:none;padding:0;margin:0;list-style:none}
 .lv .staff-balances-cards > li{min-width:0;padding:12px;border:1px solid var(--line);border-radius:8px;overflow-wrap:anywhere}
+/* 숫자 덩어리(「사용 n」 「남음 n」)는 중간에서 줄을 바꾸지 않는다 — 2. UI 디자인 12-23 */
+.lv .nowrap{white-space:nowrap}

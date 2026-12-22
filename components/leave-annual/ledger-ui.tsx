@@ -17,8 +17,8 @@ export function LotBalanceDetail({ used, remaining, expired, expiry }: { used?: 
   if (used == null || remaining == null) return null;
   return (
     <>
-      <br /><small className="muted">사용 {used.toFixed(2)} · 남음 {remaining === 0 ? "0" : remaining.toFixed(2)}{expiry ? ` (${expiry} 만료)` : ""}</small>
-      {expired ? <><br /><small className="muted">소멸 {fmt(expired)}</small></> : null}
+      <br /><small className="muted"><span className="nowrap">사용 {used.toFixed(2)}</span> · <span className="nowrap">남음 {remaining === 0 ? "0" : remaining.toFixed(2)}</span>{expiry ? <> <span className="nowrap">({expiry} 만료)</span></> : null}</small>
+      {expired ? <><br /><small className="muted nowrap">소멸 {fmt(expired)}</small></> : null}
     </>
   );
 }

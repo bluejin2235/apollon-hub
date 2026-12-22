@@ -7,14 +7,14 @@
 .hub-num-negative { color: var(--color-danger); }
 
 /* 배지 */
-.hub-badge { display: inline-flex; align-items: center; gap: var(--space-1); padding: 2px var(--space-2); border-radius: var(--radius-pill); font-size: var(--font-xs); font-weight: 650; line-height: 1.5; white-space: nowrap; color: var(--color-muted); background: var(--color-soft); }
+.hub-badge { display: inline-flex; align-items: center; gap: var(--space-1); padding: 2px var(--space-2); border-radius: var(--radius-xs); font-size: var(--font-xs); font-weight: 650; line-height: 1.5; white-space: nowrap; color: var(--color-muted); background: var(--color-soft); }
 .hub-badge-accent { color: var(--color-accent); background: var(--color-accent-tint); }
 .hub-badge-success { color: var(--color-success); background: var(--color-success-tint); }
 .hub-badge-warning { color: var(--color-warning); background: var(--color-warning-tint); }
 .hub-badge-danger { color: var(--color-danger); background: var(--color-danger-tint); }
 
 /* 구역: 제목 + 내용. 카드 안 카드를 만들지 않도록 테두리 · 그림자는 구역 하나에만. */
-.hub-section { display: grid; gap: var(--space-3); padding: var(--space-6); border: 1px solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-paper); box-shadow: var(--shadow-sm); }
+.hub-section { display: grid; gap: var(--space-3); padding: var(--space-6); border: 1px solid var(--color-line); border-radius: var(--radius-sm); background: var(--color-paper); box-shadow: none; }
 .hub-section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .hub-section-title { margin: 0; font-size: var(--font-xl); font-weight: 700; color: var(--color-ink); }
 @media (max-width: 767px) { .hub-section { padding: var(--space-4); } }

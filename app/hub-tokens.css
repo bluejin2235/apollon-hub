@@ -43,7 +43,9 @@
   --color-holiday-bg: #eaf4ff;
 
   /* 모서리 */
-  --radius-sm: 8px;
+  --radius-xs: 4px;  /* 배지 */
+  --radius-control: 6px;  /* 버튼 · 입력 */
+  --radius-sm: 8px;  /* 표 · 구역 바깥 */
   --radius-md: 12px;
   --radius-lg: 16px;
   --radius-pill: 999px;

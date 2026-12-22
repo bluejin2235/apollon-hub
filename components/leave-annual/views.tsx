@@ -166,7 +166,7 @@ function StaffBalances({ team, current, year, onYear, onPerson }: {
     <>
       {key === "healthDays" ? (row.healthDays ? displayDays(row.healthDays[year] ?? 0) : "-") : displayDays(row[key])}
       {year === current && key === "carryGiven" ? <LotBalanceDetail used={row.carryUsed} remaining={row.carryRemain} expired={row.carryExpired} expiry={row.carryGiven ? "6/30" : undefined} /> : null}
-      {year === current && key === "refreshGiven" ? <><br /><small className="muted">남음 {displayDays(row.refreshRemaining)}</small></> : null}
+      {year === current && key === "refreshGiven" ? <><br /><small className="muted nowrap">남음 {displayDays(row.refreshRemaining)}</small></> : null}
       {year === current && key === "grant" ? <LotBalanceDetail used={row.grantUsed} remaining={row.grantRemain} /> : null}
     </>
   );

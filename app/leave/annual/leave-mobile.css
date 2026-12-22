@@ -78,6 +78,6 @@
 }
 
 /* 팀 달력 막대(모바일): 최소 글자 12px(2. UI 디자인 12-22). 칸이 좁아 「이름 + 종류 점」만 보이고 종류 글자는 숨긴다 — 막대 색 · 점 모양 · 누르면 뜨는 상세에 종류가 있다. +N 없이 모두 보인다(블루진 12-22). */
-@media (max-width:767px){.lv .bar{--bar-overhang:3px;min-height:30px;font-size:var(--font-xs);margin:0 -3px;padding:2px 1px}.lv .overview .bar.first.last{margin-inline:-2px}.lv .overview .bar-kind{display:none}}
+@media (max-width:767px){.lv .bar{--bar-overhang:3px;min-height:30px;font-size:var(--font-xs);margin:0 -3px;padding:2px 1px}.lv .overview .bar.first.last{margin-inline:-2px}.lv .overview .bar-kind{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}}
 
 @media (max-width:359px){.lv .bar{font-size:var(--font-xs);padding-inline:0}}

@@ -22,7 +22,9 @@ test("연차대장 휴대폰 CSS 에 12px 보다 작은 글자 · 토큰 밖 글
   assert.doesNotMatch(css, /font-size:\s*\d/);
   assert.match(css, /\.lv \.bar\{[^}]*font-size:var\(--font-xs\)/);
   assert.doesNotMatch(css, /--font-2xs/); // 휴대폰 최소 12px (2. UI 디자인 12-22)
-  assert.match(css, /\.lv \.overview \.bar-kind\{display:none\}/);
+  // 종류 글자는 화면에서만 숨기고 낭독기에는 읽힌다 (display:none 아님)
+  assert.match(css, /\.lv \.overview \.bar-kind\{position:absolute;width:1px;height:1px;[^}]*clip:rect\(0 0 0 0\)/);
+  assert.doesNotMatch(css, /bar-kind\{display:none/);
   assert.match(read("components/leave-annual/views.tsx"), /\{it\.name\}<span className="bar-kind"> \{EVENT_LABEL\[it\.cls\]\}<\/span>/);
 });
 
@@ -50,4 +52,14 @@ test("진단서는 주소를 받기 전에 빈 창을 먼저 연다 (팝업 차�
     assert.doesNotMatch(source, /window\.open\(url/);
     assert.match(source, /await openFetchedUrl\(/);
   }
+});
+
+test("숫자 덩어리는 중간에서 줄이 안 바뀌고, 새 부품은 합의 모서리 · 그림자 값 (2. UI 디자인 12-23)", () => {
+  const ui = read("components/leave-annual/ledger-ui.tsx");
+  assert.match(ui, /<span className="nowrap">사용 \{used\.toFixed\(2\)\}<\/span> · <span className="nowrap">남음 /);
+  assert.match(read("app/leave/annual/leave-ui.css"), /\.lv \.nowrap\{white-space:nowrap\}/);
+  const hub = read("components/hub-ui/hub-ui.css");
+  assert.match(hub, /\.hub-section \{[^}]*border-radius: var\(--radius-sm\);[^}]*box-shadow: none;/);
+  assert.match(hub, /\.hub-badge \{[^}]*border-radius: var\(--radius-xs\);/);
+  assert.match(read("app/hub-tokens.css"), /--radius-xs: 4px;/);
 });
