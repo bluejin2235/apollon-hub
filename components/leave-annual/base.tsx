@@ -292,6 +292,9 @@ export function Calendar({
 }) {
   const prev = month === 1 ? [year - 1, 12] : [year, month - 1];
   const next = month === 12 ? [year + 1, 1] : [year, month + 1];
+  // 휴대폰 폭에서는 칸 안 공휴일 이름을 숨기고(낭독기용으로만 남김) 달력 바로 아래 한 줄로 모은다 (2. UI 디자인 12-23 검수표 §6).
+  const monthKey = `${year}-${String(month).padStart(2, "0")}-`;
+  const monthHolidays = [...holidays].filter(([date, label]) => label && date.startsWith(monthKey)).sort(([a], [b]) => a.localeCompare(b));
   return (
     <div>
       <div className="calhead between">
@@ -317,9 +320,9 @@ export function Calendar({
         {monthGrid(year, month).map((c) => {
           const isHol = holidays.has(c.date);
           const v = cellFor(c, isHol);
-          const cls = ["day", select ? "selcal" : "", c.out ? "out" : "", !c.out && (c.weekend || isHol) ? "holiday" : "", c.date === today ? "today" : "", v.cls ?? ""].filter(Boolean).join(" ");
+          const cls = ["day", select ? "selcal" : "", c.out ? "out" : "", !c.out && (c.weekend || isHol) ? "holiday" : "", !c.out && holidays.get(c.date) ? "named-holiday" : "", c.date === today ? "today" : "", v.cls ?? ""].filter(Boolean).join(" ");
           const holidayLabel = holidays.get(c.date);
-          const holiday = holidayLabel ? <span className="small">{holidayLabel}</span> : null;
+          const holiday = holidayLabel ? <span className="small holiday-name">{holidayLabel}</span> : null;
           const inner = (
             <>
               {c.date === today ? <span className="date-row"><span className="date">{c.day}</span><span className="today-tag">오늘</span></span> : <span className="date">{c.day}</span>}
@@ -339,6 +342,9 @@ export function Calendar({
           );
         })}
       </div>
+      {monthHolidays.length ? (
+        <p className="holiday-month small" aria-hidden="true">이 달 공휴일 · {monthHolidays.map(([date, label]) => `${+date.slice(8, 10)}일 ${label}`).join(" · ")}</p>
+      ) : null}
     </div>
   );
 }

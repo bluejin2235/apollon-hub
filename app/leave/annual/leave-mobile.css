@@ -82,4 +82,6 @@
 
 /* 여러 날 일정은 이름이 첫 칸(약 29px)에 갇혀 「● / 이름」 두 줄로 갈렸다 (360 캡처, 2. UI 디자인 12-23). 뒤 칸도 같은 색 막대이므로 이름을 한 줄로 이어서 그 위에 쓴다. */
 @media (max-width:767px){.lv .overview .bar.first:not(.last){overflow:visible}.lv .overview .bar.first:not(.last) .bar-label{display:block;overflow:visible;white-space:nowrap;margin-inline-end:0;position:relative;z-index:1}}
+/* 공휴일 이름: 휴대폰 칸(약 34px)에는 안 들어가 「성탄 / 절」로 갈렸다. 칸은 휴일 배경 + 빨간 날짜만, 이름은 낭독기용 글자로 남기고 달력 아래 한 줄 · 일정 팝업 맨 위에 쓴다 (2. UI 디자인 12-23 §6). */
+@media (max-width:767px){.lv .day .holiday-name{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}.lv .day.named-holiday .date{color:var(--color-danger)}.lv .holiday-month{display:block;margin:8px 0 0;color:var(--muted);font-size:var(--font-xs)}.lv .calendar-holiday-note{display:block;margin:0 0 8px;color:var(--color-danger);font-weight:600;font-size:var(--font-xs)}}
 @media (max-width:359px){.lv .bar{font-size:var(--font-xs);padding-inline:0}}

@@ -253,7 +253,7 @@ export function OverviewView({ data, team, teamError, onRetryTeam, ym, onMonth, 
   const current = Number(data.asOf.slice(0, 4));
   const [year, setYear] = useState(current);
   const [selected, setSelected] = useState<Pick<StaffBalance, "userId" | "name" | "dept" | "departed"> | null>(null);
-  const [detail, setDetail] = useState<CalItem | null>(null);
+  const [detail, setDetail] = useState<(CalItem & { on: string }) | null>(null);
   const [dept, setDept] = useState("");
   const [person, setPerson] = useState("");
   const [kind, setKind] = useState(initialKind === "refresh" ? "" : initialKind);
@@ -296,7 +296,7 @@ export function OverviewView({ data, team, teamError, onRetryTeam, ym, onMonth, 
                 aria-label={it.title}
                 aria-haspopup="dialog"
                 tabIndex={first ? 0 : -1}
-                onClick={() => setDetail(it)}
+                onClick={() => setDetail({ ...it, on: c.date })}
               >
                 {first ? (
                   <span className="bar-label">
@@ -359,7 +359,7 @@ export function OverviewView({ data, team, teamError, onRetryTeam, ym, onMonth, 
         {team ? <StaffBalances team={team} current={current} year={year} onYear={setYear} onPerson={setSelected} /> : null}
       </div>
       {detail ? (
-        <CalendarDetail key={detail.key} detail={detail} onClose={() => setDetail(null)} />
+        <CalendarDetail key={detail.key} detail={detail} holiday={hol.get(detail.on) ?? null} holidayOn={detail.on} onClose={() => setDetail(null)} />
       ) : null}
       {selected ? <StaffDrawer person={selected} current={current} year={year} onClose={() => setSelected(null)} /> : null}
     </div>
@@ -381,7 +381,7 @@ function NoBreakRange({ text }: { text: string }) {
   );
 }
 
-function CalendarDetail({ detail, onClose }: { detail: CalItem; onClose: () => void }) {
+function CalendarDetail({ detail, holiday, holidayOn, onClose }: { detail: CalItem; holiday: string | null; holidayOn: string; onClose: () => void }) {
   const [reason, setReason] = useState<string | null>();
   const [failed, setFailed] = useState(false);
   const { requestId } = detail;
@@ -398,6 +398,7 @@ function CalendarDetail({ detail, onClose }: { detail: CalItem; onClose: () => v
   if (reason) rows.push(["사유", reason]);
   return (
     <LedgerDialog title="일정 상세" onClose={onClose} compact>
+      {holiday ? <p className="calendar-holiday-note small">{+holidayOn.slice(5, 7)}월 {+holidayOn.slice(8, 10)}일 {holiday}</p> : null}
       <div className="details calendar-event-details"><Facts rows={rows} /></div>
       {failed ? <p role="status">사유를 불러오지 못했습니다.</p> : null}
     </LedgerDialog>

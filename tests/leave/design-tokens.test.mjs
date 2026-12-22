@@ -70,6 +70,14 @@ test("2단계: 하단 탭 5개 · 12px, 「오늘」 12px, PC 표 음수 빨강,
   assert.doesNotMatch(nav, /fontSize: 10/);
   assert.match(nav, /aria-expanded=\{moreOpen\}/);
   assert.match(nav, /boxShadow: "var\(--shadow-float\)"/);
+  // 공휴일 이름: 휴대폰은 칸 안 글자를 낭독기용으로만, 달력 아래 한 줄 · 팝업 맨 위 (§6). PC 는 그대로
+  const mobile = read("app/leave/annual/leave-mobile.css");
+  assert.match(mobile, /\.lv \.day \.holiday-name\{position:absolute;width:1px/);
+  assert.match(mobile, /\.lv \.holiday-month\{display:block/);
+  assert.match(read("app/leave/annual/leave-ui.css"), /\.lv \.holiday-month,\.lv \.calendar-holiday-note\{display:none\}/);
+  const base = read("components/leave-annual/base.tsx");
+  assert.match(base, /className="small holiday-name"/);
+  assert.match(base, /이 달 공휴일 · /);
   assert.match(read("app/leave/annual/leave-mobile.css"), /\.lv \.overview \.bar\.first:not\(\.last\) \.bar-label\{display:block;overflow:visible;white-space:nowrap/);
   const ui = read("app/leave/annual/leave-ui.css");
   assert.match(ui, /\.lv \.today-tag\{font-size:var\(--font-xs\)/);

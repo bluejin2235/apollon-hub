@@ -311,3 +311,5 @@
 /* 범례는 알약 대신 모양 + 글자만 (같은 둥근 조각 반복 줄이기) */
 .lv .calnote .event{background:transparent;padding-inline:0;font-size:var(--font-xs)}
 .lv .event{font-size:var(--font-xs)}
+/* 휴대폰 전용 공휴일 안내 (leave-mobile.css 에서 켬). PC 는 지금처럼 칸 안 이름 */
+.lv .holiday-month,.lv .calendar-holiday-note{display:none}
