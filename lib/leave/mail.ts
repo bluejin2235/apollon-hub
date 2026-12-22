@@ -179,7 +179,8 @@ type Fact = [string, string | null | undefined];
 type State = "등록" | "수정" | "승인 대기" | "승인" | "완료" | "반려" | "알림";
 type Person = { name?: string; dept?: string; position?: string };
 const display = (value?: string | null) => value?.trim() || "-";
-const person = (p: Person) => [p.name, p.dept, p.position].map(display).filter(value => value !== "-").join(" · ");
+// 소속과 직위가 같은 글자(예: 대표 · 대표)면 한 번만 쓴다.
+const person = (p: Person) => [...new Set([p.name, p.dept, p.position].map(display).filter(value => value !== "-"))].join(" · ");
 const daysText = (days?: number | null) => days != null && Number.isFinite(Number(days)) ? Number(days).toFixed(2) + "일" : "-";
 const periodOf = (start?: string, end?: string) => !start ? "-" : !end || start === end ? fmtMailDate(start) : fmtMailDate(start) + " ~ " + fmtMailDate(end);
 const timeOf = (value?: string) => value && Number.isFinite(Date.parse(value)) ? toKstDateTimeString(Date.parse(value)) : "-";

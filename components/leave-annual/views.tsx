@@ -275,19 +275,11 @@ export function OverviewView({ data, team, teamError, onRetryTeam, ym, onMonth, 
   }, [team, monthEvents, monthYear, month, hol, dept, person, kind]);
   const departments = [...new Set((team?.everyone ?? []).flatMap((row) => row.dept ? [row.dept] : []) ?? [])].sort();
   const staff = team ? team.everyone.filter((row) => !dept || row.dept === dept) : [];
-  const dialog = useRef<HTMLDialogElement>(null);
-  const moreButton = useRef<HTMLButtonElement>(null);
-  const [expanded, setExpanded] = useState<{ date: string; items: CalItem[] } | null>(null);
-  useEffect(() => {
-    const element = dialog.current;
-    if (expanded && element && !element.open) element.showModal();
-  }, [expanded]);
   const cell = (c: { date: string }): CellView => {
+    // 하루에 일정이 몇 개든 줄여 두지 않고 모두 보인다(칸이 세로로 길어지면 같은 주의 칸도 함께 늘어난다).
+    // 기간 막대는 같은 줄 번호를 쓰므로 이어지는 모양이 유지되고, 빈 줄은 빈 칸(spacer)으로 채운다.
     const bars = items.filter((it) => it.start <= c.date && c.date <= it.end);
-    const here = bars;
-    const lanes0 = [0, 1].map((ln) => bars.find((it) => it.lane === ln));
-    const lanes = lanes0.slice(0, lanes0[1] ? 2 : lanes0[0] ? 1 : 0);
-    const hidden = here.filter((it) => it.lane >= 2).sort((a, b) => a.lane - b.lane);
+    const lanes = Array.from({ length: bars.reduce((most, it) => Math.max(most, it.lane + 1), 0) }, (_, ln) => bars.find((it) => it.lane === ln));
     return {
       content: (
         <>
@@ -314,20 +306,6 @@ export function OverviewView({ data, team, teamError, onRetryTeam, ym, onMonth, 
               </button>
             );
           })}
-          {hidden.length > 0 ? (
-            <button
-              type="button"
-              className="more-events"
-              aria-haspopup="dialog"
-              aria-label={dateShort(c.date) + " 일정 " + here.length + "건 모두 보기"}
-              onClick={(event) => {
-                moreButton.current = event.currentTarget;
-                setExpanded({ date: c.date, items: here });
-              }}
-            >
-              +{hidden.length}
-            </button>
-          ) : null}
         </>
       )
     };
@@ -367,25 +345,6 @@ export function OverviewView({ data, team, teamError, onRetryTeam, ym, onMonth, 
                 <div><button type="button" className="btn alt" onClick={onRetryTeam}>다시 불러오기</button></div>
               </div>
             ) : <p role="status">전사 연차 자료를 불러오는 중</p>}
-            <dialog ref={dialog} className="calendar-dialog" aria-labelledby="calendar-dialog-title" onClose={() => {
-              setExpanded(null);
-              moreButton.current?.focus();
-            }}>
-              <div className="between">
-                <h2 id="calendar-dialog-title">{expanded ? dateFull(expanded.date) + " 일정" : "일정"}</h2>
-                <form method="dialog"><button type="submit" className="btn alt">닫기</button></form>
-              </div>
-              <ul className="stack">
-                {expanded?.items.map((it) => (
-                  <li key={it.key}>
-                    <button type="button" className={"event ledger-event-link " + it.cls} onClick={() => setDetail(it)}>
-                      <i className="dot" aria-hidden="true" />
-                      {it.title}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </dialog>
             <div className="calnote row muted small" aria-label="연차 종류">
               {EVENT_ORDER.map((kind) => (
                 <span className={`event ${kind}`} key={kind}>

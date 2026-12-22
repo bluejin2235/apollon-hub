@@ -321,3 +321,19 @@ test("대표 수정 요청 메일은 원본을 제외하고 연장 후 연도별
   await mail.notifyCeoChangeRequest(db, "합성", "수정", "annual", original.start_on, original.end_on);
   assert.match(sent.at(-1).html, /2026년 3\.00일 · 2027년 1\.00일/);
 });
+
+test("신청자 칸은 소속과 직위가 같으면 한 번만 쓴다 (이택진 · 대표)", async t => {
+  env(t, { VERCEL_ENV: "preview", LEAVE_MAIL_ACTION_SECRET: "", RESEND_API_KEY: "합성", RESEND_FROM_EMAIL: "test@example.invalid" });
+  const build = (dept, position) => {
+    const db = fakeDb({ leave_requests: [row], profiles: [{ id: item.actor, email: "review@example.invalid" }, { id: row.user_id, name: "이택진", email: "owner@example.invalid" }],
+      leave_staff: [{ user_id: item.actor, position: "대표" }, { user_id: row.user_id, dept, position }] });
+    const from = db.from;
+    db.from = name => { const q = from(name); q.or = () => q; return q; };
+    return mail.notifyNegativeRequest(db, row.user_id, row.id, row.leave_type, row.start_on, row.end_on, { balanceYear: "2026", remainingBefore: 0, days: 1 });
+  };
+  await build("대표", "대표");
+  assert.match(sent.at(-1).html, /이택진 · 대표</);
+  assert.doesNotMatch(sent.at(-1).html, /대표 · 대표/);
+  await build("개발팀", "대표");
+  assert.match(sent.at(-1).html, /이택진 · 개발팀 · 대표</);
+});

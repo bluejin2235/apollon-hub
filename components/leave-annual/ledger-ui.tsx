@@ -31,7 +31,7 @@ export function YearSelect({ year, current, onChange }: { year: number; current:
   );
 }
 
-export function LedgerDialog({ title, children, onClose, drawer, compact, wide, closeDisabled = false }: { title: string; children: ReactNode; onClose: () => void; drawer?: boolean; compact?: boolean; wide?: boolean; closeDisabled?: boolean }) {
+export function LedgerDialog({ title, children, onClose, drawer, compact, wide, closeDisabled = false, closeAtBottom = false }: { title: string; children: ReactNode; onClose: () => void; drawer?: boolean; compact?: boolean; wide?: boolean; closeDisabled?: boolean; closeAtBottom?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
   const closeRef = useRef({ onClose, closeDisabled });
@@ -58,9 +58,10 @@ export function LedgerDialog({ title, children, onClose, drawer, compact, wide, 
     <dialog ref={ref} className={drawer ? "calendar-dialog ledger-drawer" : compact ? "calendar-dialog" : "calendar-dialog ledger-detail" + (wide ? " ledger-detail-wide" : "")} aria-labelledby={id} onCancel={(event) => { event.preventDefault(); if (!closeDisabled) onClose(); }}>
       <div className="between">
         <h2 id={id}>{title}</h2>
-        <button type="button" className="btn alt" onClick={onClose} disabled={closeDisabled}>닫기</button>
+        {closeAtBottom ? null : <button type="button" className="btn alt" onClick={onClose} disabled={closeDisabled}>닫기</button>}
       </div>
       <div className="stack ledger-dialog-body">{children}</div>
+      {closeAtBottom ? <div className="ledger-dialog-foot"><button type="button" className="btn alt" onClick={onClose} disabled={closeDisabled}>닫기</button></div> : null}
     </dialog>
   );
 }
