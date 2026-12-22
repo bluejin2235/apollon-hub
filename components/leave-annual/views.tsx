@@ -28,6 +28,7 @@ import { isWeekend, workdayRange } from "@/lib/leave/rules";
 
 import { LedgerDialog, LotBalanceDetail, YearSelect, displayDays, leaveResponse } from "./ledger-ui";
 import { StaffDrawer } from "./staff-drawer";
+import { Num } from "@/components/hub-ui";
 
 const holidayMap = (d: AnnualOverview): Map<string, string | null> => new Map(d.holidays.map((h) => [h.date, h.label]));
 export function Steps({ at, minus, names: custom }: { at: 0 | 1 | 2 | 3; minus?: boolean; names?: string[] }) {
@@ -164,7 +165,7 @@ function StaffBalances({ team, current, year, onYear, onPerson }: {
   });
   const renderMetric = (row: typeof rows[number], key: typeof STAFF_METRICS[number][1]) => (
     <>
-      {key === "healthDays" ? (row.healthDays ? displayDays(row.healthDays[year] ?? 0) : "-") : displayDays(row[key])}
+      {key === "healthDays" ? (row.healthDays ? displayDays(row.healthDays[year] ?? 0) : "-") : key === "remaining" ? <Num value={row.remaining}>{displayDays(row.remaining)}</Num> : displayDays(row[key])}
       {year === current && key === "carryGiven" ? <LotBalanceDetail used={row.carryUsed} remaining={row.carryRemain} expired={row.carryExpired} expiry={row.carryGiven ? "6/30" : undefined} /> : null}
       {year === current && key === "refreshGiven" ? <><br /><small className="muted nowrap">남음 {displayDays(row.refreshRemaining)}</small></> : null}
       {year === current && key === "grant" ? <LotBalanceDetail used={row.grantUsed} remaining={row.grantRemain} /> : null}

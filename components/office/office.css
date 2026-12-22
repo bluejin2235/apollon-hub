@@ -1,9 +1,10 @@
 /* 허브 「사무실」 — 그림 조각이 오기 전 네모 자리표시. 클래스 접두어 of- */
 .of-bleed { overflow-x: clip; }
 /* 포털 틀(최대 1280px) 밖으로 나와 화면 폭 전체를 쓴다 */
-.of-page { width: 100vw; max-width: 2200px; position: relative; left: 50%; transform: translateX(-50%); padding: 8px 12px 8px; box-sizing: border-box; }
+/* 100vw 는 세로 스크롤 막대 폭만큼 넘쳐 양 끝 글자가 잘렸다 (2. UI 디자인 12-23). 사무실은 왼쪽 메뉴가 없으니 부모 폭(100%)이면 화면 가득이다. */
+.of-page { width: 100%; max-width: 2200px; margin: 0 auto; padding: 8px max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left)); box-sizing: border-box; }
 .of-top { display: flex; align-items: baseline; gap: 6px 18px; flex-wrap: wrap; margin-bottom: 6px; min-height: 28px; }
-.of-top small { margin-left: auto; }
+.of-top small { margin-left: auto; min-width: 0; overflow-wrap: break-word; }
 .of-top h1 { font-size: 20px; font-weight: 700; margin: 0; }
 .of-top small { color: #64748b; font-size: 13px; }
 .of-legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: #475569; margin: 0; }

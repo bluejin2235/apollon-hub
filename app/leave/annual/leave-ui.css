@@ -1,5 +1,5 @@
 /* 연차대장 디자인 시스템 — 시안 design.css 를 .lv 안으로 옮긴 것. 시안: Z:\13 Working\연차대장\UI설계\01_연차반차\design.css */
-.lv{--bg:var(--color-bg);--holiday-bg:var(--color-holiday-bg);--ink:var(--color-ink);--accent:var(--color-accent);--success:var(--color-success);--warning:var(--color-warning);--muted:var(--color-muted);--line:var(--color-line);--paper:var(--color-paper);--soft:var(--color-soft);--tint:var(--color-accent-tint);--green:var(--color-success-tint);--amber:var(--color-warning-tint);--radius:var(--radius-lg);--shadow:var(--shadow-md)} /* 값은 app/hub-tokens.css */
+.lv{--bg:var(--color-bg);--holiday-bg:var(--color-holiday-bg);--ink:var(--color-ink);--accent:var(--color-accent);--success:var(--color-success);--warning:var(--color-warning);--muted:var(--color-muted);--line:var(--color-line);--paper:var(--color-paper);--soft:var(--color-soft);--tint:var(--color-accent-tint);--green:var(--color-success-tint);--amber:var(--color-warning-tint);--radius:var(--radius-sm);--shadow:none} /* 값은 app/hub-tokens.css */
 .lv *{box-sizing:border-box}
 .lv{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 Pretendard,"맑은 고딕",sans-serif;}
 .lv button,.lv a{font:inherit}
@@ -86,7 +86,7 @@
 .lv .date{display:grid;place-items:center;width:24px;height:24px;border-radius:50%}
 .lv{--today:#d92d20;--today-tint:#fdecea}
 .lv .date-row{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
-.lv .today-tag{font-size:11px;font-weight:800;color:var(--today);line-height:1}
+.lv .today-tag{font-size:var(--font-xs);font-weight:800;color:var(--today);line-height:1}
 .lv .today .date{background:var(--today-tint);color:var(--today);outline:1px solid var(--today)}
 .lv .today.selected .date{background:var(--today);color:white;outline-color:white}
 .lv .today.selected .today-tag,.lv .today.conflict .today-tag{color:white}
@@ -118,7 +118,7 @@
 .lv .calnote{flex-wrap:wrap;gap:10px}
 .lv .event{display:inline-flex;width:max-content;max-width:100%;font-size:11px;line-height:1.4;padding:2px 4px;border-radius:4px;color:var(--accent);background:var(--tint)}
 
-.lv .calendar-dialog{box-sizing:border-box;position:fixed;inset:0;margin:auto;width:min(360px,calc(100% - 32px));max-height:80vh;overflow:auto;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--paper);color:var(--ink);box-shadow:var(--shadow)}
+.lv .calendar-dialog{box-sizing:border-box;position:fixed;inset:0;margin:auto;width:min(360px,calc(100% - 32px));max-height:80vh;overflow:auto;padding:16px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--paper);color:var(--ink);box-shadow:var(--shadow-float)}
 .lv .calendar-dialog::backdrop{background:#0005}
 .lv .calendar-dialog ul{margin:12px 0 0;padding:0;list-style:none}
 .lv .bar{height:8px;background:var(--soft);border-radius:8px;overflow:hidden;display:flex}
@@ -297,3 +297,17 @@
 .lv .staff-balances-cards > li{min-width:0;padding:12px;border:1px solid var(--line);border-radius:8px;overflow-wrap:anywhere}
 /* 숫자 덩어리(「사용 n」 「남음 n」)는 중간에서 줄을 바꾸지 않는다 — 2. UI 디자인 12-23 */
 .lv .nowrap{white-space:nowrap}
+/* 연차 종류: 색만으로 구별하지 않도록 점 모양도 종류마다 다르게 (2. UI 디자인 12-23). 범례 · 달력 막대 · 칸이 같은 모양을 쓴다.
+   연차 ● · 오전 반차 ■ · 오후 반차 □ · 병가 ✚ · 경조 ◆ · 생일 반차 ▲ · 기타 연차 ○ · 보건 휴가 ▬ · 생일 ★ */
+.lv :is(.bar,.event) .dot{width:8px;height:8px}
+.lv :is(.bar,.event).morning .dot{border-radius:1px}
+.lv :is(.bar,.event).afternoon .dot{border-radius:1px;background:transparent;box-shadow:inset 0 0 0 1.5px currentColor}
+.lv :is(.bar,.event).sick .dot{border-radius:0;clip-path:polygon(35% 0,65% 0,65% 35%,100% 35%,100% 65%,65% 65%,65% 100%,35% 100%,35% 65%,0 65%,0 35%,35% 35%)}
+.lv :is(.bar,.event).congrats .dot{border-radius:0;clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%)}
+.lv :is(.bar,.event).birthday_half .dot{border-radius:0;clip-path:polygon(50% 0,100% 100%,0 100%)}
+.lv :is(.bar,.event).other .dot{background:transparent;box-shadow:inset 0 0 0 1.5px currentColor}
+.lv :is(.bar,.event).off .dot{height:3px;border-radius:1px}
+.lv :is(.bar,.event).birthday .dot{width:9px;height:9px;border-radius:0;clip-path:polygon(50% 0,61% 35%,98% 35%,68% 57%,79% 91%,50% 70%,21% 91%,32% 57%,2% 35%,39% 35%)}
+/* 범례는 알약 대신 모양 + 글자만 (같은 둥근 조각 반복 줄이기) */
+.lv .calnote .event{background:transparent;padding-inline:0;font-size:var(--font-xs)}
+.lv .event{font-size:var(--font-xs)}

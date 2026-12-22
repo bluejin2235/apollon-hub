@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 
@@ -16,6 +16,9 @@ type Props = {
   items: SubNavItem[];
   onNavigate?: () => void;
 };
+
+/** 하단 탭에 한 번에 보이는 최대 개수 (넘치면 「더보기」) */
+const MAX_TABS = 5;
 
 /** Content padding to clear fixed MobileSubNav */
 export const MOBILE_SUBNAV_PADDING =
@@ -92,6 +95,19 @@ function MobileSubNavInner({ items, onNavigate }: Props) {
   const searchParams = useSearchParams();
   const [isMobile, setIsMobile] = useState(false);
   const navRef = useRef<HTMLElement>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreId = useId();
+
+  // 「더보기」 목록: 주소가 바뀌거나, 바깥을 누르거나, Esc 를 누르면 닫는다.
+  useEffect(() => { setMoreOpen(false); }, [pathname, searchParams]);
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onDown = (event: PointerEvent) => { if (!navRef.current?.contains(event.target as Node)) setMoreOpen(false); };
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setMoreOpen(false); };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("pointerdown", onDown); document.removeEventListener("keydown", onKey); };
+  }, [moreOpen]);
 
   useEffect(() => {
     const mq = window.matchMedia("(max-width: 767px)");
@@ -132,7 +148,11 @@ function MobileSubNavInner({ items, onNavigate }: Props) {
   if (!isMobile) return null;
   if (!items.length) return null;
 
-  const scrollable = items.length >= 6;
+  // 하단 탭은 5개까지 (허브 공통 토큰 표 §7, 2. UI 디자인 12-23). 넘치면 앞 4개 + 「더보기」에서 나머지를 고른다.
+  const overflow = items.length > MAX_TABS;
+  const shown = overflow ? items.slice(0, MAX_TABS - 1) : items;
+  const extra = overflow ? items.slice(MAX_TABS - 1) : [];
+  const extraActive = extra.some((item) => item.href === activeHref);
 
   return (
     <nav
@@ -144,26 +164,44 @@ function MobileSubNavInner({ items, onNavigate }: Props) {
       }}
       aria-label="서비스 메뉴"
     >
-      <div
-        className={`flex h-[52px] w-full ${
-          scrollable
-            ? "overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-            : ""
-        }`}
-      >
-        {items.map((item) => {
+      {moreOpen && extra.length ? (
+        <ul
+          id={moreId}
+          className="absolute bottom-full right-2 mb-2 min-w-[168px] overflow-hidden rounded-[8px] border border-[#E4E2DA] bg-white py-1"
+          style={{ boxShadow: "0 8px 24px rgba(32,32,43,.12)" }}
+        >
+          {extra.map((item) => {
+            const active = activeHref === item.href;
+            return (
+              <li key={item.href}>
+                <Link
+                  href={item.href}
+                  onNavigate={() => { setMoreOpen(false); onNavigate?.(); }}
+                  aria-current={active ? "page" : undefined}
+                  className="flex min-h-[44px] items-center gap-2 px-4 text-[14px]"
+                  style={{ color: active ? "#534AB7" : "#20202B", fontWeight: active ? 600 : 400 }}
+                >
+                  <span className="flex h-4 w-4 items-center justify-center [&>svg]:h-4 [&>svg]:w-4" aria-hidden="true">{item.icon}</span>
+                  {item.label}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+      <div className="flex h-[52px] w-full">
+        {shown.map((item) => {
           const active = activeHref === item.href;
           return (
             <Link
               key={item.href}
               href={item.href}
               onNavigate={onNavigate}
-              className={`flex h-full flex-col items-center justify-center gap-0.5 ${
-                scrollable ? "min-w-[68px] shrink-0" : "min-w-0 flex-1"
-              }`}
+              aria-current={active ? "page" : undefined}
+              className="flex h-full min-w-0 flex-1 flex-col items-center justify-center gap-0.5"
               style={{
                 color: active ? "#534AB7" : "#6B6A64",
-                fontSize: 10,
+                fontSize: 12,
                 fontWeight: active ? 600 : 400
               }}
             >
@@ -174,6 +212,19 @@ function MobileSubNavInner({ items, onNavigate }: Props) {
             </Link>
           );
         })}
+        {overflow ? (
+          <button
+            type="button"
+            aria-expanded={moreOpen}
+            aria-controls={moreId}
+            onClick={() => setMoreOpen((open) => !open)}
+            className="flex h-full min-w-0 flex-1 flex-col items-center justify-center gap-0.5 border-0 bg-transparent"
+            style={{ color: extraActive || moreOpen ? "#534AB7" : "#6B6A64", fontSize: 12, fontWeight: extraActive ? 600 : 400 }}
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg>
+            <span className="max-w-full truncate px-0.5">더보기</span>
+          </button>
+        ) : null}
       </div>
     </nav>
   );

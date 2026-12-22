@@ -153,7 +153,7 @@
 
 /* 전 직원 연차 현황 · 휴대폰 카드 시안 B (12-20 블루진 「B로」). 글꼴 하나 · 크기 3단계(22 · 15 · 13) · 숫자 오른쪽 정렬 · 0은 흐리게 · 가는 선 */
 .lv .staff-cards-b{gap:12px;font-variant-numeric:tabular-nums}
-.lv .staff-cards-b > li{display:block;padding:0;border:1px solid #e5e7eb;border-radius:17px;background:#fff;box-shadow:0 2px 5px #18204506;overflow:hidden;font-size:15px;color:#181c30;letter-spacing:-.02em}
+.lv .staff-cards-b > li{display:block;padding:0;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--paper);box-shadow:none;overflow:hidden;font-size:15px;color:#181c30;letter-spacing:-.02em}
 .lv .staff-cards-b small{display:block;font-size:13px;font-weight:500;color:#60697d}
 .lv .staff-cards-b svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .lv .staff-card-summary{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:12px 16px 16px}

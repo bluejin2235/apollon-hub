@@ -63,3 +63,20 @@ test("숫자 덩어리는 중간에서 줄이 안 바뀌고, 새 부품은 합�
   assert.match(hub, /\.hub-badge \{[^}]*border-radius: var\(--radius-xs\);/);
   assert.match(read("app/hub-tokens.css"), /--radius-xs: 4px;/);
 });
+test("2단계: 하단 탭 5개 · 12px, 「오늘」 12px, PC 표 음수 빨강, 종류 모양, 카드 그림자, 사무실 잘림 (2. UI 디자인 12-23)", () => {
+  const nav = read("components/portal/MobileSubNav.tsx");
+  assert.match(nav, /const MAX_TABS = 5;/);
+  assert.match(nav, /fontSize: 12/);
+  assert.doesNotMatch(nav, /fontSize: 10/);
+  assert.match(nav, /aria-expanded=\{moreOpen\}/);
+  const ui = read("app/leave/annual/leave-ui.css");
+  assert.match(ui, /\.lv \.today-tag\{font-size:var\(--font-xs\)/);
+  assert.match(ui, /--radius:var\(--radius-sm\);--shadow:none\}/);
+  for (const kind of ["sick", "congrats", "birthday_half", "birthday", "off", "other", "afternoon"]) {
+    assert.match(ui, new RegExp("\\.lv :is\\(\\.bar,\\.event\\)\\." + kind + " \\.dot\\{"), kind);
+  }
+  assert.match(read("components/leave-annual/views.tsx"), /key === "remaining" \? <Num value=\{row\.remaining\}>/);
+  assert.match(read("app/hub-tokens.css"), /--shadow-float:/);
+  const office = read("components/office/office.css");
+  assert.doesNotMatch(office, /width: 100vw/);
+});
