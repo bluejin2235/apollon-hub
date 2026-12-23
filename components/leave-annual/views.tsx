@@ -455,7 +455,7 @@ export function KindView({ onPick, onMenstrual, onCongrats, onSick, onWeekend, e
                 <path d="M46 37h67M63 17v13m32-13v13M73 52l5 5 10-10" />
               </svg>
             </span>
-            <h2>생리 휴가</h2>
+            <h2>보건 휴가</h2>
             <div className="between">
               <strong className="accent">차감 없음</strong>
               <Icon name="right" />

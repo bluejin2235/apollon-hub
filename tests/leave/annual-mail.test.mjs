@@ -43,13 +43,13 @@ test("예상 부여분은 화면에만 더하고 판정 잔액은 유지한다",
   assert.equal(annual.forecastBalance("2026-11-15", 2027, base).grant, 25);
 });
 
-test("보건 휴가 사용은 여성만 표시하고 신청 카드 명칭을 유지한다", () => {
+test("보건 휴가 사용은 여성만 표시하고 신청 카드 명칭을 보건 휴가로 쓴다", () => {
   assert.deepEqual(["M", null, undefined, "F"].map(annual.showHealthLeave), [false, false, false, true]);
   const source = readFileSync("components/leave-annual/my-leave.tsx", "utf8");
   assert.match(source, /FILTERS\.filter.*value !== "menstrual" \|\| data.me.showHealth/);
   assert.match(source, /data.me.showHealth && <div><dt>보건 휴가 사용/);
   assert.doesNotMatch(source, /생리|판정 기준|아직 부여 전/);
-  assert.match(readFileSync("components/leave-annual/views.tsx", "utf8"), /<h2>생리 휴가/);
+  assert.match(readFileSync("components/leave-annual/views.tsx", "utf8"), /<h2>보건 휴가/);
   assert.equal(mail.KIND_MAIL.menstrual, "보건 휴가");
 });
 

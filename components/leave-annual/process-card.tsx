@@ -11,7 +11,7 @@ const content: Record<Kind, { name: string; rule: string; rows: Row[]; reject: s
   annual: { name: "연차", rule: "1일 단위", rows: [["기본", "연차 신청 (본인)", "-", "바로 확정"], minus, before, after], reject: standardReject },
   half: { name: "반차", rule: "오전·오후 0.5일", rows: [["기본", "반차 신청 (본인)", "-", "바로 확정"], minus, before, after], reject: standardReject },
   congrats: { name: "경조 휴가", rule: "연차 차감 없음 · 일수는 규정에 따라 자동 계산", rows: [["기본", "경조 신청 (본인·종류·날짜·사유)", "-", "바로 확정"], before, after], reject: "사유와 함께 본인에게 알림 · 원래 날짜 그대로" },
-  menstrual: { name: "생리 휴가", rule: "한 달에 1일 · 오늘 또는 내일만", rows: [["기본", "생리 휴가 신청 (본인)", "-", "바로 확정"], before, after], reject: "사유와 함께 본인에게 알림 · 수정은 원래 기록 그대로" },
+  menstrual: { name: "보건 휴가", rule: "한 달에 1일 · 오늘 또는 내일만", rows: [["기본", "보건 휴가 신청 (본인)", "-", "바로 확정"], before, after], reject: "사유와 함께 본인에게 알림 · 수정은 원래 기록 그대로" },
   sick: { name: "병가", rule: "업무 외 병가 · 통상임금 50%", rows: [
     ["기본", "병가 신청 (기간·사유)", "대표이사 면담 → 사후 진단서 → 대표이사 최종 승인", "최종 승인 뒤 확정"],
     ["등록", "① 병가 신청 (기간·사유) → ② 대표이사 면담", "③ 병가 종료 후 사후 진단서 → ④ 대표이사 최종 승인", "확정"],

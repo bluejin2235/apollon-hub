@@ -26,14 +26,14 @@ export const runtime = "nodejs";
 async function confirmMenstrual(admin: SupabaseClient, userId: string, body: Record<string, unknown>) {
   const date = String(body.startOn ?? "");
   const portion = body.portion;
-  if (body.forUserId && body.forUserId !== userId) return NextResponse.json({ error: "생리 휴가는 본인만 신청할 수 있습니다." }, { status: 403 });
+  if (body.forUserId && body.forUserId !== userId) return NextResponse.json({ error: "보건 휴가는 본인만 신청할 수 있습니다." }, { status: 403 });
   if (!(await menstrualEligible(admin, userId))) return menstrualForbidden();
   if (!validLeaveDate(date) || !isMenstrualDateAllowed(date, kstToday())) return NextResponse.json({ error: MENSTRUAL_DATE_RANGE }, { status: 400 });
   if ((body.endOn !== undefined && body.endOn !== date) || !isMenstrualPortion(portion)) {
     return NextResponse.json({ error: "날짜와 종일·오전·오후 중 하나를 선택해 주세요." }, { status: 400 });
   }
   const used = await menstrualUsed(admin, userId, date);
-  if (used === null) return NextResponse.json({ error: "생리 휴가 사용 내역을 확인하지 못했습니다." }, { status: 500 });
+  if (used === null) return NextResponse.json({ error: "보건 휴가 사용 내역을 확인하지 못했습니다." }, { status: 500 });
   if (used) return NextResponse.json({ error: MENSTRUAL_LIMIT, code: "menstrual_limit" }, { status: 409 });
   const overlap = await admin.from("leave_requests").select("leave_type").eq("user_id", userId)
     .in("status", ["confirmed", "requested"]).lte("start_on", date).gte("end_on", date).limit(1);
@@ -73,7 +73,7 @@ export async function GET(request: NextRequest) {
     if (!(await menstrualEligible(gate.admin, gate.user.id))) return menstrualForbidden();
     if (!isMenstrualDateAllowed(menstrualDate, kstToday())) return NextResponse.json({ error: MENSTRUAL_DATE_RANGE }, { status: 400 });
     const used = await menstrualUsed(gate.admin, gate.user.id, menstrualDate);
-    if (used === null) return NextResponse.json({ error: "생리 휴가 사용 내역을 확인하지 못했습니다." }, { status: 500 });
+    if (used === null) return NextResponse.json({ error: "보건 휴가 사용 내역을 확인하지 못했습니다." }, { status: 500 });
     return NextResponse.json({ remaining: used ? 0 : 1 }, { headers: { "Cache-Control": "private, no-store" } });
   }
   const calendarId = request.nextUrl.searchParams.get("calendarId");

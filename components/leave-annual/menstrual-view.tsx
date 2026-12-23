@@ -8,7 +8,7 @@ import { addDays } from "@/lib/leave/calc";
 import { MENSTRUAL_LIMIT as HEALTH_LIMIT, MENSTRUAL_PORTIONS, type MenstrualPortion } from "@/lib/leave/menstrual";
 import "./menstrual-view.css";
 
-const MENSTRUAL_LIMIT = HEALTH_LIMIT.replace("보건 휴가", "생리 휴가");
+const MENSTRUAL_LIMIT = HEALTH_LIMIT;
 
 const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
 const PORTIONS = Object.entries(MENSTRUAL_PORTIONS) as [MenstrualPortion, string][];
@@ -60,7 +60,7 @@ export function MenstrualView({ today, onBack, onSuccess }: { today: string; onB
       const data = await response.json();
       if (!response.ok) {
         if (data.code === "menstrual_limit") setUsage({ month, remaining: 0 });
-        else setError(data.error?.replace("보건 휴가", "생리 휴가") ?? "신청하지 못했습니다. 다시 시도해 주세요.");
+        else setError(data.error ?? "신청하지 못했습니다. 다시 시도해 주세요.");
         return;
       }
       onSuccess(data.id);
@@ -76,7 +76,7 @@ export function MenstrualView({ today, onBack, onSuccess }: { today: string; onB
       <div className="menstrual-layout">
         <form id="menstrual-application" className="card stack" onSubmit={submit} aria-labelledby="menstrual-title">
           <div className="menstrual-title">
-            <h1 id="menstrual-title">생리 휴가 신청</h1>
+            <h1 id="menstrual-title">보건 휴가 신청</h1>
             <span className="badge tint" role="status">
               {typeof remaining === "number" ? `${isCurrentMonth ? "이번 달" : Number(month.slice(5)) + "월"} 남음 ${remaining}일` : remaining === null ? "잔여 확인 실패" : "잔여 확인 중"}
             </span>
