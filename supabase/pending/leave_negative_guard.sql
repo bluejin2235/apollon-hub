@@ -29,7 +29,12 @@ create trigger leave_requests_negative_guard
   before insert or update of status, negative_consent_at, decided_by on public.leave_requests
   for each row execute function public.leave_requests_negative_guard();
 
+-- 확인(12-23): 지금 앱의 확정 경로는 모두 이 규칙과 맞는다.
+--   새 신청 확정 줄은 동의 칸이 비어 있음 · 마이너스 승인(decideNegative) · 수정 요청 승인(request-edit) · 생일 예외(decideBirthday)는 decided_by 를 넣음.
+
 -- 2) 확정 상태 변경 기록 (누가 언제 확정 · 취소했는지) — 일괄 이관처럼 registered_by 가 비는 입력도 남긴다.
+--    주의: 앱은 서비스 키로 저장하므로 changed_by 는 앱 저장이면 'service_role' 로 남는다 (사람 구분은 앱의 decided_by · registered_by 로 본다).
+--    이 기록은 「앱 밖에서 들어온 입력」(postgres · 다른 도구)을 가려내는 용도다.
 create table if not exists public.leave_request_status_log (
   id bigserial primary key,
   request_id uuid not null,

@@ -6,6 +6,7 @@ import { isMissingLeaveColumn, kstToday, loadLedgerHolidays } from "./ledger-db"
 import { getCalendarSink } from "./notion-sink";
 import { holdWeekendRegistration, notifyAllStaff, weekendNotice } from "@/lib/leave/all-mail";
 import { isWeekend } from "./rules";
+import { addedDebt, ledgerDebt, negativeCheckFailed, negativeConfirmResponse } from "@/lib/leave/negative-guard";
 
 export async function changeWeekend(admin: SupabaseClient, actor: string, ceo: boolean, id: string, body: Record<string, unknown>, cancel: boolean, changeRequestId?: string) {
   const { data: row, error } = await admin.from("leave_weekend_work").select("*").eq("id", id).maybeSingle();
@@ -50,6 +51,10 @@ export async function changeWeekend(admin: SupabaseClient, actor: string, ceo: b
         .filter((column) => Object.hasOwn(row, column)).map((column) => [column, null]))
     } : {})
   };
+  // 완료된 휴일근무를 취소하거나 날짜를 바꾸면 리프레시가 사라진다. 이미 쓴 리프레시가 마이너스가 되면
+  // 대표 「마이너스 승인」 없이는 남기지 않는다 (빈틈 점검 12-23)
+  const guardDebt = row.status === "done" && (cancel || dateChanged);
+  const debtBefore = guardDebt ? await ledgerDebt(admin, String(row.user_id), today, row.expires_on ?? row.work_on) : 0;
   const saved = await admin.from("leave_weekend_work").update(changes).eq("id", id)
     .eq("status", row.status).eq("work_on", row.work_on).select("id").maybeSingle();
   if (saved.error?.code === "23505") return NextResponse.json({ error: "같은 날 이미 신청했습니다." }, { status: 409 });
@@ -57,6 +62,17 @@ export async function changeWeekend(admin: SupabaseClient, actor: string, ceo: b
   if (!saved.data) return NextResponse.json({ error: "근무 기록이 이미 변경되었습니다. 다시 불러와 주세요." }, { status: 409 });
   const earliest = workOn < row.work_on ? workOn : row.work_on;
   const warning = row.status === "done" ? await weekendCarryWarning(admin, row.user_id, earliest, today) : undefined;
+  if (guardDebt) {
+    const added = addedDebt(debtBefore, await ledgerDebt(admin, String(row.user_id), today, row.expires_on ?? row.work_on));
+    if (added === null || (added > 0 && !(ceo && body.confirmNegative === true))) {
+      const back = Object.fromEntries(Object.keys(changes).map((key) => [key, (row as Record<string, unknown>)[key] ?? null]));
+      await admin.from("leave_weekend_work").update(back).eq("id", id).eq("work_on", workOn);
+      await weekendCarryWarning(admin, row.user_id, earliest, today);
+      if (added === null) return negativeCheckFailed();
+      if (!ceo) return NextResponse.json({ error: `이 변경으로 이미 쓴 리프레시가 연차 ${added.toFixed(2)}일 마이너스가 됩니다. 마이너스는 대표 승인이 필요합니다.`, code: "negative_after_refresh", negativeDays: added }, { status: 409 });
+      return negativeConfirmResponse(added);
+    }
+  }
   if (row.notion_page_id) {
     if (cancel || dateChanged) await getCalendarSink().cancel(row.notion_page_id).catch(() => undefined);
     else {

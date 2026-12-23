@@ -187,7 +187,8 @@ export async function PATCH(request: NextRequest) {
   const mayReduce = changes.some(c => ["date", "starts", "ends"].includes(c.key) ||
     (c.key === "refresh" && (c.after == null || c.before == null || Number(c.after) < Number(c.before))));
   const snapshot: Record<string, unknown> = { ...row };
-  const debtBefore = mayReduce ? await ledgerDebt(admin, String(row.user_id), today) : 0;
+  const through = [before.ends, values.ends, before.date, values.date].filter((d): d is string => !!d).sort().at(-1);
+  const debtBefore = mayReduce ? await ledgerDebt(admin, String(row.user_id), today, through) : 0;
   const saved = await admin.rpc("leave_weekend_edit_apply", {
     p_actor: user.id, p_table: table, p_id: id, p_expected: expected, p_patch: patch, p_changes: changes
   });
@@ -202,7 +203,11 @@ export async function PATCH(request: NextRequest) {
     return fail("휴일근무 기록을 저장하지 못했습니다.", 500);
   }
   if (!saved.data) return conflict();
-  const added = mayReduce ? addedDebt(debtBefore, await ledgerDebt(admin, String(row.user_id), today)) : 0;
+  // 지난해 리프레시를 줄이면 이월이 줄어 올해가 마이너스가 될 수 있으므로 이월을 먼저 다시 계산한 뒤 잰다
+  const carryChanged = row.status === "done" && changes.some(c => ["refresh", "date", "starts", "ends"].includes(c.key));
+  const carryFrom = [row.work_on, values.date].filter(Boolean).sort()[0];
+  const carryWarning = carryChanged ? await weekendCarryWarning(admin, row.user_id, carryFrom, today) : undefined;
+  const added = mayReduce ? addedDebt(debtBefore, await ledgerDebt(admin, String(row.user_id), today, through)) : 0;
   if (added === null || (added > 0 && !(body.confirmNegative === true && await isLeaveCeo(admin, user)))) {
     const { data: now } = await admin.from(table).select("*").eq("id", id).maybeSingle();
     if (now) {
@@ -212,14 +217,12 @@ export async function PATCH(request: NextRequest) {
         p_actor: user.id, p_table: table, p_id: id, p_expected: expectedNow, p_patch: back,
         p_changes: changes.map(change => ({ ...change, before: change.after, after: change.before }))
       });
+      if (carryChanged) await weekendCarryWarning(admin, row.user_id, carryFrom, today);
     }
     if (added === null) return negativeCheckFailed();
     if (!(await isLeaveCeo(admin, user))) return fail(`이 수정으로 연차가 ${added.toFixed(2)}일 마이너스가 됩니다. 마이너스는 대표 승인이 필요해 저장하지 않았습니다. 대표에게 요청해 주세요.`, 409);
     return negativeConfirmResponse(added);
   }
-  if (row.status === "done" && changes.some(c => ["refresh", "date", "starts", "ends"].includes(c.key))) {
-    const warning = await weekendCarryWarning(admin, row.user_id, [row.work_on, values.date].sort()[0], today);
-    if (warning) return NextResponse.json({ ok: true, warning });
-  }
+  if (carryWarning) return NextResponse.json({ ok: true, warning: carryWarning });
   return NextResponse.json({ ok: true });
 }

@@ -8,21 +8,22 @@ import { kstToday, loadLedger } from "@/lib/leave/ledger-db";
 export const NEGATIVE_CONFIRM_CODE = "negative_confirm_required";
 
 /** 오늘 기준과 올해 말 기준(예약된 휴가 포함) 중 큰 마이너스. 계산이 안 되면 null(저장 쪽에서 안전하게 되돌린다). */
-export async function ledgerDebt(admin: SupabaseClient, userId: string, today = kstToday()): Promise<number | null> {
+/** through: 바뀌는 날짜(예: 2027 할당 · 2027 전사연휴). 그해 말까지의 해마다 말일도 함께 잰다 (다음 해 예약 휴가 포함). */
+export async function ledgerDebt(admin: SupabaseClient, userId: string, today = kstToday(), through?: string): Promise<number | null> {
+  const first = Number(today.slice(0, 4));
+  const last = Math.max(first, Math.min(first + 2, Number((through ?? today).slice(0, 4)) || first));
+  const dates = [today, ...Array.from({ length: last - first + 1 }, (_, i) => `${first + i}-12-31`)];
   try {
-    const [now, yearEnd] = await Promise.all([
-      loadLedger(admin, userId, today),
-      loadLedger(admin, userId, `${today.slice(0, 4)}-12-31`)
-    ]);
-    return Math.max(now?.debt ?? 0, yearEnd?.debt ?? 0);
+    const ledgers = await Promise.all(dates.map((date) => loadLedger(admin, userId, date)));
+    return Math.max(0, ...ledgers.map((ledger) => ledger?.debt ?? 0));
   } catch {
     return null;
   }
 }
 
 /** 여러 직원의 마이너스를 한 번에 잰다 (전사연휴처럼 모두에게 걸리는 변경용). */
-export async function ledgerDebts(admin: SupabaseClient, userIds: string[], today = kstToday()) {
-  const values = await Promise.all(userIds.map((id) => ledgerDebt(admin, id, today)));
+export async function ledgerDebts(admin: SupabaseClient, userIds: string[], today = kstToday(), through?: string) {
+  const values = await Promise.all(userIds.map((id) => ledgerDebt(admin, id, today, through)));
   return new Map(userIds.map((id, index) => [id, values[index]]));
 }
 

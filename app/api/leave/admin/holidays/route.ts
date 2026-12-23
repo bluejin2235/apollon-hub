@@ -13,13 +13,13 @@ async function activeStaffIds(admin: SupabaseClient) {
   return (data ?? []).filter((row) => isLeaveStaffId(String(row.user_id)) && isActiveStaff(row, kstToday())).map((row) => String(row.user_id));
 }
 
-async function guardHolidayChange(admin: SupabaseClient, confirmNegative: boolean, write: () => PromiseLike<{ error: unknown }>, undo: () => PromiseLike<unknown>) {
+async function guardHolidayChange(admin: SupabaseClient, on: string, confirmNegative: boolean, write: () => PromiseLike<{ error: unknown }>, undo: () => PromiseLike<unknown>) {
   const staff = await activeStaffIds(admin);
   if (!staff) return NextResponse.json({ error: "직원 목록을 확인하지 못했습니다." }, { status: 500 });
-  const before = await ledgerDebts(admin, staff);
+  const before = await ledgerDebts(admin, staff, undefined, on);
   const { error } = await write();
   if (error) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
-  const after = await ledgerDebts(admin, staff);
+  const after = await ledgerDebts(admin, staff, undefined, on);
   let worst = 0;
   for (const id of staff) {
     const added = addedDebt(before.get(id) ?? null, after.get(id) ?? null);
@@ -56,7 +56,7 @@ export async function POST(request: NextRequest) {
   if (![0.5, 1].includes(days)) return NextResponse.json({ error: "일수는 0.5 또는 1" }, { status: 400 });
   const previous = await gate.admin.from("leave_holidays").select("holiday_on, label, days, kind").eq("holiday_on", on).maybeSingle();
   if (previous.error) return NextResponse.json({ error: "기존 휴일을 확인하지 못했습니다." }, { status: 500 });
-  return guardHolidayChange(gate.admin, body.confirmNegative === true,
+  return guardHolidayChange(gate.admin, on, body.confirmNegative === true,
     () => gate.admin.from("leave_holidays").upsert({ holiday_on: on, label, days, kind }, { onConflict: "holiday_on" }),
     () => previous.data ? gate.admin.from("leave_holidays").upsert(previous.data, { onConflict: "holiday_on" }) : gate.admin.from("leave_holidays").delete().eq("holiday_on", on));
 }
@@ -72,7 +72,7 @@ export async function DELETE(request: NextRequest) {
   if (!previous.data) return NextResponse.json({ ok: true });
   const saved = previous.data;
   // 법정 공휴일을 지우면 그날 잡힌 연차가 다시 차감되어 마이너스가 될 수 있다
-  return guardHolidayChange(gate.admin, request.nextUrl.searchParams.get("confirmNegative") === "true",
+  return guardHolidayChange(gate.admin, on, request.nextUrl.searchParams.get("confirmNegative") === "true",
     () => gate.admin.from("leave_holidays").delete().eq("holiday_on", on),
     () => gate.admin.from("leave_holidays").upsert(saved, { onConflict: "holiday_on" }));
 }

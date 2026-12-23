@@ -87,13 +87,13 @@ export async function PUT(request: NextRequest) {
   // 할당을 줄여 이미 확정된 휴가가 마이너스가 되면 대표가 「마이너스 승인」을 확인해야 남긴다 (빈틈 점검 12-23)
   const previous = await gate.admin.from("leave_grants").select("id, days, granted_on, expires_on, note").eq("user_id", userId).eq("kind", "annual").eq("year", year).maybeSingle();
   if (previous.error) return NextResponse.json({ error: "기존 할당을 확인하지 못했습니다." }, { status: 500 });
-  const debtBefore = await ledgerDebt(gate.admin, userId);
+  const debtBefore = await ledgerDebt(gate.admin, userId, undefined, `${year}-12-31`);
   const { error } = await gate.admin.from("leave_grants").upsert(
     { user_id: userId, kind: "annual", year, days, granted_on: `${year}-01-01`, expires_on: null, note: "대표가 직접 입력" },
     { onConflict: "user_id,kind,year" }
   );
   if (error) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
-  const added = addedDebt(debtBefore, await ledgerDebt(gate.admin, userId));
+  const added = addedDebt(debtBefore, await ledgerDebt(gate.admin, userId, undefined, `${year}-12-31`));
   if (added === null || (added > 0 && body.confirmNegative !== true)) {
     if (previous.data) await gate.admin.from("leave_grants").update({ days: previous.data.days, granted_on: previous.data.granted_on, expires_on: previous.data.expires_on, note: previous.data.note }).eq("id", previous.data.id);
     else await gate.admin.from("leave_grants").delete().eq("user_id", userId).eq("kind", "annual").eq("year", year);

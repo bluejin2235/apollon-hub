@@ -230,7 +230,7 @@ test("기존 경로는 같은 날의 수동 조정을 보존하고 날짜 변경
   Object.assign(row, { work_on: "2026-10-03", refresh_days: 1, valid_from: "2026-10-10", expires_on: "2027-02-01" });
   const { changeWeekend } = loadTs("lib/leave/weekend-edit.ts", {
     "next/server": { NextResponse: { json: Response.json } }, "./edit": changeRules, "./carry": carry,
-    "./ledger-db": { ...ledger, kstToday: () => "2026-10-03" }, "./notion-sink": {}, "./rules": rules,
+    "./ledger-db": { ...ledger, kstToday: () => "2026-10-03" }, "@/lib/leave/ledger-db": { ...ledger, kstToday: () => "2026-10-03" }, "./notion-sink": {}, "./rules": rules,
     "@/lib/leave/all-mail": { notifyAllStaff: async () => false, holdWeekendRegistration: async () => undefined, weekendNotice: (...args) => args }
   });
   const save = workOn => changeWeekend(admin, "대표", true, id, { workOn, workReason: "설치" }, false);

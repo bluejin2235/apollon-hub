@@ -108,7 +108,7 @@ export async function PATCH(request: NextRequest) {
   if (!Number.isFinite(ratio) || ratio < 0 || ratio > 1) return NextResponse.json({ error: "급여 비율은 0~1" }, { status: 400 });
 
   // 연차로 나누는 일수가 마이너스를 만들면 대표가 「마이너스 승인」을 확인해야 저장된다 (빈틈 점검 12-23)
-  const debtBefore = await ledgerDebt(gate.admin, String(r.user_id), today);
+  const debtBefore = await ledgerDebt(gate.admin, String(r.user_id), today, String(r.end_on));
   const approval = gate.admin.from("leave_requests").update({ annual_days: annual, sick_days: sick, sick_pay_ratio: ratio, ...(r.sick_approved_at ? {} : { sick_approved_at: new Date().toISOString() }) })
     .eq("id", id).eq("status", "confirmed").eq("start_on", r.start_on).eq("end_on", r.end_on).eq("cert_path", r.cert_path);
   if (!r.sick_approved_at) approval.is("sick_approved_at", null);
@@ -116,7 +116,7 @@ export async function PATCH(request: NextRequest) {
   if (error) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
 
   if (!approved) return NextResponse.json({ error: "이미 처리된 신청입니다." }, { status: 409 });
-  const added = addedDebt(debtBefore, await ledgerDebt(gate.admin, String(r.user_id), today));
+  const added = addedDebt(debtBefore, await ledgerDebt(gate.admin, String(r.user_id), today, String(r.end_on)));
   if (added === null || (added > 0 && body.confirmNegative !== true)) {
     await gate.admin.from("leave_requests").update({ annual_days: r.annual_days ?? null, sick_days: r.sick_days ?? null, sick_pay_ratio: r.sick_pay_ratio ?? null, sick_approved_at: r.sick_approved_at ?? null })
       .eq("id", id).eq("status", "confirmed").eq("annual_days", annual).eq("sick_days", sick);

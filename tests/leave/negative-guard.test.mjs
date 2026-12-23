@@ -164,9 +164,19 @@ test("대표가 부여를 줄여 이미 쓴 휴가가 마이너스가 되면 「
   assert.equal((await approved.json()).negativeDays, 5);
 });
 
+test("다음 해 할당을 줄여 이미 잡힌 다음 해 휴가가 마이너스가 되어도 막는다", async () => {
+  const grants = [grant(2026, 0), grant(2027, 15)];
+  const admin = fixture([annual("2027-01-04", "2027-01-22", 15)], grants);
+  const { PUT } = grantsRoute(admin);
+  const refused = await PUT({ json: async () => ({ userId, year: 2027, days: 10 }) });
+  assert.equal(refused.status, 409);
+  assert.equal((await refused.json()).negativeDays, 5);
+  assert.equal(Number(grants.find((g) => g.year === 2027).days), 15);
+});
+
 test("마이너스를 만들 수 있는 대표 · 관리자 조작은 모두 마이너스 확인을 거친다", () => {
   const read = (path) => readFileSync(new URL("../../" + path, import.meta.url), "utf8");
-  for (const path of ["app/api/leave/admin/sick/route.ts", "app/api/leave/admin/grants/route.ts", "app/api/leave/admin/holidays/route.ts", "app/api/leave/weekend/ledger/route.ts"]) {
+  for (const path of ["app/api/leave/admin/sick/route.ts", "app/api/leave/admin/grants/route.ts", "app/api/leave/admin/holidays/route.ts", "app/api/leave/weekend/ledger/route.ts", "lib/leave/weekend-edit.ts"]) {
     const source = read(path);
     assert.match(source, /confirmNegative/, path);
     assert.match(source, /negativeConfirmResponse|마이너스 승인이 필요/, path);
