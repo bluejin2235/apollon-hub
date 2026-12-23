@@ -212,9 +212,17 @@ test("인정 3시간에 종료일만 남아도 근무 내용을 저장한다", a
 test("소급 저장 후 이월 조회가 실패하면 저장을 유지하고 재계산 경고를 보낸다", async () => {
   const { get, save, row } = setup("관리자", false, { today: "2027-01-02", errors: { leave_grants: { code: "오류" } } });
   const { version } = (await get()).rows[0];
-  const response = await save(version, { refresh: 1 }, true);
+  const response = await save(version, { refresh: 2 }, true);
   assert.deepEqual(await response.json(), { ok: true, warning: "이월 재계산 실패, 다시 저장하거나 대표 관리에서 재계산" });
-  assert.equal(row.refresh_days, 1);
+  assert.equal(row.refresh_days, 2);
+});
+
+test("리프레시를 줄이는데 잔여를 다시 확인하지 못하면 마이너스 승인 없이 남기지 않고 되돌린다 (12-23)", async () => {
+  const { get, save, row } = setup("관리자", false, { today: "2027-01-02", errors: { leave_grants: { code: "오류" } } });
+  const { version } = (await get()).rows[0];
+  const response = await save(version, { refresh: 1 }, true);
+  assert.equal(response.status, 500);
+  assert.equal(row.refresh_days, 1.5);
 });
 
 test("기존 경로는 같은 날의 수동 조정을 보존하고 날짜 변경 시 사용 시작일까지 초기화한다", async () => {

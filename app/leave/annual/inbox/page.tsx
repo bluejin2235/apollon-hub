@@ -210,7 +210,13 @@ function Inner({ linkedId, linkedTab }: { linkedId: string; linkedTab: string })
           }
           onApprove={() =>
             void run(async () => {
-              const r = await call("/api/leave/admin/sick", { method: "PATCH", body: JSON.stringify({ id: item.id, annualDays: Number(annualDays), sickDays: Number(sickDays) }) });
+              const split = { id: item.id, annualDays: Number(annualDays), sickDays: Number(sickDays) };
+              let r = await call("/api/leave/admin/sick", { method: "PATCH", body: JSON.stringify(split) });
+              // 연차로 나눈 일수가 마이너스를 만들면 대표가 「마이너스 승인」을 눌러야 저장된다 (12-23)
+              if (!r.ok && r.d.code === "negative_confirm_required" &&
+                  window.confirm(`${String(r.d.error ?? "마이너스가 생깁니다.")}\n\n대표 승인으로 마이너스를 허용할까요? (마이너스 승인)`)) {
+                r = await call("/api/leave/admin/sick", { method: "PATCH", body: JSON.stringify({ ...split, confirmNegative: true }) });
+              }
               if (!r.ok) return String(r.d.error ?? "처리하지 못했습니다");
               const notionStatus = r.d.notion === "updated" ? "반영됨" : r.d.notion === "skipped" ? "노션 등록은 오픈 뒤" : "노션 등록에 실패했습니다. 대표에게 알려 주세요.";
               return { rejected: false, title: "병가를 최종 승인했어요", sub: `${item.name} 님 · 병가 ${sickDays}일 + 연차 ${annualDays}일`, steps: [{ h: "최종 승인", s: "처리됨", ok: true }, { h: "연차대장 반영", s: r.d.warning ? String(r.d.warning) : "반영됨", ok: !r.d.warning }, { h: "노션 통합 캘린더", s: notionStatus, ok: r.d.notion === "updated" }, mailStep(r.d)] };

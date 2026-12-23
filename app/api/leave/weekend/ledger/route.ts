@@ -2,7 +2,8 @@ import { departedIds, kstToday } from "@/lib/leave/staff-status";
 import { isLeaveStaffId, isWeekend } from "@/lib/leave/rules";
 import { NextRequest, NextResponse } from "next/server";
 import { projectLabel } from "@/components/leave-annual/project-codes";
-import { isLeaveSuperAdmin, requireLeaveUser } from "@/lib/leave/access";
+import { isLeaveCeo, isLeaveSuperAdmin, requireLeaveUser } from "@/lib/leave/access";
+import { addedDebt, ledgerDebt, negativeCheckFailed, negativeConfirmResponse } from "@/lib/leave/negative-guard";
 import { LEAVE_PAGE_SIZE, leaveYearPage } from "@/lib/leave/annual";
 import { addDays, weekendGrant } from "@/lib/leave/calc";
 import { readLeaveBody } from "@/lib/leave/json-body";
@@ -121,7 +122,7 @@ export async function PATCH(request: NextRequest) {
   const fail = (error: string, status = 400) => NextResponse.json({ error }, { status });
   if (!await isLeaveSuperAdmin(admin, user)) return fail("슈퍼관리자만 수정할 수 있습니다.", 403);
   const body = await readLeaveBody(request);
-  if (!body || typeof body.id !== "string" || Object.keys(body).some(key => !["id", "version", "values", "confirmed"].includes(key))) {
+  if (!body || typeof body.id !== "string" || Object.keys(body).some(key => !["id", "version", "values", "confirmed", "confirmNegative"].includes(key))) {
     return fail("수정 요청을 확인해 주세요.");
   }
   const legacy = body.id.startsWith("legacy-");
@@ -181,6 +182,12 @@ export async function PATCH(request: NextRequest) {
   }
   if (Object.hasOwn(row, "updated_at")) patch.updated_at = new Date().toISOString();
   const expected = Object.fromEntries(guardedFields.filter(key => Object.hasOwn(row, key)).map(key => [key, row[key]]));
+  // 리프레시를 줄이거나 기간을 바꿔 이미 쓴 휴가가 마이너스가 되면 대표 승인 없이는 남기지 않는다 (빈틈 점검 12-23)
+  // 리프레시를 늘리기만 하는 수정은 마이너스를 만들 수 없으므로 재지 않는다
+  const mayReduce = changes.some(c => ["date", "starts", "ends"].includes(c.key) ||
+    (c.key === "refresh" && (c.after == null || c.before == null || Number(c.after) < Number(c.before))));
+  const snapshot: Record<string, unknown> = { ...row };
+  const debtBefore = mayReduce ? await ledgerDebt(admin, String(row.user_id), today) : 0;
   const saved = await admin.rpc("leave_weekend_edit_apply", {
     p_actor: user.id, p_table: table, p_id: id, p_expected: expected, p_patch: patch, p_changes: changes
   });
@@ -195,6 +202,21 @@ export async function PATCH(request: NextRequest) {
     return fail("휴일근무 기록을 저장하지 못했습니다.", 500);
   }
   if (!saved.data) return conflict();
+  const added = mayReduce ? addedDebt(debtBefore, await ledgerDebt(admin, String(row.user_id), today)) : 0;
+  if (added === null || (added > 0 && !(body.confirmNegative === true && await isLeaveCeo(admin, user)))) {
+    const { data: now } = await admin.from(table).select("*").eq("id", id).maybeSingle();
+    if (now) {
+      const back = Object.fromEntries(Object.keys(patch).map(key => [key, snapshot[key] ?? null]));
+      const expectedNow = Object.fromEntries(guardedFields.filter(key => Object.hasOwn(now, key)).map(key => [key, now[key]]));
+      await admin.rpc("leave_weekend_edit_apply", {
+        p_actor: user.id, p_table: table, p_id: id, p_expected: expectedNow, p_patch: back,
+        p_changes: changes.map(change => ({ ...change, before: change.after, after: change.before }))
+      });
+    }
+    if (added === null) return negativeCheckFailed();
+    if (!(await isLeaveCeo(admin, user))) return fail(`이 수정으로 연차가 ${added.toFixed(2)}일 마이너스가 됩니다. 마이너스는 대표 승인이 필요해 저장하지 않았습니다. 대표에게 요청해 주세요.`, 409);
+    return negativeConfirmResponse(added);
+  }
   if (row.status === "done" && changes.some(c => ["refresh", "date", "starts", "ends"].includes(c.key))) {
     const warning = await weekendCarryWarning(admin, row.user_id, [row.work_on, values.date].sort()[0], today);
     if (warning) return NextResponse.json({ ok: true, warning });

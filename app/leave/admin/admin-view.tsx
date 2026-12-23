@@ -42,7 +42,16 @@ async function api<T>(url: string, init?: RequestInit): Promise<{ ok: boolean; s
     ok: res.ok, status: res.status, data: (await res.json().catch(() => ({}))) as T
   }));
 }
-const send = (url: string, method: string, body: unknown) => api<{ error?: string } & Record<string, unknown>>(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+const sendOnce = (url: string, method: string, body: unknown) => api<{ error?: string } & Record<string, unknown>>(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+// 대표 조작(병가 나눔 · 할당 입력 · 전사연휴)이 누군가를 마이너스로 만들면 서버가 409 negative_confirm_required 로 막는다.
+// 대표가 「마이너스 승인」을 누를 때만 confirmNegative 를 붙여 다시 보낸다 (블루진 12-23).
+async function send(url: string, method: string, body: Record<string, unknown>) {
+  const first = await sendOnce(url, method, body);
+  if (first.status !== 409 || first.data.code !== "negative_confirm_required") return first;
+  if (!window.confirm(`${String(first.data.error ?? "마이너스가 생깁니다.")}\n\n대표 승인으로 마이너스를 허용할까요? (마이너스 승인)`)) return first;
+  const again = method === "DELETE" ? `${url}${url.includes("?") ? "&" : "?"}confirmNegative=true` : url;
+  return sendOnce(again, method, { ...body, confirmNegative: true });
+}
 
 type BirthdayPreview = { count: number; token: string; rows: { userId: string; name: string; startOn: string; eventOn: string }[] };
 type BirthdayRun = { created: number; skipped: number; failed: number; results: { userId: string; eventOn: string; result: string }[] };

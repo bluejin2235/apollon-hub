@@ -16,6 +16,7 @@ import { isMissingLeaveColumn, kstToday, loadLedger, loadLedgerHolidays, type An
 import { accruedMonthly } from "@/lib/leave/calc";
 import { CERT_BUCKET } from "@/lib/leave/cert";
 import { recalcCarryAfter } from "@/lib/leave/carry";
+import { addedDebt, ledgerDebt } from "@/lib/leave/negative-guard";
 import { BIRTH_MAX_SPLITS, congratsPlan, congratsReason, congratsRow } from "@/lib/leave/congrats";
 import { LEAVE_TYPES, requestDays, validLeaveRange, type LeaveType } from "@/lib/leave/rules";
 import { accrualViolation, birthTotal, birthUsage, cancelLeave, editLeave, menstrualEligible, menstrualForbidden, menstrualUsed } from "@/lib/leave/request-edit";
@@ -279,7 +280,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "연차 잔여를 확인하지 못했습니다. 잠시 뒤 다시 시도해 주세요." }, { status: 500 });
     }
     if (balance.status === "requested" && firstYear) return NextResponse.json({ error: "입사 1년 미만은 마이너스 연차를 신청할 수 없습니다.", code: "not_accrued" }, { status: 400 });
-    if (balance.status === "requested" && deducts && targetId !== gate.user.id) return NextResponse.json({ error: "마이너스 연차는 급여 공제 동의가 필요해 본인이 직접 신청해야 합니다." }, { status: 403 });
+    // 병가(연차 대체)도 마이너스면 본인의 급여 공제 동의가 필요하다 — 대신 등록하는 사람이 동의를 넣을 수 없다 (빈틈 점검 12-23)
+    if (balance.status === "requested" && targetId !== gate.user.id) return NextResponse.json({ error: "마이너스 연차는 급여 공제 동의가 필요해 본인이 직접 신청해야 합니다." }, { status: 403 });
     if (body.preview === true) return NextResponse.json(balance);
     if (body.expectedStatus && (body.expectedStatus !== balance.status ||
       (balance.status === "requested" && (body.expectedNegativeDays !== balance.negativeDays || body.expectedCumulativeNegativeDays !== balance.cumulativeNegativeDays ||
@@ -291,6 +293,9 @@ export async function POST(request: NextRequest) {
     }
   }
   const warnNegative = balance?.status === "requested";
+  // 지난해 이전 날짜로 소급 입력하면 이월이 다시 계산되어 올해가 마이너스가 될 수 있다 — 저장 전 마이너스를 재 둔다
+  const backfill = startOn < `${kstToday().slice(0, 4)}-01-01` && (deducts || type === "sick_other") && !warnNegative;
+  const debtBefore = backfill ? await ledgerDebt(gate.admin, targetId) : 0;
 
   const { data: row, error } = await gate.admin
     .from("leave_requests")
@@ -313,6 +318,20 @@ export async function POST(request: NextRequest) {
   if (error?.code === "P4091") return NextResponse.json({ error: error.message }, { status: 409 });
   if (error?.code === "P4092") return NextResponse.json({ error: error.message }, { status: 400 });
   if (error || !row) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
+  // 같은 사람의 신청이 동시에 들어오면 둘 다 「잔여 충분」으로 보고 확정될 수 있다. 저장한 뒤 이 건을 뺀 장부로 다시 판정해
+  // 이 건 때문에 마이너스가 생기면 확정을 거두고 다시 신청하게 한다(다시 신청하면 대표 승인 요청으로 간다).
+  if (balance?.status === "confirmed" && (deducts || type === "sick_other")) {
+    const again = await loadLedger(gate.admin, targetId, kstToday(), {
+      approval: { date: startOn, endOn, days, firstYear, singleUse: sickRequest, excludeId: String(row.id) },
+      reads: { holidays: Promise.resolve(holidayRows) }
+    }).then((ledger) => ledger?.approval ?? null).catch(() => null);
+    if (!again || again.status !== "confirmed") {
+      const { error: undoErr } = await gate.admin.from("leave_requests").update({ status: "cancelled" }).eq("id", row.id).eq("status", "confirmed");
+      if (undoErr) return NextResponse.json({ error: "신청을 확인하지 못했습니다. 내 내역에서 확인해 주세요." }, { status: 500 });
+      if (!again) return NextResponse.json({ error: "연차 잔여를 다시 확인하지 못해 신청을 거두었습니다. 잠시 뒤 다시 시도해 주세요." }, { status: 500 });
+      return NextResponse.json({ ...again, code: "balance_changed", error: "같은 때에 다른 신청이 먼저 들어와 연차가 모자라게 되어 신청을 거두었습니다. 다시 신청하면 대표 승인 요청으로 넘어갑니다." }, { status: 409 });
+    }
+  }
   if (balance?.status === "requested") {
     after(() => notifyNegativeRequest(gate.admin, targetId, String(row.id), type, startOn, endOn, { days, ...balance }).catch(() => undefined));
     return NextResponse.json({ ...balance, ok: true, id: row.id, days, startOn, endOn, warnNegative, notion: "skipped", mail: "off" });
@@ -338,6 +357,16 @@ export async function POST(request: NextRequest) {
 
   // 지난해 이전 날짜로 소급 입력하면 이미 만든 이월·이월 마이너스를 다시 계산한다
   if (startOn < `${kstToday().slice(0, 4)}-01-01`) await recalcCarryAfter(gate.admin, targetId, startOn, kstToday());
+  if (backfill) {
+    const added = addedDebt(debtBefore, await ledgerDebt(gate.admin, targetId));
+    if (added === null || added > 0) {
+      await gate.admin.from("leave_requests").update({ status: "cancelled" }).eq("id", row.id).eq("status", "confirmed");
+      await recalcCarryAfter(gate.admin, targetId, startOn, kstToday()).catch(() => undefined);
+      return added === null
+        ? NextResponse.json({ error: "연차 잔여를 다시 확인하지 못해 소급 입력을 거두었습니다. 잠시 뒤 다시 시도해 주세요." }, { status: 500 })
+        : NextResponse.json({ code: "negative_after_carry", negativeDays: added, error: `이 소급 입력으로 이월이 줄어 올해 연차가 ${added.toFixed(2)}일 마이너스가 됩니다. 마이너스는 대표 승인이 필요해 저장하지 않았습니다.` }, { status: 409 });
+    }
+  }
 
   // 노션 일정 (실패해도 신청은 확정. 나중에 다시 보낼 수 있게 notion_page_id 가 비어 있음으로 남는다)
   const notion = await createNotionEvent(gate.admin, targetId, gate.user.email, type, startOn, endOn, String(row.id));

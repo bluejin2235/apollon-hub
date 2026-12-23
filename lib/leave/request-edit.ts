@@ -12,6 +12,7 @@ import { changeWeekend } from "@/lib/leave/weekend-edit";
 import { getCalendarSink } from "@/lib/leave/notion-sink";
 import { notifyAllStaff } from "@/lib/leave/all-mail";
 import { isMissingLeaveColumn, kstToday, loadLedger, sickAnnualDays } from "@/lib/leave/ledger-db";
+import { addedDebt, ledgerDebt } from "@/lib/leave/negative-guard";
 import { recalcCarryAfter } from "@/lib/leave/carry";
 import { accruedMonthly, addDays } from "@/lib/leave/calc";
 import { congratsPlan } from "@/lib/leave/congrats";
@@ -209,6 +210,7 @@ export async function editLeave(admin: SupabaseClient, user: Pick<User, "id" | "
   let warnNegative = false;
   let negativeDays = 0;
   let balances: { year: string; remaining: number }[] | undefined;
+  let reassess: (() => Promise<number | null>) | null = null;
   if (annualDays !== null && annualDays > 0) {
     try {
       let hire: string | undefined;
@@ -220,6 +222,16 @@ export async function editLeave(admin: SupabaseClient, user: Pick<User, "id" | "
         if (bad) return NextResponse.json({ error: `입사 1년 미만은 발생한 연차만 쓸 수 있습니다 (${bad.date} 기준 ${bad.accrued}일, 사용 ${bad.used}일).`, code: "not_accrued" }, { status: 400 });
       }
       const firstYear = (date: string) => !!hire && accruedMonthly(hire, date) !== null;
+      const approvalDays = annualDays;
+      const assess = () => loadLedger(admin, targetId, today, { approval: {
+        excludeId: id, date: startOn, endOn, days: approvalDays, firstYear: firstYear(startOn), singleUse: !deducts, firstDay: firstDayAmount(kind, days ?? 0),
+        ...(cur.status === "confirmed" ? { original: {
+          date: cur.start_on, endOn: cur.end_on,
+          days: deducts ? Number(cur.days) : sickAnnualDays(cur.leave_type, cur.days, cur.annual_days),
+          firstYear: firstYear(cur.start_on), singleUse: !deducts, firstDay: firstDayAmount(original.kind, original.days)
+        } } : {})
+      } });
+      reassess = () => assess().then((ledger) => ledger?.approval?.negativeDays ?? null).catch(() => null);
       const ledger = await loadLedger(admin, targetId, today, { approval: {
         excludeId: id, date: startOn, endOn, days: annualDays, firstYear: firstYear(startOn), singleUse: !deducts, firstDay: firstDayAmount(kind, days),
         ...(cur.status === "confirmed" ? { original: {
@@ -256,6 +268,9 @@ export async function editLeave(admin: SupabaseClient, user: Pick<User, "id" | "
   }, { status: 400 });
   else if (warnNegative) changes.negative_consent_at = new Date().toISOString();
 
+  const earliestOn = cur.start_on < startOn ? cur.start_on : startOn;
+  const backfill = annualDays !== null && cur.status === "confirmed" && !warnNegative && earliestOn < `${today.slice(0, 4)}-01-01`;
+  const debtBefore = backfill ? await ledgerDebt(admin, targetId, today) : 0;
   const { data: updated, error } = await admin.from("leave_requests")
     .update({ ...changes, leave_type: kind, start_on: startOn, end_on: endOn, days })
     .eq("id", id).eq("status", cur.status).eq("leave_type", cur.leave_type).eq("start_on", cur.start_on).eq("end_on", cur.end_on).eq("days", cur.days)
@@ -267,9 +282,37 @@ export async function editLeave(admin: SupabaseClient, user: Pick<User, "id" | "
   }, { status: 409 });
   if (error) return NextResponse.json({ error: "저장하지 못했습니다." }, { status: 500 });
   if (!updated) return NextResponse.json({ error: "휴가가 이미 변경되었습니다. 다시 불러와 주세요." }, { status: 409 });
+  // 확정된 휴가를 늘리는 수정과 다른 신청이 동시에 저장되면 둘 다 「잔여 충분」으로 통과할 수 있다.
+  // 저장한 뒤 다시 판정해 승인 없이 마이너스가 생겼으면 원래 내용으로 되돌린다 (빈틈 점검 12-23).
+  if (reassess && cur.status === "confirmed" && !warnNegative) {
+    const negativeAfter = await reassess();
+    if (negativeAfter === null || negativeAfter > 0) {
+      await admin.from("leave_requests")
+        .update({ leave_type: cur.leave_type, start_on: cur.start_on, end_on: cur.end_on, days: cur.days, ...Object.fromEntries(Object.keys(changes).map((key) => [key, (cur as Record<string, unknown>)[key] ?? null])) })
+        .eq("id", id).eq("status", cur.status).eq("start_on", startOn).eq("end_on", endOn).eq("days", days);
+      return NextResponse.json(negativeAfter === null
+        ? { error: "연차 잔여를 다시 확인하지 못해 수정을 되돌렸습니다. 잠시 뒤 다시 시도해 주세요." }
+        : { error: "같은 때에 다른 신청이 먼저 들어와 연차가 모자라게 되어 수정을 되돌렸습니다. 마이너스 연차는 대표 승인이 필요합니다.", code: "balance_changed", negativeDays: negativeAfter },
+      { status: negativeAfter === null ? 500 : 409 });
+    }
+  }
 
   const earliest = cur.start_on < startOn ? cur.start_on : startOn;
   if (annualDays !== null && earliest < `${today.slice(0, 4)}-01-01`) await recalcCarryAfter(admin, targetId, earliest, today);
+  if (backfill) {
+    // 지난해 휴가를 늘리면 이월이 줄어 올해가 마이너스가 될 수 있다 — 승인 없이 생겼으면 되돌린다 (빈틈 점검 12-23)
+    const added = addedDebt(debtBefore, await ledgerDebt(admin, targetId, today));
+    if (added === null || added > 0) {
+      await admin.from("leave_requests")
+        .update({ leave_type: cur.leave_type, start_on: cur.start_on, end_on: cur.end_on, days: cur.days, ...Object.fromEntries(Object.keys(changes).map((key) => [key, (cur as Record<string, unknown>)[key] ?? null])) })
+        .eq("id", id).eq("start_on", startOn).eq("end_on", endOn).eq("days", days);
+      await recalcCarryAfter(admin, targetId, earliest, today).catch(() => undefined);
+      return NextResponse.json(added === null
+        ? { error: "연차 잔여를 다시 확인하지 못해 수정을 되돌렸습니다. 잠시 뒤 다시 시도해 주세요." }
+        : { code: "negative_after_carry", negativeDays: added, error: `이 수정으로 이월이 줄어 올해 연차가 ${added.toFixed(2)}일 마이너스가 됩니다. 마이너스는 대표 승인이 필요해 되돌렸습니다.` },
+      { status: added === null ? 500 : 409 });
+    }
+  }
   let notion: "created" | "skipped" | "failed" = "skipped";
   if (kind !== "menstrual" && cur.status === "confirmed") {
     if (!kind.startsWith("sick")) {

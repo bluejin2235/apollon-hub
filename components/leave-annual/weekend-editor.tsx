@@ -73,9 +73,15 @@ export function WeekendEditor({ row, onClose, onSaved }: {
     if (warning && !window.confirm(warning)) return;
     setBusy(true);
     try {
-      const saved = await leaveResponse<{ warning?: string }>("/api/leave/weekend/ledger", {
+      const patch = (confirmNegative: boolean) => leaveResponse<{ warning?: string }>("/api/leave/weekend/ledger", {
         method: "PATCH", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: row.id, version: row.version, values, confirmed: !!warning })
+        body: JSON.stringify({ id: row.id, version: row.version, values, confirmed: !!warning, ...(confirmNegative ? { confirmNegative: true } : {}) })
+      });
+      // 리프레시를 줄여 이미 쓴 휴가가 마이너스가 되면 서버가 막는다. 대표만 「마이너스 승인」으로 허용할 수 있다 (12-23)
+      const saved = await patch(false).catch(async (err: unknown) => {
+        const message = err instanceof Error ? err.message : "";
+        if (!message.includes("「마이너스 승인」") || !window.confirm(`${message}\n\n대표 승인으로 마이너스를 허용할까요? (마이너스 승인)`)) throw err;
+        return patch(true);
       });
       if (saved.warning) window.alert(saved.warning);
       onSaved();
