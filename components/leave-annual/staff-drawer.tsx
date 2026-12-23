@@ -5,7 +5,7 @@ import { DepartureBadge } from "./departure-badge";
 import { useState } from "react";
 import { fmt, type StaffBalance } from "@/lib/leave/annual";
 import type { LegacyDaily, LegacyRefreshRow, LegacyResponse, PublicLegacyResponse } from "@/lib/leave/legacy";
-import { LedgerDialog, LotBalanceDetail, YearSelect, displayDays, leaveLabel, leaveResponse, shortPeriod, TimelineDate } from "./ledger-ui";
+import { LedgerDialog, LotBalanceDetail, YearSelect, displayDays, grantWithMinus, leaveLabel, leaveResponse, shortPeriod, TimelineDate } from "./ledger-ui";
 import { useLegacyRecords } from "./legacy-views";
 
 export function StaffDrawer({ person, current, year, onClose }: {
@@ -50,7 +50,7 @@ export function StaffDrawer({ person, current, year, onClose }: {
               <dd>
                 <strong>{displayDays(value)}</strong>
                 {label === "이월" ? <LotBalanceDetail used={summary?.carryUsed} remaining={summary?.carryRemain} expired={summary?.carryExpired} expiry={value ? "6/30" : undefined} /> : null}
-                {label === "부여" ? <LotBalanceDetail used={summary?.grantUsed} remaining={summary?.grantRemain} /> : null}
+                {label === "부여" ? <LotBalanceDetail used={grantWithMinus(summary?.grantUsed, summary?.grantRemain, summary?.remaining).used} remaining={grantWithMinus(summary?.grantUsed, summary?.grantRemain, summary?.remaining).remain} /> : null}
               </dd>
             </div>
           ))}

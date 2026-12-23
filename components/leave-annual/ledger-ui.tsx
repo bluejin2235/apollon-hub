@@ -13,11 +13,18 @@ const LABELS: Record<string, string> = {
 export const leaveLabel = (kind: string) => LABELS[kind] ?? "기타 연차";
 export const displayDays = (days: number | null | undefined) => days == null ? "—" : fmt(days);
 
+/** 부여분을 다 쓰고도 모자라 마이너스가 된 일수를 부여 줄에 합쳐 보인다 (사용 = 부여 사용 + 마이너스, 남음 = 부여 남음 − 마이너스). */
+export function grantWithMinus(used: number | null | undefined, remain: number | null | undefined, remaining: number | null | undefined): { used: number | undefined; remain: number | undefined } {
+  if (used == null || remain == null) return { used: used ?? undefined, remain: remain ?? undefined };
+  const minus = remaining != null && remaining < 0 ? -remaining : 0;
+  return { used: used + minus, remain: remain - minus };
+}
+
 export function LotBalanceDetail({ used, remaining, expired, expiry }: { used?: number; remaining?: number; expired?: number; expiry?: string }) {
   if (used == null || remaining == null) return null;
   return (
     <>
-      <br /><small className="muted">사용 {used.toFixed(2)} · 남음 {remaining === 0 ? "0" : remaining.toFixed(2)}{expiry ? ` (${expiry} 만료)` : ""}</small>
+      <br /><small className="muted">사용 {used.toFixed(2)} · 남음 {remaining === 0 ? "0" : remaining < 0 ? <b className="minus-text">{remaining.toFixed(2)}</b> : remaining.toFixed(2)}{expiry ? ` (${expiry} 만료)` : ""}</small>
       {expired ? <><br /><small className="muted">소멸 {fmt(expired)}</small></> : null}
     </>
   );

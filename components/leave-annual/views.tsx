@@ -26,7 +26,7 @@ import {
 import { addDays } from "@/lib/leave/calc";
 import { isWeekend, workdayRange } from "@/lib/leave/rules";
 
-import { LedgerDialog, LotBalanceDetail, YearSelect, displayDays, leaveResponse } from "./ledger-ui";
+import { LedgerDialog, LotBalanceDetail, YearSelect, displayDays, grantWithMinus, leaveResponse } from "./ledger-ui";
 import { StaffDrawer } from "./staff-drawer";
 
 const holidayMap = (d: AnnualOverview): Map<string, string | null> => new Map(d.holidays.map((h) => [h.date, h.label]));
@@ -167,7 +167,7 @@ function StaffBalances({ team, current, year, onYear, onPerson }: {
       {key === "healthDays" ? (row.healthDays ? displayDays(row.healthDays[year] ?? 0) : "-") : displayDays(row[key])}
       {year === current && key === "carryGiven" ? <LotBalanceDetail used={row.carryUsed} remaining={row.carryRemain} expired={row.carryExpired} expiry={row.carryGiven ? "6/30" : undefined} /> : null}
       {year === current && key === "refreshGiven" ? <><br /><small className="muted">남음 {displayDays(row.refreshRemaining)}</small></> : null}
-      {year === current && key === "grant" ? <LotBalanceDetail used={row.grantUsed} remaining={row.grantRemain} /> : null}
+      {year === current && key === "grant" ? <LotBalanceDetail used={grantWithMinus(row.grantUsed, row.grantRemain, row.remaining).used} remaining={grantWithMinus(row.grantUsed, row.grantRemain, row.remaining).remain} /> : null}
     </>
   );
   return (
@@ -190,7 +190,7 @@ function StaffBalances({ team, current, year, onYear, onPerson }: {
                 <tr key={row.userId}>
                   <th scope="row"><button type="button" className="text-link ledger-link-button" aria-haspopup="dialog" onClick={() => onPerson(row.person)}>{row.name}</button></th>
                   <td>{row.dept || "미등록"}</td>
-                  {STAFF_METRICS.map(([label, key]) => <td key={label}>{renderMetric(row, key)}</td>)}
+                  {STAFF_METRICS.map(([label, key]) => <td key={label} className={key === "remaining" && (row.remaining ?? 0) < 0 ? "minus-text" : undefined}>{renderMetric(row, key)}</td>)}
                 </tr>
               ))}
             </tbody>
@@ -200,9 +200,10 @@ function StaffBalances({ team, current, year, onYear, onPerson }: {
               const open = openCards.has(row.userId);
               const now = year === current;
               const health = row.healthDays ? row.healthDays[year] ?? 0 : null;
+              const grantShown = grantWithMinus(row.grantUsed, row.grantRemain, row.remaining);
               const detail: [ReactNode, number | null | undefined, number | null | undefined, number | null | undefined][] = [
                 [<>이월{row.carryGiven ? <small>6/30 만료</small> : null}</>, row.carryGiven, now ? row.carryUsed : null, now ? row.carryRemain : null],
-                ["부여", row.grant, now ? row.grantUsed : null, now ? row.grantRemain : null],
+                ["부여", row.grant, now ? grantShown.used : null, now ? grantShown.remain : null],
                 ["리프레시", row.refreshGiven, null, now ? row.refreshRemaining : null],
                 ["보건 휴가", null, health, null]
               ];
@@ -232,7 +233,7 @@ function StaffBalances({ team, current, year, onYear, onPerson }: {
                         {detail.map(([label, ...nums], index) => (
                           <tr key={index}>
                             <th scope="row" className={nums.every((n) => !n) ? "zero" : undefined}>{label}</th>
-                            {nums.map((n, cell) => <td key={cell} className={n == null ? "empty" : n === 0 ? "zero" : undefined}>{n == null ? "-" : n.toFixed(2)}</td>)}
+                            {nums.map((n, cell) => <td key={cell} className={n == null ? "empty" : n < 0 ? "minus" : n === 0 ? "zero" : undefined}>{n == null ? "-" : n.toFixed(2)}</td>)}
                           </tr>
                         ))}
                       </tbody>
