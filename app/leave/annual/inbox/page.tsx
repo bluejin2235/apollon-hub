@@ -18,6 +18,7 @@ import {
   type InboxTab
 } from "@/components/leave-annual/inbox-views";
 import { changeHalfFor, shiftChangeEnd, type ChangeHalf, type ChangeResult } from "@/lib/leave/change-request";
+import { isAnnualKind, kindForHalf } from "@/lib/leave/ongoing-change";
 import { leaveLabel } from "@/components/leave-annual/ledger-ui";
 import { fmt, rangeFull } from "@/lib/leave/annual";
 
@@ -268,8 +269,11 @@ function Inner({ linkedId, linkedTab }: { linkedId: string; linkedTab: string })
       }) });
       if (!response.ok) return String(response.d.error ?? "수정 요청을 처리하지 못했습니다.");
       const kind = leaveLabel(change.leaveType);
-      const action = result === "changed" ? "날짜 변경" : result === "cancelled" ? "취소" : "반려";
-      const title = result === "changed" ? kind + " 날짜를 바꿨어요"
+      const kindChanged = isAnnualKind(change.leaveType) && kindForHalf(half, change.leaveType) !== change.leaveType;
+      const datesChanged = start !== change.startOn || end !== change.endOn;
+      const what = kindChanged && datesChanged ? "종류 · 날짜" : kindChanged ? "종류" : "날짜";
+      const action = result === "changed" ? what + " 변경" : result === "cancelled" ? "취소" : "반려";
+      const title = result === "changed" ? kind + " " + what + "를 바꿨어요"
         : result === "cancelled" ? kind + " 취소를 완료했어요" : kind + " 수정 요청을 반려했어요";
       return { rejected: result === "rejected", title, sub: change.name + " 님의 " + kind + " 수정 요청을 처리했습니다.",
         steps: [{ h: action, s: "처리됨", ok: true }, mailStep(response.d)] };

@@ -1,5 +1,6 @@
 import { annualUses, annualPhase, annualRecord, firstDayAmount, lockedEnd, ongoingEdit, usedNotice } from "./in-progress-edit";
 import { changeDays, readChangeTarget } from "./change-request";
+import { annualChangeDays, isAnnualKind } from "./ongoing-change";
 import { findLeaveOverlap } from "./request-overlap";
 import { loadLedgerHolidays } from "./ledger-db";
 import { NextResponse } from "next/server";
@@ -85,9 +86,11 @@ export async function accrualViolation(admin: SupabaseClient, userId: string, hi
   }
   return null;
 }
-export async function editLeave(admin: SupabaseClient, user: Pick<User, "id" | "email">, ceo: boolean, id: string, body: Record<string, unknown>, action?: string | { preview: true }) {
+export async function editLeave(admin: SupabaseClient, user: Pick<User, "id" | "email">, ceo: boolean, id: string, body: Record<string, unknown>, action?: string | { preview: true; unlocked?: boolean }) {
   const preview = typeof action === "object";
   const changeRequestId = typeof action === "string" ? action : undefined;
+  // 수정 요청은 대표이사 승인으로 반영되므로 이미 쓴 날 · 종류 잠금 없이 계산한다 (12-24 시안). 마이너스는 공제 동의 + 대표 승인으로만.
+  const unlocked = !!changeRequestId || (typeof action === "object" && action.unlocked === true);
   if (body.leaveType === "weekend") return changeWeekend(admin, user.id, ceo, id, body, false);
   const { data: cur, error: readError } = await admin.from("leave_requests").select("*").eq("id", id).maybeSingle();
   if (readError) return NextResponse.json({ error: "휴가를 확인하지 못했습니다." }, { status: 500 });
@@ -102,7 +105,7 @@ export async function editLeave(admin: SupabaseClient, user: Pick<User, "id" | "
   if (!preview && !changeRequestId && (phase === "ongoing" || phase === "ended")) {
     return NextResponse.json({ error: "시작한 연차는 수정 요청을 통해 변경해 주세요." }, { status: 403 });
   }
-  let lockedThrough = phase === "ongoing" ? today : null;
+  let lockedThrough = phase === "ongoing" && !unlocked ? today : null;
   let consentAt: string | null = null;
   let consentDays = 0;
   if (!ceo && (cur.user_id !== user.id || (!preview && cur.start_on < today))) return NextResponse.json({ error: "본인의 오늘 이후 휴가만 직접 수정할 수 있습니다." }, { status: 403 });
@@ -113,9 +116,9 @@ export async function editLeave(admin: SupabaseClient, user: Pick<User, "id" | "
     const pending = await query.maybeSingle();
     if (pending.error && !changeRequestUnavailable(pending.error)) return NextResponse.json({ error: "수정 요청을 확인하지 못했습니다." }, { status: 500 });
     if (!pending.data) return NextResponse.json({ error: "지난 휴가는 메시지함의 수정 요청을 통해 처리해 주세요." }, { status: 403 });
-    lockedThrough = lockedEnd(original, today, pending.data.created_at);
+    lockedThrough = unlocked ? null : lockedEnd(original, today, pending.data.created_at);
     const target = readChangeTarget(pending.data);
-    if (lockedThrough && changeRequestId && pending.data.user_id === cur.user_id &&
+    if (changeRequestId && pending.data.user_id === cur.user_id &&
         target.newStartOn === body.startOn && target.newEndOn === body.endOn) {
       consentAt = pending.data.created_at;
       consentDays = Number(pending.data.negative_consent_days ?? 0);
@@ -184,6 +187,8 @@ export async function editLeave(admin: SupabaseClient, user: Pick<User, "id" | "
         const plan = ongoingEdit(original, lockedThrough, { kind, startOn, endOn }, holidays);
         if (plan.days == null) return NextResponse.json({ error: plan.error }, { status: 400 });
         days = plan.days;
+      } else if (deducts && unlocked && isAnnualKind(kind)) {
+        days = annualChangeDays(kind, startOn, endOn, holidays, original);
       } else if (deducts && changeRequestId) {
         days = changeDays(original, { kind, startOn, endOn }, holidays, today);
       } else days = requestDays(kind, startOn, endOn, holidays);
@@ -244,13 +249,13 @@ export async function editLeave(admin: SupabaseClient, user: Pick<User, "id" | "
       balances = ledger.approval.balances;
       negativeDays = ledger.approval.negativeDays;
       warnNegative = negativeDays > 0;
-      if (lockedThrough && warnNegative && firstYear(startOn)) return NextResponse.json({ error: "입사 1년 미만은 마이너스 연차를 신청할 수 없습니다." }, { status: 400 });
+      if ((lockedThrough || unlocked) && warnNegative && firstYear(startOn)) return NextResponse.json({ error: "입사 1년 미만은 마이너스 연차를 신청할 수 없습니다." }, { status: 400 });
     } catch {
       return NextResponse.json({ error: "연차 잔여를 확인하지 못했습니다." }, { status: 500 });
     }
   }
   if (preview) return NextResponse.json({ days, negativeDays, balances });
-  if (warnNegative && lockedThrough && changeRequestId) {
+  if (warnNegative && changeRequestId) {
     if (!consentAt || !(consentDays >= negativeDays)) return NextResponse.json({
       error: "변경할 날짜와 초과 일수에 대한 공제 동의가 필요합니다. 반려 후 다시 요청해 주세요."
     }, { status: 409 });
@@ -338,7 +343,8 @@ export async function cancelLeave(admin: SupabaseClient, user: Pick<User, "id">,
   if (!cur || !activeLeaveStatus(cur.status)) return NextResponse.json({ error: "취소할 휴가를 찾지 못했습니다." }, { status: 404 });
   if (cur.leave_type === "birthday_half") return NextResponse.json({ error: "생일 반차는 직접 취소할 수 없습니다." }, { status: 403 });
   const phase = annualPhase(annualRecord(cur), today);
-  if (phase === "ongoing" || (phase === "ended" && !changeRequestId)) return NextResponse.json({
+  // 진행 중 연차도 수정 요청(취소)을 대표이사가 승인하면 취소할 수 있다 (12-24 시안)
+  if ((phase === "ongoing" || phase === "ended") && !changeRequestId) return NextResponse.json({
     error: phase === "ongoing" ? usedNotice(cur.start_on, today) : "지난 연차는 수정 요청으로만 취소할 수 있습니다."
   }, { status: 403 });
   if (!ceo && (cur.user_id !== user.id || cur.start_on < today)) return NextResponse.json({ error: "본인의 오늘 이후 휴가만 직접 취소할 수 있습니다." }, { status: 403 });

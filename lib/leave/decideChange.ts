@@ -10,6 +10,7 @@ import { changeWeekend } from "@/lib/leave/weekend-edit";
 import { changeHalfFor, readChangeTarget, shiftChangeEnd, validateChangeDates, type ChangeResult } from "@/lib/leave/change-request";
 import { cancelLeave, editLeave } from "@/lib/leave/request-edit";
 import { requestDays } from "@/lib/leave/rules";
+import { HALF_OF, isAnnualKind, kindForHalf, validAnnualChange } from "@/lib/leave/ongoing-change";
 import { getCalendarSink } from "@/lib/leave/notion-sink";
 import { notifyAllStaff } from "@/lib/leave/all-mail";
 
@@ -41,7 +42,8 @@ export async function decideChange(gate: { admin: SupabaseClient; user: User }, 
     return NextResponse.json({ error: "확정된 휴가나 승인된 휴일 근무의 요청만 승인할 수 있습니다." }, { status: 409 });
   }
   const type = cur.weekend_id ? "weekend" : String(orig?.leave_type ?? "");
-  const originalHalf = changeHalfFor(type, orig?.menstrual_portion ?? (Number(orig?.days) === 1 ? "full" : "am"));
+  const annualType = isAnnualKind(type);
+  const originalHalf = annualType ? HALF_OF[type] : changeHalfFor(type, orig?.menstrual_portion ?? (Number(orig?.days) === 1 ? "full" : "am"));
   const newStartOn = String(b.newStartOn ?? target.newStartOn ?? "");
   const newEndOn = String(b.newEndOn ?? (newStartOn === target.newStartOn ? target.newEndOn : null)
     ?? shiftChangeEnd(target.newStartOn ?? orig?.start_on, target.newEndOn ?? orig?.end_on, newStartOn));
@@ -49,11 +51,12 @@ export async function decideChange(gate: { admin: SupabaseClient; user: User }, 
   const locked = !cur.weekend_id && orig && lockedEnd(annualRecord(orig), kstToday(), cur.created_at);
   // 첫날의 반차 시간은 고정하고 이후 근무일은 종일로 계산한다.
   const dateType = locked && type.startsWith("half_") ? "annual" : type;
-  if (result === "changed" && (locked && newHalf !== originalHalf ||
-      !validateChangeDates(dateType, newStartOn, newEndOn, dateType === type ? newHalf : null, orig?.start_on < orig?.end_on))) {
+  // 연차 · 반차는 대표 승인으로 종류(종일 · 오전 · 오후)와 날짜(이미 쓴 날 포함)를 바꿀 수 있다 (12-24 시안)
+  if (result === "changed" && (annualType ? !validAnnualChange(newStartOn, newEndOn, newHalf) : (locked && newHalf !== originalHalf ||
+      !validateChangeDates(dateType, newStartOn, newEndOn, dateType === type ? newHalf : null, orig?.start_on < orig?.end_on)))) {
     return NextResponse.json({ error: "바꿀 날짜와 사용 시간을 확인해 주세요." }, { status: 400 });
   }
-  const halfType = type === "half_am" || type === "half_pm" ? newHalf === "am" ? "half_am" : "half_pm" : type;
+  const halfType = annualType ? kindForHalf(newHalf, type) : type;
   let appliedEndOn = newEndOn;
 
   // 열려 있는 요청을 한 처리자만 변경한다. 중단된 처리는 일정 시간 뒤 다시 시도할 수 있다.

@@ -58,6 +58,7 @@ async function handle(token: string, submit: boolean) {
       const detail = [owner?.name, KIND_MAIL[original.leave_type], period(original.work_on ?? original.start_on, original.end_on),
         original.days != null ? original.days + "일" : original.project,
         kind === "change" ? target.requestKind === "cancel" ? "→ 기록 취소" : "→ " + period(target.newStartOn ?? "", target.newEndOn) + (target.newHalf ? " " + CHANGE_HALF_LABEL[target.newHalf] : "") : "",
+        kind === "change" && Number(row.negative_consent_days) > 0 ? "추가 마이너스 연차 " + Number(row.negative_consent_days) + "일 · 직원 급여 공제 동의함 (승인하면 마이너스 확정)" : "",
         kind === "first" || kind === "final" ? "보고 시간 그대로 승인 · " + row.hours + "시간" : ""];
       return page(title + " 승인 확인", detail.filter(Boolean).join("\n"), token);
     }

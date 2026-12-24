@@ -11,6 +11,7 @@ import { WEEKEND_RECOGNITION_NOTICE } from "./weekend-views";
 import { Calendar, Icon, Mark, type CellView } from "./base";
 import { canRequestChange } from "@/lib/leave/edit";
 import { lockedEnd } from "@/lib/leave/in-progress-edit";
+import { ANNUAL_KIND_LABEL, HALF_OF, annualChangeDays, isAnnualKind, kindForHalf, type AnnualKind } from "@/lib/leave/ongoing-change";
 import { extendedHalf, canChangeHalf, CHANGE_HALF_LABEL, type ChangeHalf, type ChangeResult, type ChangeTarget } from "@/lib/leave/change-request";
 import { dateFull, fmt, type AnnualOverview } from "@/lib/leave/annual";
 
@@ -323,8 +324,10 @@ export function ChangeReviewView(p: { item: ChangeItem; data: AnnualOverview; ym
   const weekend = i.leaveType === "weekend";
   const eligible = canRequestChange(i.originalStatus, weekend);
   const birthday = i.leaveType === "birthday_half";
-  const locked = lockedEnd({ ...i, kind: i.leaveType }, p.data.asOf, i.requestedAt);
-  const multiple = !!locked || extendedHalf(i.leaveType, i.startOn, i.endOn) || i.leaveType === "annual" || i.leaveType.startsWith("sick") ||
+  // 연차 · 반차 수정 요청은 대표 승인으로 종류와 날짜(이미 쓴 날 포함)를 바꾼다 (12-24 시안)
+  const annual = isAnnualKind(i.leaveType);
+  const locked = annual ? null : lockedEnd({ ...i, kind: i.leaveType }, p.data.asOf, i.requestedAt);
+  const multiple = annual || !!locked || extendedHalf(i.leaveType, i.startOn, i.endOn) || i.leaveType === "annual" || i.leaveType.startsWith("sick") ||
     (i.leaveType === "congrats" && (i.startOn !== i.endOn || i.newStartOn !== i.newEndOn));
   const cell = (c: { date: string }, holiday: boolean): CellView => {
     if (birthday && (holiday || isWeekend(c.date) || c.date.slice(0, 4) !== i.startOn.slice(0, 4))) return { cls: "off" };
@@ -336,6 +339,12 @@ export function ChangeReviewView(p: { item: ChangeItem; data: AnnualOverview; ym
   const original = i.startOn ? shortRange(i.startOn, i.endOn || i.startOn) : "—";
   const period = p.start && p.end ? shortRange(p.start, p.end) : "날짜 선택";
   const changed = cancel ? "취소" : p.half ? period + " · " + CHANGE_HALF_LABEL[p.half] : period;
+  const nextKind = annual ? kindForHalf(p.half, i.leaveType as AnnualKind) : null;
+  const kindChanged = !!nextKind && nextKind !== i.leaveType;
+  const datesChanged = !cancel && (p.start !== i.startOn || p.end !== i.endOn);
+  const how = cancel ? "취소 (이 연차를 없앱니다)" : kindChanged && datesChanged ? "종류 · 날짜 바꾸기" : kindChanged ? "종류 바꾸기" : "날짜 · 기간 바꾸기";
+  const holidaySet = new Set(p.data.holidays.map((h) => h.date));
+  const nextDays = cancel ? 0 : nextKind && p.start && p.end ? annualChangeDays(nextKind, p.start, p.end, holidaySet, { kind: i.leaveType, startOn: i.startOn, endOn: i.endOn, days: i.days }) : null;
   return (
     <>
       <Head h={birthday ? "생일 반차 수정 요청" : weekend ? "지난 휴일 근무 수정 처리" : "연차 수정 처리"} onBack={p.onBack} />
@@ -346,8 +355,10 @@ export function ChangeReviewView(p: { item: ChangeItem; data: AnnualOverview; ym
             <Row k="신청자" v={who(i)} />
             <Row k="종류" v={KIND[i.leaveType] ?? "연차"} />
             <div className="change-dates"><dt>변경</dt><dd>{original + " → " + changed}</dd></div>
-            {!weekend ? <Row k="기존 사용 일수" v={fmt(i.days)} /> : null}
-            {i.consentDays ? <Row k="급여 공제 동의" v={"추가 마이너스 연차 " + fmt(i.consentDays)} /> : null}
+            {annual && i.requestKind ? <Row k="바꾸는 방법" v={how} /> : null}
+            {annual && kindChanged ? <Row k="종류 변경" v={ANNUAL_KIND_LABEL[i.leaveType as AnnualKind] + " → " + ANNUAL_KIND_LABEL[nextKind!]} /> : null}
+            {annual && nextDays != null ? <Row k="일수 변화" v={`${fmt(i.days)} → ${fmt(nextDays)} (${nextDays - i.days > 0 ? "+" : ""}${(nextDays - i.days).toFixed(2)})`} /> : !weekend ? <Row k="기존 사용 일수" v={fmt(i.days)} /> : null}
+            {i.consentDays ? <Row k="마이너스 · 급여 공제 동의" v={"추가 마이너스 연차 " + fmt(i.consentDays) + " · 직원 동의함 (승인하면 마이너스 확정)"} /> : null}
             <Row k="요청일" v={dateFull(i.requestedAt.slice(0, 10))} />
           </dl>
           <div className="details stack"><h3>요청 사유</h3><p>{i.reason || "등록된 사유가 없습니다."}</p></div>
@@ -357,7 +368,12 @@ export function ChangeReviewView(p: { item: ChangeItem; data: AnnualOverview; ym
             {multiple ? <label className="stack input-label">종료일
               <input className="field" type="date" value={p.end} min={locked || p.start} onChange={(e) => p.onEnd(e.target.value)} disabled={p.busy} />
             </label> : null}
-            {!locked && canChangeHalf(i.leaveType) ? <label className="stack input-label">사용 시간
+            {annual ? <label className="stack input-label">종류
+              <select className="field" value={p.half ?? HALF_OF[i.leaveType as AnnualKind]} onChange={(e) => p.onHalf(e.target.value as ChangeHalf)} disabled={p.busy}>
+                <option value="full">연차(종일)</option><option value="am">오전 반차</option><option value="pm">오후 반차</option>
+              </select>
+            </label> : null}
+            {!annual && !locked && canChangeHalf(i.leaveType) ? <label className="stack input-label">사용 시간
               <select className="field" value={p.half ?? ""} onChange={(e) => p.onHalf(e.target.value as ChangeHalf)} disabled={p.busy}>
                 <option value="am">오전</option><option value="pm">오후</option>
                 {i.leaveType === "menstrual" ? <option value="full">종일</option> : null}

@@ -1,4 +1,5 @@
-import { annualPhase, annualRecord, usedNotice } from "@/lib/leave/in-progress-edit";
+import { annualPhase, annualRecord } from "@/lib/leave/in-progress-edit";
+import { isAnnualKind, kindForHalf, validAnnualChange } from "@/lib/leave/ongoing-change";
 import { editLeave } from "@/lib/leave/request-edit";
 import { readLeaveBody } from "@/lib/leave/json-body";
 import { after, NextRequest, NextResponse } from "next/server";
@@ -49,19 +50,29 @@ export async function POST(request: NextRequest) {
   let consentDays = 0;
   if (preview && !ongoing) return NextResponse.json({ error: "진행 중인 연차만 미리 볼 수 있습니다." }, { status: 400 });
   if (ongoing) {
-    if (requestKind !== "change") return NextResponse.json({ error: usedNotice(startOn, today) }, { status: 400 });
-    if (newHalf !== changeHalfFor(type) || (body.kind != null && body.kind !== type) || (body.leaveType != null && body.leaveType !== type)) {
-      return NextResponse.json({ error: "진행 중인 연차의 종류는 바꿀 수 없습니다." }, { status: 400 });
+    // 진행 중 연차: 취소 · 종류 바꾸기 · 날짜 · 기간 바꾸기(줄이기 포함)를 요청으로 받는다. 반영은 대표이사 승인 뒤 (12-24 시안)
+    if (requestKind === "cancel" && preview) return NextResponse.json({ error: "취소 요청은 미리 볼 내용이 없습니다." }, { status: 400 });
+    if (requestKind !== "change" && requestKind !== "cancel") return NextResponse.json({ error: "바꿀 내용을 먼저 고르세요" }, { status: 400 });
+    if (!isAnnualKind(type) || (body.kind != null && body.kind !== type)) {
+      return NextResponse.json({ error: "연차 · 반차만 이 화면에서 수정 요청할 수 있습니다." }, { status: 400 });
     }
-    if (!newEndOn || newEndOn === cur.end_on) return NextResponse.json({ error: "끝나는 날을 변경해 주세요." }, { status: 400 });
-    const checked = await editLeave(gate.admin, gate.user, false, id, { leaveType: type, startOn: newStartOn, endOn: newEndOn }, { preview: true });
-    if (preview || !checked.ok) return checked;
-    const { negativeDays } = await checked.json();
-    if (negativeDays > 0) {
-      if (body.negativeConsent !== true || body.expectedNegativeDays !== negativeDays) return NextResponse.json({
-        code: "negative_consent_required", negativeDays, error: "초과 사용 일수의 급여 공제에 동의해 주세요."
-      }, { status: 400 });
-      consentDays = negativeDays;
+    if (requestKind === "change") {
+      if (!newStartOn || !newEndOn || !validAnnualChange(newStartOn, newEndOn, newHalf)) {
+        return NextResponse.json({ error: "시작일과 끝나는 날을 확인해 주세요." }, { status: 400 });
+      }
+      const nextKind = kindForHalf(newHalf, type);
+      if (nextKind === type && newStartOn === cur.start_on && newEndOn === cur.end_on) {
+        return NextResponse.json({ error: "바꿀 내용을 먼저 고르세요" }, { status: 400 });
+      }
+      const checked = await editLeave(gate.admin, gate.user, false, id, { leaveType: nextKind, startOn: newStartOn, endOn: newEndOn }, { preview: true, unlocked: true });
+      if (preview || !checked.ok) return checked;
+      const { negativeDays } = await checked.json();
+      if (negativeDays > 0) {
+        if (body.negativeConsent !== true || body.expectedNegativeDays !== negativeDays) return NextResponse.json({
+          code: "negative_consent_required", negativeDays, error: "급여 공제에 동의해 주세요"
+        }, { status: 400 });
+        consentDays = negativeDays;
+      }
     }
   } else if (requestKind === "change" && (!newStartOn || !newEndOn || !validateChangeDates(type, newStartOn, newEndOn, newHalf, cur.start_on < cur.end_on))) {
     return NextResponse.json({ error: "바꿀 날짜와 사용 시간을 확인해 주세요." }, { status: 400 });

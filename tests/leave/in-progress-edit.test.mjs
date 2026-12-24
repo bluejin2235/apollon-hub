@@ -18,6 +18,7 @@ const calc = await import("../../lib/leave/calc.ts");
 const legacy = await import("../../lib/leave/legacy.ts");
 const overview = await import("../../lib/leave/overview.ts");
 const ledger = await import("../../lib/leave/ledger-db.ts");
+const ongoingChange = await import("../../lib/leave/ongoing-change.ts");
 hooks.deregister();
 
 const today = "2026-12-15";
@@ -99,6 +100,7 @@ function server(asOf = today, grant = 17, pending = [], original = item) {
   const deps = {
     "next/server": { NextResponse: { json: Response.json }, after: () => {} },
     "./in-progress-edit": progress, "./change-request": change, "./ledger-db": db,
+    "./ongoing-change": ongoingChange, "@/lib/leave/ongoing-change": ongoingChange,
     "./request-overlap": { findLeaveOverlap: async () => ({ data: [], error: null }) },
     "@/lib/leave/access": { requireLeaveUser: async () => ({ admin, user }) },
     "@/lib/leave/ledger-db": db, "@/lib/leave/edit": edit, "@/lib/leave/rules": rules,
@@ -120,13 +122,22 @@ test("서버는 오늘 시작한 연차도 직접 수정·취소를 막고 수�
   assert.deepEqual(admin.calls.filter(x => x.mutation).map(x => x.table), ["leave_change_requests"]);
 });
 
-test("서버가 가짜 오늘 날짜, 단축, 시작일·종류 변경, 취소를 거부한다", async () => {
+test("진행 중 연차는 단축 · 시작일 변경 · 종류 바꾸기 · 취소를 모두 대표 승인 요청으로 받는다 (12-24 시안)", async () => {
   const { admin, send } = server();
-  for (const patch of [{ today: item.startOn, newEndOn: item.startOn }, { newStartOn: today }, { kind: "half_am" }, { requestKind: "cancel" }]) {
-    assert.equal((await send(patch)).status, 400);
+  // 원본 종류를 속이거나, 아무것도 안 바꾸거나, 날짜가 거꾸로면 거부
+  for (const patch of [{ kind: "half_am" }, { newEndOn: item.endOn }, { newStartOn: item.endOn, newEndOn: item.startOn }, { requestKind: undefined }]) {
+    assert.equal((await send(patch)).status, 400, JSON.stringify(patch));
   }
   assert.equal(admin.calls.some(x => x.mutation), false);
-  assert.equal((await send({ newEndOn: today })).status, 200);
+  for (const patch of [{ newEndOn: item.startOn }, { newStartOn: today, newEndOn: today }, { newHalf: "am", newEndOn: item.startOn }, { requestKind: "cancel" }]) {
+    assert.equal((await send(patch)).status, 200, JSON.stringify(patch));
+  }
+  const saved = admin.calls.filter(x => x.mutation).map(x => x.mutation);
+  assert.deepEqual(saved.map(row => [row.request_kind, row.new_start_on, row.new_end_on, row.new_half ?? null]), [
+    ["change", item.startOn, item.startOn, null], ["change", today, today, null], ["change", item.startOn, item.startOn, "am"], ["cancel", null, null, null]
+  ]);
+  // 요청만 저장하고 원본 연차는 그대로 (대표 승인 전 반영 없음)
+  assert.equal(admin.calls.some(x => x.table === "leave_requests" && x.mutation), false);
 });
 
 test("끝난 연차는 대표도 직접 수정할 수 없고 기존 기록 수정 요청은 가능", async () => {
@@ -145,19 +156,66 @@ test("원본 3일을 중복 차감하지 않고 추가 부족분 1일에 동의�
   assert.equal(admin.calls.find(x => x.mutation).mutation.negative_consent_days, 1);
 });
 
-test("승인에서도 이미 쓴 날 단축과 동의한 날짜 밖의 추가 마이너스를 막는다", async () => {
+test("승인에서는 이미 쓴 날 단축도 반영하되 동의한 날짜 밖의 추가 마이너스는 막는다", async () => {
   const pending = { id: "요청", request_id: id, user_id: user.id, status: "open", created_at: "2026-12-15T01:00:00Z",
     request_kind: "change", new_start_on: item.startOn, new_end_on: body.newEndOn, negative_consent_days: 1 };
   const { admin, editLeave } = server(item.endOn, 3, [pending]);
-  const apply = endOn => editLeave(admin, user, true, id, { startOn: item.startOn, endOn }, pending.id);
-  assert.equal((await apply(today)).status, 400);
+  const apply = (endOn, leaveType) => editLeave(admin, user, true, id, { startOn: item.startOn, endOn, ...(leaveType ? { leaveType } : {}) }, pending.id);
   assert.equal((await apply("2026-12-18")).status, 409);
+  assert.equal(admin.calls.some(x => x.mutation), false);
   assert.equal((await apply(body.newEndOn)).status, 200);
   const saved = admin.calls.filter(x => x.mutation);
   assert.equal(saved.length, 1);
   assert.equal(saved[0].table, "leave_requests");
   assert.equal(saved[0].mutation.days, 4);
   assert.equal(saved[0].mutation.negative_consent_at, pending.created_at);
+  assert.equal(saved[0].mutation.decided_by, user.id);
+  // 이미 쓴 날까지 줄이기 (대표 승인) · 연차 → 오전 반차 바꾸기
+  const shortened = await apply(item.startOn);
+  assert.equal(shortened.status, 200);
+  assert.equal(admin.calls.filter(x => x.mutation).at(-1).mutation.days, 1);
+  assert.equal((await apply(item.startOn, "half_am")).status, 200);
+  assert.deepEqual([admin.calls.filter(x => x.mutation).at(-1).mutation.leave_type, admin.calls.filter(x => x.mutation).at(-1).mutation.days], ["half_am", 0.5]);
+});
+
+test("진행 중 오후 반차를 종일로 바꿔 마이너스가 생기면 급여 공제 동의가 있어야 요청이 접수된다", async () => {
+  const half = { kind: "half_pm", startOn: today, endOn: today, days: 0.5 };
+  const { admin, send } = server(today, 0.5, [], half);
+  const ask = { newStartOn: today, newEndOn: today, newHalf: "full" };
+  const preview = await (await send({ ...ask, preview: true, reason: "" })).json();
+  assert.equal(preview.days, 1);
+  assert.equal(preview.negativeDays, 0.5);
+  const refused = await send(ask);
+  assert.equal(refused.status, 400);
+  assert.equal((await refused.json()).code, "negative_consent_required");
+  assert.equal(admin.calls.some(x => x.mutation), false);
+  assert.equal((await send({ ...ask, negativeConsent: true, expectedNegativeDays: 0.5 })).status, 200);
+  const row = admin.calls.find(x => x.mutation).mutation;
+  assert.deepEqual([row.new_half, row.negative_consent_days], ["full", 0.5]);
+});
+
+test("첫날이 0.25일인 끝난 옛 연차를 하루 옮겨 승인해도 첫날 소수 일수를 그대로 둔다", async () => {
+  const original = { ...item, days: 2.25 };
+  const pending = { id: "요청", user_id: user.id, request_id: id, status: "open", created_at: "2026-12-17T01:00:00Z",
+    request_kind: "change", new_start_on: today, new_end_on: "2026-12-17" };
+  const { admin, editLeave } = server("2026-12-18", 17, [pending], original);
+  assert.equal((await editLeave(admin, user, true, id, { startOn: today, endOn: "2026-12-17" }, pending.id)).status, 200);
+  assert.equal(admin.calls.filter(c => c.mutation).at(-1).mutation.days, 2.25);
+});
+
+test("수정 요청 일수 계산 · 막힌 이유 문구", () => {
+  const holidays = new Set();
+  assert.equal(ongoingChange.annualChangeDays("half_pm", "2026-12-23", "2026-12-24", holidays), 1.5);
+  assert.equal(ongoingChange.annualChangeDays("annual", "2026-12-23", "2026-12-23", holidays), 1);
+  assert.equal(ongoingChange.annualChangeDays("half_am", "2026-12-26", "2026-12-26", holidays), null);
+  assert.equal(ongoingChange.kindForHalf("full", "half_pm"), "annual");
+  assert.equal(ongoingChange.kindForHalf(null, "half_pm"), "half_pm");
+  const base = { choice: "kind", changed: true, reason: "사유", negativeDays: 0, consent: false };
+  assert.equal(ongoingChange.blockedReason({ ...base, choice: null }), "바꿀 내용을 먼저 고르세요");
+  assert.equal(ongoingChange.blockedReason({ ...base, changed: false }), "바꿀 내용을 먼저 고르세요");
+  assert.equal(ongoingChange.blockedReason({ ...base, reason: " " }), "사유를 적어 주세요");
+  assert.equal(ongoingChange.blockedReason({ ...base, negativeDays: 0.5 }), "급여 공제에 동의해 주세요");
+  assert.equal(ongoingChange.blockedReason({ ...base, negativeDays: 0.5, consent: true }), "");
 });
 
 test("종일 연차는 승인·확정 조회·이월 모두 휴일과 이월분 만료일을 반영한다", async () => {
