@@ -100,7 +100,7 @@ function Balance({ data, year, current, legacy, items, weekend }: { data: Annual
       <div className="row"><Mark name="calendar" /><h2>연차 현황</h2><span className="badge tint" aria-live="polite">{year}년</span></div>
       <div>
         <p className="muted">{forecast ? "예상 남은 연차" : "남은 연차"}</p>
-        <div className="big num accent">{remaining == null ? "—" : <>{remaining.toFixed(2)}<small>일</small></>}</div>
+        <div className={`big num ${remaining != null && remaining < 0 ? "minus-text" : "accent"}`}>{remaining == null ? "—" : <>{remaining.toFixed(2)}<small>일</small></>}</div>
       </div>
       {forecast ? (
         <table className="ledger-entries small" aria-label="부여 전 연차 명세">
@@ -111,7 +111,7 @@ function Balance({ data, year, current, legacy, items, weekend }: { data: Annual
             <BalanceEntry label={`${year}년 부여 예정`} days={forecast.grant} direction="add" />
             <BalanceEntry label={`${year}년 사용 예정(합계)`} days={forecast.used} direction="subtract" />
           </tbody>
-          <tfoot><tr><th scope="row">예상 남은 연차</th><td className="num" colSpan={2}>{displayDays(forecast.remaining)}</td></tr></tfoot>
+          <tfoot><tr><th scope="row">예상 남은 연차</th><td className={`num${(forecast.remaining ?? 0) < 0 ? " minus-text" : ""}`} colSpan={2}>{displayDays(forecast.remaining)}</td></tr></tfoot>
         </table>
       ) : (
         <table className="ledger-entries small" aria-label="연차 명세">
@@ -142,7 +142,7 @@ function Balance({ data, year, current, legacy, items, weekend }: { data: Annual
               <BalanceEntry label="기타 장부 차이" days={Math.abs(adjustment)} direction={adjustment > 0 ? "add" : "subtract"} />
             </tbody>
           ) : null}
-          <tfoot><tr><th scope="row">남은 연차</th><td className="num" colSpan={2}>{displayDays(remaining)}</td></tr></tfoot>
+          <tfoot><tr><th scope="row">남은 연차</th><td className={`num${remaining != null && remaining < 0 ? " minus-text" : ""}`} colSpan={2}>{displayDays(remaining)}</td></tr></tfoot>
         </table>
       )}
       <dl className="small extra-leave" aria-label="기타 연차 사용">

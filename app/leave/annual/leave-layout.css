@@ -177,3 +177,4 @@
 .lv .staff-card-table th small{margin-bottom:2px}
 .lv .staff-card-table :is(.zero,.empty){color:#6b7280;font-weight:450}.lv .staff-card-table td.minus{color:#cf303d;font-weight:800;background:#fdf1f2}.lv .minus-text{color:#cf303d;font-weight:800}@media (max-width:767px){.lv .ledger-staff.card{padding:0;border:0;background:transparent;box-shadow:none}.lv .ledger-staff.card > .between{padding:0 3px}}
 .lv .ledger-dialog-foot { display: flex; justify-content: center; margin-top: 16px; }
+.lv .ledger-staff .staff-balances-table td.minus-text,.lv .ledger-staff .staff-balance-remaining strong.negative,.lv .own-balance .big.minus-text,.lv .minus-text.num{color:#cf303d!important;font-weight:800}

@@ -48,7 +48,7 @@ export function StaffDrawer({ person, current, year, onClose }: {
             <div className="card" key={label}>
               <dt className="small muted">{label}</dt>
               <dd>
-                <strong>{displayDays(value)}</strong>
+                <strong className={label === "남은 연차" && typeof value === "number" && value < 0 ? "minus-text" : undefined}>{displayDays(value)}</strong>
                 {label === "이월" ? <LotBalanceDetail used={summary?.carryUsed} remaining={summary?.carryRemain} expired={summary?.carryExpired} expiry={value ? "6/30" : undefined} /> : null}
                 {label === "부여" ? <LotBalanceDetail used={grantWithMinus(summary?.grantUsed, summary?.grantRemain, summary?.remaining).used} remaining={grantWithMinus(summary?.grantUsed, summary?.grantRemain, summary?.remaining).remain} /> : null}
               </dd>
