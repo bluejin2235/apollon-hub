@@ -7,7 +7,8 @@
   min-height: 44px;
   font-size: 13px;
 }
-.project-portal > header :is(a, button) {
+/* 머리글 막대의 링크 · 버튼만. 조직도 패널(aside) · 프로필 메뉴 · 팝업의 버튼은 건드리지 않는다 (12-25) */
+.project-portal > header :is(a, button):not(aside *, [role="menu"] *, [role="dialog"] *, dialog *) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
