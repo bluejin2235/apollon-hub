@@ -85,11 +85,39 @@ for (const [label, grants] of [["실제 부여", [grant(2026, 17)]], ["올해 �
   });
 }
 
-test("올해 4일을 차감한 이월 예정이 2일이면 다음 해 1일만 마이너스", async () => {
+// 블루진 12-28: 신청한 날짜가 속한 해의 연차(그 해 부여 예정분 + 이월 예정)로 판정한다.
+test("올해 4일을 차감한 이월 예정이 2일이어도 다음 해 3일은 다음 해 부여 예정분으로 확정", async () => {
   const admin = fixture({ grants: [], requests: [annual("2026-12-01", "2026-12-15", 11)] });
   const ledger = await assess(admin, "2026-12-28", "2027-01-06");
   assert.equal(ledger.nextYearBalance.carry, 6);
-  expectApproval(ledger, "requested", "2026", 6, 1, 1);
+  expectApproval(ledger, "confirmed", "2026", 6, 0, 0);
+});
+
+test("올해 날짜 신청은 올해 남은 연차로만 판정한다 (내년 부여 예정분을 당겨 쓰지 않음)", async () => {
+  const admin = fixture({ requests: [annual("2026-12-01", "2026-12-23", 17)] });
+  expectApproval(await assess(admin, "2026-12-28"), "requested", "2026", 0, 1, 1);
+  // 연말을 걸치면 날짜별로 각 해 기준: 12/30 · 12/31 이틀만 마이너스, 1/4 는 2027 부여 예정분
+  const cross = await assess(admin, "2026-12-30", "2027-01-04");
+  assert.equal(cross.approval.negativeDays, 2);
+});
+
+test("내년 1월 신청: 뒤에 확정된 5일이 있어도 내년 부여 예정분 안이면 마이너스 아님 (이택진 1/8)", async () => {
+  // 올해 남은 3.5일(이월 예정) + 2027 부여 예정 17일. 2027-01-18~22 5일이 이미 확정.
+  const admin = fixture({ requests: [annual("2026-12-01", "2026-12-18", 13.5), annual("2027-01-18", "2027-01-22", 5)] });
+  const ledger = await assess(admin, "2027-01-08");
+  const reason = expectApproval(ledger, "confirmed", "2027", 20.5, 0, 0);
+  assert.equal(reason, "2027년 부여 예정분 포함");
+});
+
+test("내년 부여 예정분과 이월 예정을 다 쓰고 넘는 만큼만 마이너스", async () => {
+  // 이월 예정 3.5 + 부여 예정 17 = 20.5일. 2027년에 20일 확정 → 남은 0.5일
+  const admin = fixture({ requests: [annual("2026-12-01", "2026-12-18", 13.5), annual("2027-02-01", "2027-02-26", 20)] });
+  expectApproval(await assess(admin, "2027-01-08", "2027-01-08", "half_am"), "confirmed", "2027", 20.5, 0, 0);
+  const over = await assess(admin, "2027-01-08");
+  assert.equal(over.approval.status, "requested");
+  assert.equal(over.approval.negativeDays, 0.5);
+  // 3월: 그 해 확정 사용 20일을 뺀 뒤 0.5일 남음 → 이틀 신청하면 1.5일 마이너스
+  expectApproval(await assess(admin, "2027-03-02", "2027-03-03"), "requested", "2027", 0.5, 1.5, 1.5);
 });
 
 test("신청 경로에서 마이너스 동의 없이 7일을 확정", async () => {
@@ -129,13 +157,13 @@ test("신청 경로에서 마이너스 동의 없이 7일을 확정", async () =
 test("2월 신청에 전년도 마이너스 18일을 이월", async () => {
   const admin = fixture({ requests: [annual("2026-10-01", "2026-11-18", 35)] });
   const ledger = await assess(admin, "2027-02-05");
-  expectApproval(ledger, "requested", "2027", -18, 1, 19);
+  expectApproval(ledger, "requested", "2027", -1, 1, 2); // 마이너스 18일을 2027 부여 예정 17일에서 먼저 뺀다
 });
 
 test("7월 예약의 마이너스는 2월 신청의 새 마이너스에서 제외", async () => {
   const admin = fixture({ requests: [annual("2026-12-01"), annual("2027-07-05")] });
-  expectApproval(await assess(admin, "2027-02-05"), "confirmed", "2027", 16, 0, 0);
-  expectApproval(await assess(admin, "2027-07-06"), "requested", "2027", -1, 1, 2);
+  expectApproval(await assess(admin, "2027-02-05"), "confirmed", "2027", 33, 0, 0);
+  expectApproval(await assess(admin, "2027-07-06"), "confirmed", "2027", 16, 0, 0); // 이월 16일은 6/30 소멸, 부여 예정 17일에서 7/5 하루 사용
 });
 
 test("해 넘김 예약과 다른 다음 해 예약을 한 번씩 차감", async () => {
@@ -144,7 +172,7 @@ test("해 넘김 예약과 다른 다음 해 예약을 한 번씩 차감", async
   const ledger = await assess(admin, "2027-01-08");
   assert.equal(ledger.nextYearBalance.carry, 12);
   assert.equal(ledger.nextYearBalance.used, 4);
-  expectApproval(ledger, "confirmed", "2027", 8, 0, 0);
+  expectApproval(ledger, "confirmed", "2027", 25, 0, 0);
 });
 
 test("퇴사자는 다음 해 이월 예정 및 자동 확정 대상에서 제외", async () => {

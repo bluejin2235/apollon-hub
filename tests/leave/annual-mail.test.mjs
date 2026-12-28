@@ -319,7 +319,7 @@ test("대표 수정 요청 메일은 원본을 제외하고 연장 후 연도별
   const from = db.from;
   db.from = name => { const q = from(name); q.or = () => q; return q; };
   await mail.notifyCeoChangeRequest(db, "합성", "수정", "annual", original.start_on, original.end_on);
-  assert.match(sent.at(-1).html, /2026년 3\.00일 · 2027년 1\.00일/);
+  assert.match(sent.at(-1).html, /2026년 3\.00일 · 2027년 18\.00일/);
 });
 
 test("신청자 칸은 소속과 직위가 같으면 한 번만 쓴다 (이택진 · 대표)", async t => {

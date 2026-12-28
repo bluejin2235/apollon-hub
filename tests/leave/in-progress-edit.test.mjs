@@ -249,7 +249,7 @@ test("미리보기는 저장 없이 원본을 제외하고 올해 잔여와 다�
   const { admin, send } = server();
   const preview = async newEndOn => (await send({ preview: true, reason: "", newEndOn })).json();
   assert.deepEqual((await preview(body.newEndOn)).balances, [{ year: "2026", remaining: 13 }]);
-  assert.deepEqual((await preview("2027-01-04")).balances, [{ year: "2026", remaining: 3 }, { year: "2027", remaining: 1 }]);
+  assert.deepEqual((await preview("2027-01-04")).balances, [{ year: "2026", remaining: 3 }, { year: "2027", remaining: 18 }]);
   assert.equal(admin.calls.some(call => call.mutation), false);
 });
 
