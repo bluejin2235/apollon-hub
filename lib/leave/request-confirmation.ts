@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { leaveMailLive, sendLeaveConfirmedMail, sendOwnLeaveStatusMail } from "./mail";
 import { getCalendarSink } from "./notion-sink";
 import { kstToday, loadLedger, type AnnualRequestApproval } from "./ledger-db";
-import { LEAVE_TYPE_LABEL, type LeaveType } from "./rules";
+import { isHealthCheck, LEAVE_TYPE_LABEL, type LeaveType } from "./rules";
 
 export async function createNotionEvent(admin: SupabaseClient, targetId: string, email: string | null | undefined, type: LeaveType, startOn: string, endOn: string, rowId: string): Promise<"created" | "skipped" | "failed"> {
   const sink = getCalendarSink();
@@ -37,8 +37,9 @@ export async function createNotionEvent(admin: SupabaseClient, targetId: string,
 export async function mailConfirmed(admin: SupabaseClient, targetId: string, id: string, type: LeaveType, startOn: string, endOn: string, days: number, edited: boolean, notion: "created" | "skipped" | "failed", minus = false, balance?: AnnualRequestApproval | null): Promise<boolean> {
   if (!leaveMailLive()) return false;
   try {
-    if (type === "congrats" || type === "sick_work" || type === "sick_other") {
-      const subject = type === "congrats" ? "확정" : "접수";
+    // 건강검진 반차는 연차를 빼지 않으므로 잔여 안내 없이 확정만 알린다
+    if (type === "congrats" || type === "sick_work" || type === "sick_other" || isHealthCheck(type)) {
+      const subject = type === "sick_work" || type === "sick_other" ? "접수" : "확정";
       return await sendOwnLeaveStatusMail(admin, targetId, id, type, startOn, endOn, `${edited ? "수정" : "신청"} ${subject}`);
     }
     if (!(type === "annual" || type === "half_am" || type === "half_pm")) return false;

@@ -36,11 +36,12 @@ export type TimelineItem = Omit<PublicLeave, "days"> & {
 
 const FILTERS = [
   ["annual", "연차"], ["half", "반차"], ["birthday_half", "생일 반차"], ["congrats", "경조 휴가"],
-  ["menstrual", "보건 휴가"], ["sick", "병가"], ["refresh", "리프레시"], ["weekend", "휴일 근무"]
+  ["menstrual", "보건 휴가"], ["health_check", "건강검진 반차"], ["sick", "병가"], ["refresh", "리프레시"], ["weekend", "휴일 근무"]
 ] as const;
 
 export function groupOf(kind: string) {
   if (["half_am", "half_pm", "half"].includes(kind)) return "half";
+  if (kind === "health_am" || kind === "health_pm") return "health_check";
   if (kind.startsWith("sick")) return "sick";
   if (kind.startsWith("refresh")) return "refresh";
   return kind;
@@ -148,6 +149,7 @@ function Balance({ data, year, current, legacy, items, weekend }: { data: Annual
       <dl className="small extra-leave" aria-label="기타 연차 사용">
         <div><dt>경조 휴가 사용</dt><dd className="num">{fmt(sum("congrats"))}</dd></div>
         <div><dt>생일 반차 사용</dt><dd className="num">{fmt(sum("birthday_half"))}</dd></div>
+        {sum("health_am") + sum("health_pm") > 0 && <div><dt>건강검진 반차 사용</dt><dd className="num">{fmt(sum("health_am") + sum("health_pm"))}</dd></div>}
         {data.me.showHealth && <div><dt>보건 휴가 사용</dt><dd className="num">{fmt(sum("menstrual"))}</dd></div>}
       </dl>
       <div className="small muted balance-notes">
@@ -327,7 +329,7 @@ export function MyLeaveView({ data, reload, initialKind, initialItem }: { data: 
               <span className={"badge " + status[1]}>{status[0]}</span>
               {debitLabel ? <span className="badge tint">{debitLabel}</span> : null}
             </div>
-            <div><p>{shortPeriod(item.startOn, item.endOn)}{item.kind === "birthday_half" ? " · 오후 · 연차 차감 없음" : ""}</p>{item.kind === "birthday_half" && item.reason === AUTO_BIRTHDAY_REASON ? <p className="small muted">자동 등록됨</p> : null}{item.days != null ? <strong>{fmt(item.days)}</strong> : null}</div>
+            <div><p>{shortPeriod(item.startOn, item.endOn)}{item.kind === "birthday_half" ? " · 오후 · 연차 차감 없음" : item.kind === "health_am" ? " · 오전 · 연차 차감 없음" : item.kind === "health_pm" ? " · 오후 · 연차 차감 없음" : ""}</p>{item.kind === "birthday_half" && item.reason === AUTO_BIRTHDAY_REASON ? <p className="small muted">자동 등록됨</p> : null}{item.days != null ? <strong>{fmt(item.days)}</strong> : null}</div>
           </div>
           {item.editable && (canEditDirectly || canRequestChange(item.status, !!item.weekend)) ? <div className="actions">
             {canEditDirectly ? <>

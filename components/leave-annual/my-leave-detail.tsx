@@ -9,6 +9,7 @@ import { extendedHalf, canChangeHalf, changeHalfFor, CHANGE_HALF_LABEL, shiftCha
 import { annualPhase } from "@/lib/leave/in-progress-edit";
 import { rangeFull } from "@/lib/leave/annual";
 import { MENSTRUAL_PORTIONS, type MenstrualPortion } from "@/lib/leave/menstrual";
+import { healthCheckText, healthCheckType, isHealthCheck } from "@/lib/leave/rules";
 import { LedgerDialog, displayDays, leaveLabel, leaveResponse } from "./ledger-ui";
 import type { TimelineItem } from "./my-leave";
 import { SickHistory, type MySick } from "./sick-views";
@@ -88,6 +89,7 @@ export function MyLeaveDetail({ item, today, remaining, holidays, initialMode, o
   const [message, setMessage] = useState<string | null>(null);
   const foundation = item.kind === "company_holiday" && item.reason === FOUNDATION_DAY_LABEL;
   const birthday = item.kind === "birthday_half";
+  const healthCheck = isHealthCheck(item.kind);
   const ongoing = annualPhase(item, today) === "ongoing";
   const upcoming = !ongoing && item.startOn >= today;
   const canEdit = item.editable && upcoming && !birthday;
@@ -121,7 +123,7 @@ export function MyLeaveDetail({ item, today, remaining, holidays, initialMode, o
   function edit() {
     void run(async () => {
       const response = await fetch("/api/leave/requests", {
-        ...json({ id: item.id, leaveType: item.kind, startOn: start, endOn: multipleDays ? end : start, negativeConsent: consent,
+        ...json({ id: item.id, leaveType: healthCheck ? healthCheckType(newHalf) ?? item.kind : item.kind, startOn: start, endOn: multipleDays ? end : start, negativeConsent: consent,
           ...(item.kind === "menstrual" ? { portion } : {}), ...(item.birthSpouse ? { wantDays } : {}),
           ...(item.sick ? { leaveReason: recordReason } : {}), ...(item.weekend ? { workReason: recordReason } : {}) }),
         method: "PATCH", credentials: "same-origin"
@@ -165,13 +167,13 @@ export function MyLeaveDetail({ item, today, remaining, holidays, initialMode, o
             : "근무 보고를 보냈습니다. 대표 확인을 기다리고 있습니다."
         )} /> : null}
       </> : <div className="details"><dl className="facts">
-        <div><dt>종류</dt><dd>{foundation ? FOUNDATION_DAY_LABEL : leaveLabel(item.kind)}{birthday ? " · 오후" : ""}</dd></div>
+        <div><dt>종류</dt><dd>{foundation ? FOUNDATION_DAY_LABEL : healthCheckText(item.kind) ?? leaveLabel(item.kind)}{birthday ? " · 오후" : ""}</dd></div>
         <div><dt>기간</dt><dd>{rangeFull(item.startOn, item.endOn)}</dd></div>
         <div><dt>일수</dt><dd>{displayDays(item.days)}</dd></div>
         <div><dt>상태</dt><dd><span className={`badge ${item.status === "cancelled" ? "" : item.status === "rejected" ? "warn" : item.status === "requested" ? "tint" : "good"}`}>{item.status === "cancelled" ? "취소" : item.status === "rejected" ? "반려" : item.status === "requested" ? "대표 승인 대기" : ongoing ? "진행 중" : upcoming ? "예정" : "완료"}</span></dd></div>
       </dl></div>}
       {birthday ? <p className="notice">{item.reason === AUTO_BIRTHDAY_REASON ? "자동 등록됨 · " : ""}연차 차감 없음 · 같은 해 근무일로 날짜를 바꾸려면 사유를 적어 수정 요청을 보내 주세요. 대표가 승인하면 반영됩니다.</p> : null}
-      {foundation ? <p className="notice">연차 차감 없음</p> : null}
+      {foundation || healthCheck ? <p className="notice">연차 차감 없음</p> : null}
       {item.reason && !foundation && !(birthday && item.reason === AUTO_BIRTHDAY_REASON) && !item.sick && !item.weekend ? <p className="private-reason">{item.reason}</p> : null}
       {item.note ? <p className="notice">{item.status === "rejected" ? "반려 사유 · " : ""}{item.note}</p> : null}
       {item.changeRejectNote ? <p className="notice">수정 요청 반려 사유 · {item.changeRejectNote}</p> : null}
@@ -184,6 +186,11 @@ export function MyLeaveDetail({ item, today, remaining, holidays, initialMode, o
         {item.kind === "menstrual" ? <label className="stack input-label">사용 시간
           <select className="field" value={portion} onChange={(event) => setPortion(event.target.value as MenstrualPortion)}>
             {Object.entries(MENSTRUAL_PORTIONS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </label> : null}
+        {healthCheck ? <label className="stack input-label">사용 시간
+          <select className="field" value={newHalf ?? "am"} onChange={(event) => setNewHalf(event.target.value as ChangeHalf)}>
+            <option value="am">오전</option><option value="pm">오후</option>
           </select>
         </label> : null}
         {item.birthSpouse ? <label className="stack input-label">사용 일수<input className="field" type="number" min={1} max={10} required value={wantDays} onChange={(event) => setWantDays(event.target.value)} /></label> : null}

@@ -9,7 +9,7 @@ import { canRequestChange } from "@/lib/leave/edit";
 import { changeWeekend } from "@/lib/leave/weekend-edit";
 import { changeHalfFor, readChangeTarget, shiftChangeEnd, validateChangeDates, type ChangeResult } from "@/lib/leave/change-request";
 import { cancelLeave, editLeave } from "@/lib/leave/request-edit";
-import { requestDays } from "@/lib/leave/rules";
+import { healthCheckType, isHealthCheck, requestDays } from "@/lib/leave/rules";
 import { HALF_OF, isAnnualKind, kindForHalf, validAnnualChange } from "@/lib/leave/ongoing-change";
 import { getCalendarSink } from "@/lib/leave/notion-sink";
 import { notifyAllStaff } from "@/lib/leave/all-mail";
@@ -56,7 +56,8 @@ export async function decideChange(gate: { admin: SupabaseClient; user: User }, 
       !validateChangeDates(dateType, newStartOn, newEndOn, dateType === type ? newHalf : null, orig?.start_on < orig?.end_on)))) {
     return NextResponse.json({ error: "바꿀 날짜와 사용 시간을 확인해 주세요." }, { status: 400 });
   }
-  const halfType = annualType ? kindForHalf(newHalf, type) : type;
+  // 건강검진 반차는 오전 · 오후가 종류 값이라, 고른 시간에 맞는 종류로 바꾼다
+  const halfType = annualType ? kindForHalf(newHalf, type) : isHealthCheck(type) ? healthCheckType(newHalf) ?? type : type;
   let appliedEndOn = newEndOn;
 
   // 열려 있는 요청을 한 처리자만 변경한다. 중단된 처리는 일정 시간 뒤 다시 시도할 수 있다.

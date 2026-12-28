@@ -14,7 +14,7 @@ export function leaveYearPage(params: URLSearchParams) {
 /** 새 화면에서 다루는 종류 (생일 반차·마이너스는 다음 차례) */
 export type AnnualKind = "annual" | "half_am" | "half_pm";
 export const ANNUAL_KINDS: AnnualKind[] = ["annual", "half_am", "half_pm"];
-export const KIND_TEXT: Record<string, string> = { annual: "연차(종일)", half_am: "오전 반차", half_pm: "오후 반차", birthday_half: "생일 반차" };
+export const KIND_TEXT: Record<string, string> = { annual: "연차(종일)", half_am: "오전 반차", half_pm: "오후 반차", birthday_half: "생일 반차", health_am: "건강검진 반차", health_pm: "건강검진 반차" };
 export const KIND_COST: Record<AnnualKind, number> = { annual: 1, half_am: 0.5, half_pm: 0.5 };
 /** 신청 목록에 나오는 종류 (경조·병가는 기존 신청 화면) */
 export const LIST_TYPES: LeaveType[] = ["annual", "half_am", "half_pm", "birthday_half"];
@@ -32,7 +32,7 @@ export type MyLeave = {
 };
 /** 대표 승인 대기·반려된 생일 반차 예외 신청 (순서도 3-1) */
 export type PendingLeave = { id: string; type: LeaveType; startOn: string; endOn: string; days: number; status: "requested" | "rejected" | "cancelled"; birthdayEventOn?: string | null; note: string | null; requestReason?: string | null };
-export type TeamEvent = { requestId?: string; startOn?: string; endOn?: string; days?: number; date: string; userId: string; name: string; kind: "whole" | "morning" | "afternoon" | "sick" | "congrats" | "birthday_half" | "refresh" | "other" | "off" };
+export type TeamEvent = { requestId?: string; startOn?: string; endOn?: string; days?: number; date: string; userId: string; name: string; kind: "whole" | "morning" | "afternoon" | "sick" | "congrats" | "birthday_half" | "refresh" | "other" | "off" | "health_am" | "health_pm" };
 export type TeamBirthday = { userId: string; name: string; month: number; day: number };
 export type HolidayRow = { date: string; label: string | null; kind: string };
 

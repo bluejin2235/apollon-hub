@@ -9,6 +9,7 @@ import { ApplicationFooter, useAnnual, useCrumb } from "@/components/leave-annua
 import { BlockedView, ConfirmView, ConflictView, DateView, KindView, MinusView, ShortView } from "@/components/leave-annual/views";
 import { ProcessCard } from "@/components/leave-annual/process-card";
 import { MenstrualView } from "@/components/leave-annual/menstrual-view";
+import { HealthCheckView } from "@/components/leave-annual/health-check-view";
 import { BirthSpouseView, CongratsDateView, CongratsPickView } from "@/components/leave-annual/congrats-views";
 import { SickFormView } from "@/components/leave-annual/sick-views";
 import { WeekendDoneView, WeekendFormView, type ProjectRow } from "@/components/leave-annual/weekend-views";
@@ -33,7 +34,7 @@ const CRUMB: Record<Step, string> = { kind: "종류 고르기", date: "연차·�
 function Wizard({ editId, weekend }: { editId: string | null; weekend: boolean }) {
   const { data } = useAnnual();
   const router = useRouter();
-  const [step, setStep] = useState<Step | "menstrual">(!editId && weekend ? "wform" : "kind");
+  const [step, setStep] = useState<Step | "menstrual" | "health">(!editId && weekend ? "wform" : "kind");
   const [menstrualToday, setMenstrualToday] = useState<string | null>(null);
   const [menstrualDenied, setMenstrualDenied] = useState(false);
   const [menstrualNotice, setMenstrualNotice] = useState<string | null>(null);
@@ -65,7 +66,7 @@ function Wizard({ editId, weekend }: { editId: string | null; weekend: boolean }
   const [wHours, setWHours] = useState("");
   const [wReason, setWReason] = useState("");
   const [wResult, setWResult] = useState<{ id: string; mailPreview: boolean; mailSent: boolean } | null>(null);
-  useCrumb(step === "menstrual" ? "보건 휴가 신청" : CRUMB[step]);
+  useCrumb(step === "menstrual" ? "보건 휴가 신청" : step === "health" ? "건강검진 반차 신청" : CRUMB[step]);
 
   const holidays = useMemo(() => new Set((data?.holidays ?? []).map((h) => h.date)), [data]);
   const editLeave: MyLeave | null = data && editId ? data.mine.find((m) => m.id === editId) ?? null : null;
@@ -149,6 +150,12 @@ function Wizard({ editId, weekend }: { editId: string | null; weekend: boolean }
     <>
       <ProcessCard kind="menstrual" />
       <MenstrualView today={menstrualToday} onBack={chooseAgain} onSuccess={finish} />
+    </>
+  );
+  if (step === "health") return (
+    <>
+      <ProcessCard kind="health_check" />
+      <HealthCheckView today={data.asOf} holidays={holidays} onBack={chooseAgain} onSuccess={finish} />
     </>
   );
   if (editLeave?.type === "birthday_half") {
@@ -406,7 +413,7 @@ function Wizard({ editId, weekend }: { editId: string | null; weekend: boolean }
       <ShortView kind={kind} startOn={start} endOn={endEff} cost={cost} left={Math.min(before, accLeft ?? before)} />
       <ApplicationFooter onBack={() => { setStart(null); setEnd(null); setAnchor(null); setApproval(null); setAgreed(false); setStep("date"); }} onReset={chooseAgain} />
     </>;
-  if (step === "kind") return <>{menstrualNotice ? <p className="notice warn" role="alert">{menstrualNotice}</p> : null}<KindView onWeekend={enterWeekend} onMenstrual={menstrualToday ? () => { setMenstrualNotice(null); setStep("menstrual"); } : () => { window.scrollTo({ top: 0, behavior: "smooth" }); setMenstrualNotice(menstrualDenied ? "보건 휴가는 여성 직원만 신청할 수 있습니다." : "보건 휴가 신청 자격을 확인하지 못했습니다. 잠시 뒤 다시 눌러 주세요."); }} onSick={() => { setError(null); setSStart(null); setSEnd(null); setSReason(""); setSPhase("start"); setYm(null); setStep("sform"); }} onPick={pickKind} onCongrats={() => { setError(null); setCRow(null); setStep("cpick"); }} editing={!!editId} /></>;
+  if (step === "kind") return <>{menstrualNotice ? <p className="notice warn" role="alert">{menstrualNotice}</p> : null}<KindView onWeekend={enterWeekend} onHealthCheck={() => { setMenstrualNotice(null); setError(null); setStep("health"); }} onMenstrual={menstrualToday ? () => { setMenstrualNotice(null); setStep("menstrual"); } : () => { window.scrollTo({ top: 0, behavior: "smooth" }); setMenstrualNotice(menstrualDenied ? "보건 휴가는 여성 직원만 신청할 수 있습니다." : "보건 휴가 신청 자격을 확인하지 못했습니다. 잠시 뒤 다시 눌러 주세요."); }} onSick={() => { setError(null); setSStart(null); setSEnd(null); setSReason(""); setSPhase("start"); setYm(null); setStep("sform"); }} onPick={pickKind} onCongrats={() => { setError(null); setCRow(null); setStep("cpick"); }} editing={!!editId} /></>;
   if (step === "blocked" && hire) {
     const acc = accruedAt(asOf) ?? 0;
     return <>

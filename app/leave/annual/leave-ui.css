@@ -276,6 +276,7 @@
 .lv :is(.bar,.event).sick{color:#a32f32;background:#fceaea}
 .lv :is(.bar,.event).congrats{color:#18714e;background:#e8f5ee}
 .lv :is(.bar,.event).birthday_half{color:#244fa1;background:#e9efff}
+.lv :is(.bar,.event):is(.health_am,.health_pm){color:#5b3fa8;background:#efe9fb}
 .lv :is(.bar,.event).refresh{color:#765b00;background:#fbf3d3}
 .lv :is(.bar,.event):is(.other,.off){color:#505460;background:#eceef1}
 .lv :is(.bar,.event).birthday{color:#b4235a;background:#fdeef4}

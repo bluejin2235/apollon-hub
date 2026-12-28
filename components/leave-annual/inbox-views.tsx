@@ -17,7 +17,7 @@ import { dateFull, fmt, type AnnualOverview } from "@/lib/leave/annual";
 
 const md = (d: string) => `${+d.slice(5, 7)}월 ${+d.slice(8, 10)}일`;
 const mdw = (d: string) => dateFull(d).replace(/^\d+년 /, "");
-const KIND: Record<string, string> = { annual: "연차", half_am: "오전 반차", half_pm: "오후 반차", sick_work: "업무상 병가", sick_other: "그 외 병가", menstrual: "보건 휴가", birthday_half: "생일 반차", congrats: "경조 휴가", weekend: "휴일 근무" };
+const KIND: Record<string, string> = { annual: "연차", half_am: "오전 반차", half_pm: "오후 반차", sick_work: "업무상 병가", sick_other: "그 외 병가", menstrual: "보건 휴가", birthday_half: "생일 반차", congrats: "경조 휴가", weekend: "휴일 근무", health_am: "건강검진 반차", health_pm: "건강검진 반차" };
 
 export type Person = { departed?: boolean; name: string; title: string };
 export type BirthdayItem = Person & { id: string; startOn: string; days: number; reason: string };

@@ -26,7 +26,8 @@ export type AllStaffNotice = {
 
 const KIND: Record<string, string> = {
   annual: "연차", half_am: "오전 반차", half_pm: "오후 반차", birthday_half: "생일 반차",
-  congrats: "경조 휴가", menstrual: "보건 휴가", sick_work: "병가", sick_other: "병가", weekend_work: "휴일 근무"
+  congrats: "경조 휴가", menstrual: "보건 휴가", sick_work: "병가", sick_other: "병가", weekend_work: "휴일 근무",
+  health_am: "건강검진 반차", health_pm: "건강검진 반차"
 };
 
 
@@ -55,6 +56,7 @@ export function allStaffSentence(n: AllStaffNotice, name: string): string {
   if (n.action === "취소") body = `${who} ${range} ${kind}를 취소하였습니다.`;
   else if (n.action === "수정") body = `${who} ${kind}를 ${range}로 변경하였습니다.`;
   else if (n.type === "half_am" || n.type === "half_pm") body = `${who} ${start} ${n.type === "half_am" ? "오전" : "오후"}에 반차를 사용합니다.`;
+  else if (n.type === "health_am" || n.type === "health_pm") body = `${who} ${start} ${n.type === "health_am" ? "오전" : "오후"}에 ${kind}를 사용합니다.`;
   else if (n.type === "weekend_work") body = `${who} ${start} 휴일 근무를 합니다.`;
   else if (n.type === "sick_work" || n.type === "sick_other") body = multi ? `${who} ${start}부터 ${shortDate(n.endOn as string)}까지 병가입니다.` : `${who} ${start} 병가입니다.`;
   else body = multi ? `${who} ${start}부터 ${shortDate(n.endOn as string)}까지 ${kind}를 사용합니다.` : `${who} ${start} ${kind}를 사용합니다.`;
@@ -66,6 +68,7 @@ const CHIP: Record<string, { fg: string; bg: string }> = {
   annual: { fg: "#5737c6", bg: "#eee9ff" },
   half_am: { fg: "#076641", bg: "#d9f5e7" }, half_pm: { fg: "#076641", bg: "#d9f5e7" }, birthday_half: { fg: "#076641", bg: "#d9f5e7" },
   menstrual: { fg: "#a02965", bg: "#fce4f0" },
+  health_am: { fg: "#0b6477", bg: "#d8f3f8" }, health_pm: { fg: "#0b6477", bg: "#d8f3f8" },
   weekend_work: { fg: "#994407", bg: "#ffebd5" },
   congrats: { fg: "#2159af", bg: "#e0edff" },
   sick_work: { fg: "#475267", bg: "#e8ebf1" }, sick_other: { fg: "#475267", bg: "#e8ebf1" }

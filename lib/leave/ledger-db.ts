@@ -3,7 +3,7 @@ import { FOUNDATION_DAY_KIND, withFoundationDays } from "./holidays";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { projectLabel } from "@/components/leave-annual/project-codes";
 import { annualUses, firstDayAmount } from "./in-progress-edit";
-import { isLeaveOffDay } from "./rules";
+import { isLeaveOffDay, NO_DEDUCT_TYPES } from "./rules";
 import { accruedMonthly, addDays, annualAllocation, buildLedger, carryoverExpiresOn, firstYearMonths, monthlyAccrualDates, summarizeLedger, weekendGrant, yearEndCarry, type LedgerResult, type LotInput, type UngrantedYearBalance, type UseInput } from "./calc";
 
 /** debtBase: extraUses 를 줬을 때, 같은 자료로 계산한 「추가 사용을 빼고」의 마이너스 (신청 전후 비교를 한 번 읽은 자료로 하기 위함) */
@@ -216,7 +216,7 @@ export async function loadLedger(admin: SupabaseClient, userId: string, asOf: st
   const confirmedUses: UseInput[] = [
     ...(r.data ?? []).flatMap((x): UseInput[] => {
       if (x.id === opts.approval?.excludeId) return [];
-      if (["congrats", "birthday_half", "menstrual"].includes(x.leave_type)) return [];
+      if (NO_DEDUCT_TYPES.includes(x.leave_type)) return [];
       const sick = String(x.leave_type).startsWith("sick");
       const days = sick ? sickAnnualDays(x.leave_type, x.days, x.annual_days) : n(x.days);
       if (sick && days <= 0) return [];

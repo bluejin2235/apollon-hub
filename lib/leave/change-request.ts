@@ -1,7 +1,7 @@
 import { addDays } from "./calc";
 import { validLeaveDate } from "./edit";
 import { firstDayAmount, lockedEnd, ongoingEdit } from "./in-progress-edit";
-import { isLeaveOffDay, validLeaveRange, requestDays, type LeaveType } from "./rules";
+import { isHealthCheck, isLeaveOffDay, validLeaveRange, requestDays, type LeaveType } from "./rules";
 
 export type ChangeResult = "changed" | "cancelled" | "rejected";
 export type ChangeHalf = "am" | "pm" | "full";
@@ -16,14 +16,14 @@ export const CHANGE_DATE_COLUMNS = ["request_kind", "new_start_on", "new_end_on"
 export const CHANGE_HALF_LABEL = { am: "오전", pm: "오후", full: "종일" };
 
 export function changeHalfFor(type: string, portion?: unknown): ChangeHalf | null {
-  if (type === "half_am") return "am";
-  if (type === "half_pm" || type === "birthday_half") return "pm";
+  if (type === "half_am" || type === "health_am") return "am";
+  if (type === "half_pm" || type === "birthday_half" || type === "health_pm") return "pm";
   if (type === "menstrual") return portion === "pm" || portion === "full" ? portion : "am";
   return null;
 }
 
 export function canChangeHalf(type: string) {
-  return type === "half_am" || type === "half_pm" || type === "menstrual";
+  return type === "half_am" || type === "half_pm" || type === "menstrual" || isHealthCheck(type);
 }
 
 export function extendedHalf(kind: string, start: string, end: string) {

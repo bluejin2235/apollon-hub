@@ -19,7 +19,9 @@ const TEAM_KIND: Record<string, TeamEvent["kind"]> = {
   sick: "sick",
   congrats: "congrats",
   birthday_half: "birthday_half",
-  menstrual: "off"
+  menstrual: "off",
+  health_am: "health_am",
+  health_pm: "health_pm"
 };
 
 async function readAll<T>(read: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>): Promise<T[]> {

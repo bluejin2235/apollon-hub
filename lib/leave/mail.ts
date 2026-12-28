@@ -1,7 +1,7 @@
 import { approvalLink } from "@/lib/leave/mail-action";
 import { projectChanges, type ProjectSnapshot } from "@/lib/leave/project-fields";
 import { isActiveStaff, activeStaffFilter } from "./staff-status";
-import { isLeaveStaffId } from "./rules";
+import { healthCheckType, isHealthCheck, isLeaveStaffId } from "./rules";
 import { CHANGE_HALF_LABEL, changeDays, readChangeTarget } from "./change-request";
 import { loadWeekendApprovals } from "./weekend-approver";
 import { nameMap } from "./names";
@@ -173,7 +173,7 @@ export async function notifyCeoCertUploaded(admin: SupabaseClient, id: string, o
   );
 }
 
-export const KIND_MAIL: Record<string, string> = { sick: "병가", annual: "연차(종일)", half_am: "오전 반차", half_pm: "오후 반차", birthday_half: "생일 반차", congrats: "경조 휴가", menstrual: "보건 휴가", sick_work: "업무상 병가", sick_other: "그 외 병가", weekend: "휴일 근무" };
+export const KIND_MAIL: Record<string, string> = { sick: "병가", annual: "연차(종일)", half_am: "오전 반차", half_pm: "오후 반차", birthday_half: "생일 반차", congrats: "경조 휴가", menstrual: "보건 휴가", sick_work: "업무상 병가", sick_other: "그 외 병가", weekend: "휴일 근무", health_am: "건강검진 반차(오전)", health_pm: "건강검진 반차(오후)" };
 const fmtMailDate = (d: string): string => `${+d.slice(0, 4)}년 ${+d.slice(5, 7)}월 ${+d.slice(8, 10)}일 ${["일", "월", "화", "수", "목", "금", "토"][new Date(`${d}T00:00:00Z`).getUTCDay()]}요일`;
 type Fact = [string, string | null | undefined];
 type State = "등록" | "수정" | "승인 대기" | "승인" | "완료" | "반려" | "알림";
@@ -407,7 +407,8 @@ async function changeTable(admin: SupabaseClient, owner: Person, type: string, i
   const next = target.newStartOn;
   const through = target.newEndOn ?? next;
   const half = newHalf === "am" || newHalf === "pm" || newHalf === "full" ? newHalf : null;
-  const newType = !cancel && type.startsWith("half_") && half ? "half_" + half : type;
+  const newType = !cancel && type.startsWith("half_") && half ? "half_" + half
+    : !cancel && isHealthCheck(type) ? healthCheckType(half) ?? type : type;
   const label = (kind: string, portion: unknown) => (KIND_MAIL[kind] ?? kind) +
     (kind === "menstrual" && (portion === "am" || portion === "pm" || portion === "full") ? " · " + CHANGE_HALF_LABEL[portion] : "");
   let days: number | null = cancel ? 0 : null;

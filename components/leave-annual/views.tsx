@@ -67,6 +67,8 @@ const EVENT_LABEL = {
   birthday_half: "생일 반차 · 오후",
   other: "기타 연차",
   off: "보건 휴가",
+  health_am: "건강검진 반차 · 오전",
+  health_pm: "건강검진 반차 · 오후",
   birthday: "생일"
 } satisfies Record<Exclude<TeamEvent["kind"], "refresh"> | "birthday", string>;
 type EventKind = keyof typeof EVENT_LABEL;
@@ -106,7 +108,7 @@ function buildCalItems(team: AnnualTeam, ym: [number, number], hol: Map<string, 
     const add = (endIndex: number) => {
       const start = dates[startIndex];
       const end = dates[endIndex];
-      raw.push({ fullName: name, days: days ?? (kind === "morning" || kind === "afternoon" || kind === "birthday_half" ? 0.5 : endIndex - startIndex + 1), key: key + start, start, end, cls: kind, name: givenName(name), title: name + " " + EVENT_LABEL[kind] });
+      raw.push({ fullName: name, days: days ?? (kind === "morning" || kind === "afternoon" || kind === "birthday_half" || kind === "health_am" || kind === "health_pm" ? 0.5 : endIndex - startIndex + 1), key: key + start, start, end, cls: kind, name: givenName(name), title: name + " " + EVENT_LABEL[kind] });
     };
     for (let i = 1; i < dates.length; i++) {
       let next = addDays(dates[i - 1], 1);
@@ -427,7 +429,7 @@ const ART: Record<AnnualKind, ReactNode> = {
     </>
   )
 };
-export function KindView({ onPick, onMenstrual, onCongrats, onSick, onWeekend, editing }: { onPick: (k: AnnualKind) => void; onMenstrual?: () => void; onCongrats?: () => void; onSick?: () => void; onWeekend?: () => void; editing: boolean }) {
+export function KindView({ onPick, onMenstrual, onHealthCheck, onCongrats, onSick, onWeekend, editing }: { onPick: (k: AnnualKind) => void; onMenstrual?: () => void; onHealthCheck?: () => void; onCongrats?: () => void; onSick?: () => void; onWeekend?: () => void; editing: boolean }) {
   return (
     <>
       <Steps at={0} />
@@ -458,6 +460,21 @@ export function KindView({ onPick, onMenstrual, onCongrats, onSick, onWeekend, e
               </svg>
             </span>
             <h2>보건 휴가</h2>
+            <div className="between">
+              <strong className="accent">차감 없음</strong>
+              <Icon name="right" />
+            </div>
+          </button>
+        ) : null}
+        {onHealthCheck && !editing ? (
+          <button type="button" className="card choice" onClick={onHealthCheck}>
+            <span className="choice-art">
+              <svg className="illustration" viewBox="0 0 160 96" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="46" y="23" width="67" height="48" rx="8" />
+                <path d="M46 37h67M63 17v13m32-13v13M58 54h10l5-9 8 17 6-8h15" />
+              </svg>
+            </span>
+            <h2>건강검진 반차</h2>
             <div className="between">
               <strong className="accent">차감 없음</strong>
               <Icon name="right" />

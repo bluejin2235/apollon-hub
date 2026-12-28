@@ -13,8 +13,25 @@ export function weekendCancellation(status: string, workOn: string, today: strin
   return activeWeekendStatus(status) ? "allowed" : "invalid_status";
 }
 
-export type LeaveType = "annual" | "half_am" | "half_pm" | "birthday_half" | "congrats" | "sick_work" | "sick_other";
-export const LEAVE_TYPES: LeaveType[] = ["annual", "half_am", "half_pm", "birthday_half", "congrats", "sick_work", "sick_other"];
+/**
+ * 건강검진 반차 (블루진 12-28): 반일만 · 연차 차감 없음 · 신청 즉시 확정. 사유 · 검진 결과는 받지도 저장하지도 않는다.
+ * 오전 · 오후를 종류 값으로 나눠 둔다 (반차의 half_am · half_pm 과 같은 방식).
+ */
+export type HealthCheckType = "health_am" | "health_pm";
+export const HEALTH_CHECK_TYPES: readonly HealthCheckType[] = ["health_am", "health_pm"];
+export const HEALTH_CHECK_LABEL = "건강검진 반차";
+export const HEALTH_CHECK_DB_PENDING = "건강검진 반차 저장에 필요한 데이터베이스 변경이 아직 적용되지 않았습니다.";
+export const isHealthCheck = (type: unknown): type is HealthCheckType => type === "health_am" || type === "health_pm";
+export const healthCheckHalf = (type: HealthCheckType): "am" | "pm" => type === "health_am" ? "am" : "pm";
+export const healthCheckType = (half: unknown): HealthCheckType | null => half === "am" ? "health_am" : half === "pm" ? "health_pm" : null;
+/** 「건강검진 반차 · 오전」처럼 시간까지 붙인 이름. 건강검진 반차가 아니면 null */
+export const healthCheckText = (type: unknown): string | null =>
+  isHealthCheck(type) ? `${HEALTH_CHECK_LABEL} · ${type === "health_am" ? "오전" : "오후"}` : null;
+
+export type LeaveType = "annual" | "half_am" | "half_pm" | "birthday_half" | "congrats" | "sick_work" | "sick_other" | HealthCheckType;
+export const LEAVE_TYPES: LeaveType[] = ["annual", "half_am", "half_pm", "birthday_half", "congrats", "sick_work", "sick_other", "health_am", "health_pm"];
+/** 연차 잔여에서 빼지 않는 종류 (장부 · 마이너스 · 이월 계산에 들어가지 않는다) */
+export const NO_DEDUCT_TYPES: readonly string[] = ["congrats", "birthday_half", "menstrual", "health_am", "health_pm"];
 export const LEAVE_TYPE_LABEL: Record<LeaveType, string> = {
   annual: "연차",
   half_am: "오전 반차",
@@ -22,9 +39,11 @@ export const LEAVE_TYPE_LABEL: Record<LeaveType, string> = {
   birthday_half: "생일 반차",
   congrats: "경조 휴가",
   sick_work: "병가(업무 관련)",
-  sick_other: "병가(그 외)"
+  sick_other: "병가(그 외)",
+  health_am: "건강검진 반차(오전)",
+  health_pm: "건강검진 반차(오후)"
 };
-/** 노션 통합 캘린더 「유형」 칸 값 */
+/** 노션 통합 캘린더 「유형」 칸 값 (건강검진 반차는 이미 있는 반차 값으로 넣고, 일정 이름에 「건강검진 반차」를 적는다) */
 export const NOTION_TYPE: Record<LeaveType, string> = {
   annual: "연차",
   half_am: "오전 반차",
@@ -32,7 +51,9 @@ export const NOTION_TYPE: Record<LeaveType, string> = {
   birthday_half: "생일 반차",
   congrats: "경조휴가",
   sick_work: "연차",
-  sick_other: "연차"
+  sick_other: "연차",
+  health_am: "오전 반차",
+  health_pm: "오후 반차"
 };
 
 const dow = (d: string): number => new Date(`${d}T00:00:00Z`).getUTCDay(); // 0 일 · 6 토
@@ -76,7 +97,7 @@ export function requestDays(type: LeaveType, startOn: string, endOn: string, hol
     if (opts.weekdaysOnly) return requestDays("annual", startOn, endOn, holidays);
     return Math.round((Date.parse(endOn + "T00:00:00Z") - Date.parse(startOn + "T00:00:00Z")) / 86400000) + 1;
   }
-  if (type === "half_am" || type === "half_pm" || type === "birthday_half") {
+  if (type === "half_am" || type === "half_pm" || type === "birthday_half" || isHealthCheck(type)) {
     if (startOn !== endOn || isLeaveOffDay(startOn, holidays)) return null;
     return 0.5;
   }

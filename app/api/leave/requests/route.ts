@@ -18,7 +18,7 @@ import { CERT_BUCKET } from "@/lib/leave/cert";
 import { recalcCarryAfter } from "@/lib/leave/carry";
 import { addedDebt, ledgerDebt } from "@/lib/leave/negative-guard";
 import { BIRTH_MAX_SPLITS, congratsPlan, congratsReason, congratsRow } from "@/lib/leave/congrats";
-import { LEAVE_TYPES, requestDays, validLeaveRange, type LeaveType } from "@/lib/leave/rules";
+import { HEALTH_CHECK_DB_PENDING, isHealthCheck, LEAVE_TYPES, requestDays, validLeaveRange, type LeaveType } from "@/lib/leave/rules";
 import { accrualViolation, birthTotal, birthUsage, cancelLeave, editLeave, menstrualEligible, menstrualForbidden, menstrualUsed } from "@/lib/leave/request-edit";
 
 export const runtime = "nodejs";
@@ -317,6 +317,8 @@ export async function POST(request: NextRequest) {
   if (error?.code === "23505") return NextResponse.json({ error: "같은 날짜에 이미 신청한 연차가 있습니다." }, { status: 409 });
   if (error?.code === "P4091") return NextResponse.json({ error: error.message }, { status: 409 });
   if (error?.code === "P4092") return NextResponse.json({ error: error.message }, { status: 400 });
+  // 종류 제약(leave_requests_leave_type_check)에 건강검진 반차가 아직 없으면 23514 로 막힌다
+  if (error?.code === "23514" && isHealthCheck(type)) return NextResponse.json({ error: HEALTH_CHECK_DB_PENDING, code: "health_check_unavailable" }, { status: 409 });
   if (error || !row) return NextResponse.json({ error: "저장하지 못했습니다" }, { status: 500 });
   // 같은 사람의 신청이 동시에 들어오면 둘 다 「잔여 충분」으로 보고 확정될 수 있다. 저장한 뒤 이 건을 뺀 장부로 다시 판정해
   // 이 건 때문에 마이너스가 생기면 확정을 거두고 다시 신청하게 한다(다시 신청하면 대표 승인 요청으로 간다).

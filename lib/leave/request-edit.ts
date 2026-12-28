@@ -17,7 +17,7 @@ import { addedDebt, ledgerDebt } from "@/lib/leave/negative-guard";
 import { recalcCarryAfter } from "@/lib/leave/carry";
 import { accruedMonthly, addDays } from "@/lib/leave/calc";
 import { congratsPlan } from "@/lib/leave/congrats";
-import { LEAVE_TYPES, LEAVE_TYPE_LABEL, requestDays, validLeaveRange, type LeaveType } from "@/lib/leave/rules";
+import { HEALTH_CHECK_DB_PENDING, isHealthCheck, LEAVE_TYPES, LEAVE_TYPE_LABEL, requestDays, validLeaveRange, type LeaveType } from "@/lib/leave/rules";
 
 export function birthUsage(admin: SupabaseClient, userId: string, eventOn: string, exceptId?: string) {
   const query = admin.from("leave_requests").select("days").eq("user_id", userId)
@@ -128,7 +128,9 @@ export async function editLeave(admin: SupabaseClient, user: Pick<User, "id" | "
   const type = body.leaveType ?? cur.leave_type;
   const annualKinds = ["annual", "half_am", "half_pm"];
   const deducts = annualKinds.includes(cur.leave_type);
-  if (type !== cur.leave_type && !(deducts && typeof type === "string" && annualKinds.includes(type))) {
+  // 건강검진 반차는 오전 ↔ 오후만 바꿀 수 있다 (연차 · 반차로는 바꿀 수 없다)
+  if (type !== cur.leave_type && !(deducts && typeof type === "string" && annualKinds.includes(type)) &&
+      !(isHealthCheck(cur.leave_type) && isHealthCheck(type))) {
     return NextResponse.json({ error: "이 휴가의 종류는 바꿀 수 없습니다." }, { status: 400 });
   }
   if (type !== "menstrual" && !LEAVE_TYPES.includes(type as LeaveType)) return NextResponse.json({ error: "휴가 종류가 올바르지 않습니다." }, { status: 400 });
@@ -282,6 +284,7 @@ export async function editLeave(admin: SupabaseClient, user: Pick<User, "id" | "
     .select("id").maybeSingle();
   if (isMissingLeaveColumn(error, "menstrual_portion")) return NextResponse.json({ error: "보건 휴가 시간대 저장에 필요한 데이터베이스 변경이 아직 적용되지 않았습니다." }, { status: 409 });
   if (error?.code === "P4091" || error?.code === "P4092") return NextResponse.json({ error: error.message }, { status: 409 });
+  if (error?.code === "23514" && isHealthCheck(kind)) return NextResponse.json({ error: HEALTH_CHECK_DB_PENDING }, { status: 409 });
   if (error?.code === "23505") return NextResponse.json({
     error: error.message.includes("leave_requests_menstrual_month_uq") ? MENSTRUAL_LIMIT : "같은 날짜에 이미 신청한 휴가가 있습니다."
   }, { status: 409 });
