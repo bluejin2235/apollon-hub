@@ -13,6 +13,7 @@ import {
   dateFull,
   dateShort,
   fmt,
+  forecastBalance,
   givenName,
   rangeFull,
   weekBarEdges,
@@ -536,6 +537,13 @@ export function DateView(p: {
 }) {
   const { data, kind, start, end, calc } = p;
   const cost = calc?.days ?? 0;
+  // 내년 날짜를 골랐으면 그 해(부여 예정분 포함) 기준으로 보여 준다. 판정은 다음 단계에서 서버가 같은 기준으로 한다.
+  const asOfYear = Number(data.asOf.slice(0, 4));
+  const pickedYear = start ? Number(start.slice(0, 4)) : asOfYear;
+  const nextForecast = pickedYear === asOfYear + 1 && data.nextYearBalance
+    ? forecastBalance(data.me.hireDate, pickedYear, data.nextYearBalance).remaining : null;
+  const shownYear = nextForecast != null ? pickedYear : asOfYear;
+  const shownBefore = nextForecast ?? p.before;
   const inRange = (d: string) => !!start && !!end && d >= start && d <= end && !p.isOff(d);
   const cell = (c: { date: string; out: boolean }, isHol: boolean): CellView => {
     const off = p.isOff(c.date) || c.date < data.asOf;
@@ -569,7 +577,7 @@ export function DateView(p: {
             </p>
           </div>
           <div aria-live="polite">
-            <Facts rows={[[`현재 남은 연차 (${data.asOf.slice(0, 4)}년 기준)`, fmt(p.before)], ["이번 신청", fmt(cost)]]} />
+            <Facts rows={[[`현재 남은 연차 (${shownYear}년 기준)`, fmt(shownBefore)], ["이번 신청", fmt(cost)]]} />
             {p.over ? (
               <p id="pick-warning" className="warning small">
                 쓸 수 있는 연차를 넘는 기간입니다. 다음을 누르면 가능한 범위를 안내해 드려요.
