@@ -44,6 +44,18 @@ export async function mailConfirmed(admin: SupabaseClient, targetId: string, id:
     }
     if (!(type === "annual" || type === "half_am" || type === "half_pm")) return false;
     const today = kstToday();
+    // 신청 날짜가 올해가 아니면 그 해 기준으로 안내한다 (블루진 12-28: 2027년 날짜를 2026년 연차로 계산하지 않는다).
+    // 신청 화면의 확인 단계와 같은 판정(내년 부여 예정분 포함)을 쓰되, 이미 저장된 이 신청은 빼고 「신청 전」을 구한다.
+    const requestYear = startOn.slice(0, 4);
+    if (!balance && requestYear !== today.slice(0, 4) && endOn.startsWith(requestYear)) {
+      const judged = await loadLedger(admin, targetId, today, {
+        approval: { date: startOn, endOn, days }, omitRequestId: id
+      }).catch(() => null);
+      if (judged?.approval?.balanceYear === requestYear) {
+        const before = judged.approval.remainingBefore;
+        return await sendLeaveConfirmedMail(admin, targetId, { id, type, startOn, endOn, days, remainingAfter: before - days, daysInBalanceYear: days, edited, notion, approvedNegative: minus && !edited, balance, balanceYear: requestYear });
+      }
+    }
     const ledger = balance ? null : await loadLedger(admin, targetId, today).catch(() => null);
     const remainingAfter = ledger?.totalRemaining ?? 0;
     const balanceYear = today.slice(0, 4);

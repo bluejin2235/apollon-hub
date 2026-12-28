@@ -190,7 +190,8 @@ function buildUngrantedYear(lots: LotInput[], uses: UseInput[], start: string, a
 /** DB 의 한 직원 기록으로 장부를 만든다. 기록이 하나도 없으면 null. */
 type ApprovalUse = { date: string; endOn: string; days: number; firstYear?: boolean; singleUse?: boolean; firstDay?: number };
 
-export async function loadLedger(admin: SupabaseClient, userId: string, asOf: string, opts: { approval?: ApprovalUse & { excludeId?: string; original?: ApprovalUse }; cutoff?: boolean; extraUses?: UseInput[]; replaceRequest?: UseInput; includeRequestDetails?: boolean; includeCurrentBalance?: boolean; includeNextYearBalance?: boolean; reads?: LedgerReads } = {}): Promise<LeaveLedger | null> {
+export async function loadLedger(admin: SupabaseClient, userId: string, asOf: string, opts: { approval?: ApprovalUse & { excludeId?: string; original?: ApprovalUse }; cutoff?: boolean; extraUses?: UseInput[]; replaceRequest?: UseInput; includeRequestDetails?: boolean; includeCurrentBalance?: boolean; includeNextYearBalance?: boolean; omitRequestId?: string; reads?: LedgerReads } = {}): Promise<LeaveLedger | null> {
+  // opts.omitRequestId: 이미 저장된 그 신청을 빼고 「신청 전」 상태로 본다 (확정 메일의 신청 전 · 처리 뒤 숫자용)
   // opts.cutoff: 기준일 이후의 지급·사용은 장부에서 뺀다 (퇴사 정산·해 말 이월 계산용)
   // opts.extraUses: 아직 저장 전인 사용을 더해 계산한다 (신청 전에 「이 신청으로 마이너스가 늘어나는가」를 사용일 기준으로 볼 때)
   const [g, w, r, h, st] = await Promise.all([
@@ -216,6 +217,7 @@ export async function loadLedger(admin: SupabaseClient, userId: string, asOf: st
   const confirmedUses: UseInput[] = [
     ...(r.data ?? []).flatMap((x): UseInput[] => {
       if (x.id === opts.approval?.excludeId) return [];
+      if (opts.omitRequestId != null && String(x.id) === opts.omitRequestId) return [];
       if (NO_DEDUCT_TYPES.includes(x.leave_type)) return [];
       const sick = String(x.leave_type).startsWith("sick");
       const days = sick ? sickAnnualDays(x.leave_type, x.days, x.annual_days) : n(x.days);
