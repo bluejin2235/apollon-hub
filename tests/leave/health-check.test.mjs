@@ -140,13 +140,83 @@ test("종일 · 여러 날 · 주말은 거절하고 저장하지 않는다", as
 });
 
 test("DB 종류 제약이 아직 안 바뀌었으면 이유를 알려 준다", async () => {
-  const admin = fixture([], { leave_requests: { code: "23514", message: "leave_requests_leave_type_check" } });
+  const admin = fixture();
+  const from = admin.from;
+  admin.from = (table) => {
+    const query = from(table);
+    if (table === "leave_requests") query.insert = () => ({ select: () => ({ single: async () => ({ data: null, error: { code: "23514", message: "leave_requests_leave_type_check" } }) }) });
+    return query;
+  };
   const { POST } = route(admin);
   const response = await POST({ json: async () => ({ leaveType: "health_am", startOn: "2027-01-08", endOn: "2027-01-08" }) });
   assert.equal(response.status, 409);
   const body = await response.json();
   assert.equal(body.code, "health_check_unavailable");
   assert.equal(body.error, rules.HEALTH_CHECK_DB_PENDING);
+});
+
+// 블루진 12-28: 「건강검진은 1년에 한 번만 할 수 있도록 하면 돼. 나한테 승인받을 필요 없고.」
+const post = (admin, body, sent) => route(admin, sent).POST({ json: async () => body });
+const mutations = (admin) => admin.calls.filter((call) => call.mutation);
+
+test("1년에 한 번: 같은 해 두 번째 신청은 거절한다 (오전 · 오후 합쳐서)", async () => {
+  for (const status of ["confirmed", "requested"]) {
+    const admin = fixture([{ ...health("2027-01-08", "health_am"), status }]);
+    for (const leaveType of ["health_am", "health_pm"]) {
+      const response = await post(admin, { leaveType, startOn: "2027-11-02", endOn: "2027-11-02" });
+      assert.equal(response.status, 409, status + " " + leaveType);
+      const body = await response.json();
+      assert.equal(body.code, "health_check_limit");
+      assert.equal(body.usedOn, "2027-01-08");
+      assert.equal(body.error, "2027년 건강검진 반차는 이미 신청했습니다 (1월 8일). 건강검진 반차는 1년에 한 번만 쓸 수 있습니다.");
+    }
+    assert.equal(mutations(admin).length, 0);
+  }
+});
+
+test("1년에 한 번: 취소 · 반려된 건은 세지 않아 다시 신청할 수 있다", async () => {
+  const admin = fixture([{ ...health("2027-01-08"), status: "cancelled" }, { ...health("2027-02-03"), id: "h-2", status: "rejected" }]);
+  const response = await post(admin, { leaveType: "health_pm", startOn: "2027-03-02", endOn: "2027-03-02" });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).status, "confirmed"); // 승인 없이 바로 확정
+  assert.equal(mutations(admin).length, 1);
+});
+
+test("1년에 한 번: 해가 다르면 각각 신청할 수 있다", async () => {
+  const admin = fixture([health("2026-12-21")]);
+  const next = await post(admin, { leaveType: "health_am", startOn: "2027-01-08", endOn: "2027-01-08" });
+  assert.equal(next.status, 200);
+  const same = await post(admin, { leaveType: "health_am", startOn: "2026-12-28", endOn: "2026-12-28" });
+  assert.equal(same.status, 409);
+  assert.equal((await same.json()).usedOn, "2026-12-21");
+  // 다른 사람의 기록 · 다른 종류(반차 · 보건 휴가)는 세지 않는다
+  const others = fixture([{ ...health("2027-01-05"), user_id: "other" }, { ...health("2027-01-06"), id: "half", leave_type: "half_am" }]);
+  assert.equal((await post(others, { leaveType: "health_am", startOn: "2027-01-08", endOn: "2027-01-08" })).status, 200);
+});
+
+test("1년에 한 번: 본인 건을 수정할 때는 자기 자신을 세지 않는다", async () => {
+  const limit = loadTs("lib/leave/health-check.ts", { "@/lib/leave/rules": rules });
+  const admin = fixture([health("2027-01-08"), health("2026-12-21")]);
+  // 날짜 · 오전↔오후 수정: 같은 해 안에서 옮기는 것은 통과
+  assert.equal(await limit.healthCheckUsedInYear(admin, userId, "2027-03-02", "h-2027-01-08"), undefined);
+  // 자기 자신이 아니면 막힌다
+  assert.equal((await limit.healthCheckUsedInYear(admin, userId, "2027-03-02"))?.startOn, "2027-01-08");
+  // 이미 쓴 다른 해로 옮기는 수정은 막힌다
+  assert.equal((await limit.healthCheckUsedInYear(admin, userId, "2026-12-28", "h-2027-01-08"))?.startOn, "2026-12-21");
+  // 화면 안내용: 올해부터 이미 쓴 해
+  assert.deepEqual(await limit.healthCheckUsedYears(admin, userId, today), { 2026: "2026-12-21", 2027: "2027-01-08" });
+  // 확인에 실패하면 통과시키지 않는다
+  assert.equal(await limit.healthCheckUsedInYear(fixture([], { leave_requests: { message: "합성 실패" } }), userId, "2027-03-02"), null);
+  const source = readFileSync(new URL("../../lib/leave/request-edit.ts", import.meta.url), "utf8");
+  assert.match(source, /healthCheckUsedInYear\(admin, targetId, startOn, id\)/);
+});
+
+test("1년에 한 번: 신청 화면은 날짜를 고르기 전에 이미 쓴 해를 안내하고 막는다", () => {
+  const source = readFileSync(new URL("../../components/leave-annual/health-check-view.tsx", import.meta.url), "utf8");
+  assert.match(source, /\/api\/leave\/requests\?healthCheckUsage/);
+  assert.match(source, /건강검진 반차는 이미 신청했습니다/);
+  assert.match(source, /const ready = !!used && valid && !off && !past && !usedOn;/);
+  assert.match(source, /disabled=\{!ready\}/);
 });
 
 test("수정 요청: 하루만, 오전 ↔ 오후만 바꿀 수 있다 (연차 수정 팝업 대상 아님)", () => {

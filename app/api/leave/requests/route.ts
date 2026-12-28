@@ -14,6 +14,7 @@ import { findLeaveOverlap } from "@/lib/leave/request-overlap";
 import { canReadSickLedger, isLeaveCeo, requireLeaveUser, requireOwnLeaveHistoryUser } from "@/lib/leave/access";
 import { isMissingLeaveColumn, kstToday, loadLedger, loadLedgerHolidays, type AnnualRequestApproval } from "@/lib/leave/ledger-db";
 import { accruedMonthly } from "@/lib/leave/calc";
+import { healthCheckLimitMessage, healthCheckUsedInYear, healthCheckUsedYears, healthCheckUses } from "@/lib/leave/health-check";
 import { CERT_BUCKET } from "@/lib/leave/cert";
 import { recalcCarryAfter } from "@/lib/leave/carry";
 import { addedDebt, ledgerDebt } from "@/lib/leave/negative-guard";
@@ -75,6 +76,13 @@ export async function GET(request: NextRequest) {
     const used = await menstrualUsed(gate.admin, gate.user.id, menstrualDate);
     if (used === null) return NextResponse.json({ error: "보건 휴가 사용 내역을 확인하지 못했습니다." }, { status: 500 });
     return NextResponse.json({ remaining: used ? 0 : 1 }, { headers: { "Cache-Control": "private, no-store" } });
+  }
+  if (searchParams.has("healthCheckUsage")) {
+    // 건강검진 반차를 이미 쓴 해 (올해부터). 신청 화면이 날짜를 고르기 전에 안내한다.
+    const today = kstToday();
+    const used = await healthCheckUsedYears(gate.admin, gate.user.id, today);
+    if (!used) return NextResponse.json({ error: "건강검진 반차 사용 내역을 확인하지 못했습니다." }, { status: 500 });
+    return NextResponse.json({ used, today }, { headers: { "Cache-Control": "private, no-store" } });
   }
   const calendarId = request.nextUrl.searchParams.get("calendarId");
   if (calendarId !== null) {
@@ -246,6 +254,13 @@ export async function POST(request: NextRequest) {
   }
   if (days === null) return NextResponse.json({ error: "쉴 수 있는 평일이 없거나 날짜가 맞지 않습니다 (반차는 하루만)." }, { status: 400 });
 
+  // 건강검진 반차는 1년에 한 번만 (블루진 12-28). 승인은 필요 없고 바로 확정한다.
+  if (isHealthCheck(type)) {
+    const used = await healthCheckUsedInYear(gate.admin, targetId, startOn);
+    if (used === null) return NextResponse.json({ error: "건강검진 반차 사용 내역을 확인하지 못했습니다." }, { status: 500 });
+    if (used) return NextResponse.json({ error: healthCheckLimitMessage(used.startOn), code: "health_check_limit", usedOn: used.startOn }, { status: 409 });
+  }
+
   // 겹치는 신청 막기
   const { data: dup, error: overlapError } = await findLeaveOverlap(gate.admin, targetId, startOn, endOn, undefined, holidays);
   if (overlapError) return NextResponse.json({ error: "겹치는 신청을 확인하지 못했습니다." }, { status: 500 });
@@ -332,6 +347,15 @@ export async function POST(request: NextRequest) {
       if (undoErr) return NextResponse.json({ error: "신청을 확인하지 못했습니다. 내 내역에서 확인해 주세요." }, { status: 500 });
       if (!again) return NextResponse.json({ error: "연차 잔여를 다시 확인하지 못해 신청을 거두었습니다. 잠시 뒤 다시 시도해 주세요." }, { status: 500 });
       return NextResponse.json({ ...again, code: "balance_changed", error: "같은 때에 다른 신청이 먼저 들어와 연차가 모자라게 되어 신청을 거두었습니다. 다시 신청하면 대표 승인 요청으로 넘어갑니다." }, { status: 409 });
+    }
+  }
+  // 같은 사람이 동시에 두 번 신청했을 때: 저장한 뒤 다시 세어, 먼저 저장된 건이 따로 있으면 이번 건을 거둔다
+  if (isHealthCheck(type)) {
+    const first = (await healthCheckUses(gate.admin, targetId, startOn))?.find((use) => use.startOn.slice(0, 4) === startOn.slice(0, 4));
+    if (first && row.id != null && first.id !== String(row.id)) {
+      const { error: undoErr } = await gate.admin.from("leave_requests").update({ status: "cancelled" }).eq("id", row.id).eq("status", "confirmed");
+      if (undoErr) return NextResponse.json({ error: "신청을 확인하지 못했습니다. 내 내역에서 확인해 주세요." }, { status: 500 });
+      return NextResponse.json({ error: healthCheckLimitMessage(first.startOn), code: "health_check_limit", usedOn: first.startOn }, { status: 409 });
     }
   }
   if (balance?.status === "requested") {

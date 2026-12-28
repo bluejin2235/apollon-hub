@@ -17,6 +17,7 @@ import { addedDebt, ledgerDebt } from "@/lib/leave/negative-guard";
 import { recalcCarryAfter } from "@/lib/leave/carry";
 import { accruedMonthly, addDays } from "@/lib/leave/calc";
 import { congratsPlan } from "@/lib/leave/congrats";
+import { healthCheckLimitMessage, healthCheckUsedInYear } from "@/lib/leave/health-check";
 import { HEALTH_CHECK_DB_PENDING, isHealthCheck, LEAVE_TYPES, LEAVE_TYPE_LABEL, requestDays, validLeaveRange, type LeaveType } from "@/lib/leave/rules";
 
 export function birthUsage(admin: SupabaseClient, userId: string, eventOn: string, exceptId?: string) {
@@ -208,6 +209,12 @@ export async function editLeave(admin: SupabaseClient, user: Pick<User, "id" | "
     }
   }
   if (days === null) return NextResponse.json({ error: "쉴 수 있는 평일이 없거나 날짜가 맞지 않습니다." }, { status: 400 });
+  if (isHealthCheck(kind)) {
+    // 1년에 한 번: 자기 자신은 세지 않는다 (날짜 · 오전↔오후 수정은 통과, 이미 쓴 다른 해로 옮기는 것은 거절)
+    const used = await healthCheckUsedInYear(admin, targetId, startOn, id);
+    if (used === null) return NextResponse.json({ error: "건강검진 반차 사용 내역을 확인하지 못했습니다." }, { status: 500 });
+    if (used) return NextResponse.json({ error: healthCheckLimitMessage(used.startOn), code: "health_check_limit", usedOn: used.startOn }, { status: 409 });
+  }
   if (!ceo && !preview && startOn < today) return NextResponse.json({ error: "변경할 시작일은 오늘 이후여야 합니다." }, { status: 403 });
   if (deducts) annualDays = days;
   const { data: dup, error: duplicateError } = await findLeaveOverlap(admin, targetId, startOn, endOn, id, holidays);
