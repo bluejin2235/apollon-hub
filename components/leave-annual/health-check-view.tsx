@@ -11,10 +11,12 @@ import "./menstrual-view.css";
 
 const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
 const HALVES = [["am", "오전"], ["pm", "오후"]] as const;
+/** 3글자 이름은 성을 뗀 이름만 (이택진 → 택진) */
+const shortName = (name?: string) => { const n = (name ?? "").trim(); return n.length === 3 ? n.slice(1) : n; };
 const md = (date: string) => `${Number(date.slice(5, 7))}월 ${Number(date.slice(8, 10))}일`;
 
 /** 건강검진 반차 신청 (블루진 12-28): 반일만 · 연차 차감 없음 · 바로 확정 · 1년에 한 번. 사유 · 검진 결과는 받지 않는다. */
-export function HealthCheckView({ today, holidays, onBack, onSuccess }: { today: string; holidays: Set<string>; onBack: () => void; onSuccess: (id: string) => void }) {
+export function HealthCheckView({ today, holidays, name, onBack, onSuccess }: { today: string; name?: string; holidays: Set<string>; onBack: () => void; onSuccess: (id: string) => void }) {
   const [date, setDate] = useState("");
   const [half, setHalf] = useState<"am" | "pm">("am");
   // undefined = 확인 중, null = 확인 실패, 그 밖 = 해 → 이미 신청한 날짜
@@ -114,7 +116,7 @@ export function HealthCheckView({ today, holidays, onBack, onSuccess }: { today:
             <tbody><tr>{week.map((day) => (
               <td key={day} aria-current={day === today ? "date" : undefined}>
                 {day === today ? <span className="menstrual-today"><strong>{Number(day.slice(8))}</strong>오늘</span> : Number(day.slice(8))}
-                {ready && day === date ? <span className="menstrual-off">{HEALTH_CHECK_LABEL} · {half === "am" ? "오전" : "오후"}</span> : null}
+                {ready && day === date ? <span className="menstrual-off">{shortName(name)} {half === "am" ? "오전" : "오후"} 건강검진</span> : null}
               </td>
             ))}</tr></tbody>
           </table>

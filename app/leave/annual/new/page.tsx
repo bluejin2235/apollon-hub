@@ -155,7 +155,7 @@ function Wizard({ editId, weekend }: { editId: string | null; weekend: boolean }
   if (step === "health") return (
     <>
       <ProcessCard kind="health_check" />
-      <HealthCheckView today={data.asOf} holidays={holidays} onBack={chooseAgain} onSuccess={finish} />
+      <HealthCheckView today={data.asOf} name={data.me.name} holidays={holidays} onBack={chooseAgain} onSuccess={finish} />
     </>
   );
   if (editLeave?.type === "birthday_half") {

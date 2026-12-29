@@ -75,8 +75,11 @@
 .lv .menstrual-preview td { height: 52px; vertical-align: top; }
 .lv .menstrual-off {
   display: block;
-  width: max-content;
-  margin: 2px auto 0;
+  width: auto;
+  max-width: 100%;
+  margin: 2px 2px 0;
+  word-break: keep-all;
+  line-height: 1.25;
   padding: 1px 4px;
   border-radius: 4px;
   background: var(--soft);
